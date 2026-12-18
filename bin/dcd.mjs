@@ -1,29 +1,36 @@
 #!/usr/bin/env node
 // dcd — Doubao Cloud Dispatch CLI
 import fs from 'node:fs';
-import { dispatch, listDevices, createSigner, ensureBdmsSdk, parseCookieText } from '../src/index.mjs';
+import { dispatch, listDevices, createSigner, ensureBdmsSdk, parseCookieText, rememberDispatch, resolveSession, listSessions, defaultStateFile } from '../src/index.mjs';
 
 const HELP = `dcd — 通过豆包云会话向所选设备派单（无浏览器 / 纯 Node）
 
 用法:
-  dcd ask <消息...> [选项]        新建云会话并派单给目标设备，流式打印结果
+  dcd ask <消息...> [选项]        新建云会话（工作模式）并派单给目标设备，自动保存会话状态
+  dcd ask -c last <消息...>       自动续聊最近一次会话（section/index 由 CLI 从本地状态取）
+  dcd ask -c <conversationId> <消息...>  自动续聊指定会话
+  dcd sessions [--json]           列出 CLI 保存的会话
   dcd devices [--json]            列出账号下可派单的设备
   dcd sign <path?query> [--json]  只做 bdms a_bogus 签名（调试）
   dcd sdk [--force]               拉取/校验 bdms-sdk.js 缓存
   dcd cookies-check               检查当前 cookie 是否包含登录态（不打印内容）
 
 ask 选项:
-  -c, --conversation <id>   复用已有会话（实验性，见 README「续聊限制」；默认新建）
-      --section <id>        续聊用的 last_section_id
-      --last-index <n>      续聊用的 last_message_index（会话的 message_index）
-      --device <id>         目标设备 ID（默认 env DCD_DEVICE_ID 或 2108185145512795 贾维斯）
-      --app <aid>           目标设备 app_id（默认 DCD_APP_ID 或 1072024）
-      --model <key>         model_item_key（默认 person-deepseek-v4-1-flash-261017）
-      --chat                退回普通对话模式（默认是豆包工作「新工作任务」工作模式 conversation_mode=2）
-      --timeout <秒>        整体超时（默认 600）
-      --json                输出完整 JSON 结果
-      --raw                 输出 JSON 时附带原始 SSE
-      --quiet               不打印思考/工具过程，只打印最终结果
+  -c, --conversation <id|last>  续聊；自动从本地 sessions.json 取 sectionId 和 lastMessageIndex
+      --section <id>            手动覆盖 last_section_id（仅排障/兼容旧用法）
+      --last-index <n>          手动覆盖 last_message_index（仅排障/兼容旧用法）
+      --device <id>             目标设备 ID（默认 env DCD_DEVICE_ID 或 2108185145512795 贾维斯）
+      --app <aid>               目标设备 app_id（默认 DCD_APP_ID 或 1072024）
+      --model <key>             model_item_key（默认 person-deepseek-v4-1-flash-261017）
+      --chat                    退回普通对话模式（默认是豆包工作「新工作任务」工作模式 conversation_mode=2）
+      --timeout <秒>            整体超时（默认 600）
+      --json                    输出完整 JSON 结果
+      --raw                     输出 JSON 时附带原始 SSE
+      --quiet                   不打印思考/工具过程，只打印最终结果
+
+会话状态:
+  默认 ~/.config/doubao-cloud-dispatch/sessions.json（DCD_STATE_FILE 可覆盖）
+  每轮成功派单后自动更新 lastMessageIndex；续聊无需再手传 section/index。
 
 Cookie:
   DCD_COOKIE_FILE=/path/cookies.json   或 DCD_COOKIE="a=1; b=2"
@@ -102,20 +109,55 @@ async function main() {
     return;
   }
 
+  if (cmd === 'sessions') {
+    const file = defaultStateFile();
+    const rows = listSessions(file);
+    if (flags.json) { console.log(JSON.stringify({ file, sessions: rows }, null, 2)); return; }
+    if (!rows.length) { console.log(`(暂无保存的会话) ${file}`); return; }
+    for (const s of rows) {
+      console.log(`${s.conversationId}\tlast=${s.lastMessageIndex}\tturns=${s.turns || 0}\tupdated=${s.updatedAt || ''}\t${s.title || ''}`);
+    }
+    return;
+  }
+
   if (cmd === 'ask') {
-    let text = pos.join(' ');
-    if (!text && (flags.stdin || !process.stdin.isTTY)) text = fs.readFileSync(0, 'utf8');
-    if (!text || !text.trim()) { console.error('缺少消息内容。用法: dcd ask "帮我看看磁盘"\n' + HELP); process.exitCode = 2; return; }
+    const text = (() => {
+      let t = pos.join(' ');
+      if (!t && (flags.stdin || !process.stdin.isTTY)) t = fs.readFileSync(0, 'utf8');
+      return t.trim();
+    })();
+    if (!text) { console.error('缺少消息内容。用法: dcd ask "帮我看看磁盘"\n' + HELP); process.exitCode = 2; return; }
     const timeoutMs = Math.max(1, Number(flags.timeout || 600)) * 1000;
+    const stateFile = defaultStateFile();
+    let conversationId = flags.conversation;
+    let lastSectionId = flags.section;
+    let lastMessageIndex = flags['last-index'] !== undefined ? Number(flags['last-index']) : undefined;
+
+    if (conversationId) {
+      const saved = resolveSession(conversationId, stateFile);
+      if (saved) {
+        conversationId = saved.conversationId;
+        lastSectionId = lastSectionId ?? saved.sectionId;
+        lastMessageIndex = lastMessageIndex ?? saved.lastMessageIndex;
+        if (!flags.json && !flags.quiet) process.stderr.write(`↩︎ 续聊 ${conversationId} (last_index=${lastMessageIndex})\n`);
+      } else if (conversationId === 'last') {
+        console.error(`没有已保存的会话状态（${stateFile}）；先新建一次，或传具体 conversationId。`);
+        process.exitCode = 2; return;
+      } else if (lastSectionId == null || lastMessageIndex === undefined) {
+        console.error(`未找到会话 ${conversationId} 的本地状态；请先用 dcd ask 新建，或显式传 --section 和 --last-index。`);
+        process.exitCode = 2; return;
+      }
+    }
+
     const signer = await createSigner();
     const printed = new Set();
     const t0 = Date.now();
     try {
       const res = await dispatch({
-        text: text.trim(),
-        conversationId: flags.conversation,
-        lastSectionId: flags.section,
-        lastMessageIndex: flags['last-index'] !== undefined ? Number(flags['last-index']) : undefined,
+        text,
+        conversationId,
+        lastSectionId,
+        lastMessageIndex,
         signer,
         selectedDeviceId: flags.device,
         selectedAppId: flags.app ? Number(flags.app) : undefined,
@@ -142,12 +184,19 @@ async function main() {
           }
         },
       });
+      const saved = rememberDispatch(res, {
+        file: stateFile,
+        prompt: text,
+        deviceId: flags.device,
+        appId: flags.app,
+        modelItemKey: flags.model,
+      });
       if (flags.json) {
-        const out = { ...res };
+        const out = { ...res, session: saved };
         if (!flags.raw) delete out.raw;
         console.log(JSON.stringify(out, null, 2));
       } else {
-        process.stderr.write(`✅ 完成 (${res.durationMs}ms) conversation=${res.conversationId}\n`);
+        process.stderr.write(`✅ 完成 (${res.durationMs}ms) conversation=${res.conversationId} last_index=${saved.lastMessageIndex}\n`);
         console.log(res.text || res.brief || '(空回复)');
       }
     } finally { signer.close(); }

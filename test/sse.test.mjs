@@ -64,6 +64,19 @@ test('SSE CRLF 与多行 data 兼容', () => {
   assert.equal(got.data, 'line1\nline2');
 });
 
+test('SSE 采集 message_index / index_in_conv 作为续聊游标', () => {
+  const raw = [
+    'event: SSE_ACK\ndata: {"ack_client_meta":{"conversation_id":"c1","section_id":"s1"},"query_list":[{"question_id":"q1","message_index":1}]}',
+    'event: FULL_MSG_NOTIFY\ndata: {"message":{"message_id":"m1","user_type":1,"index_in_conv":1}}',
+    'event: STREAM_MSG_NOTIFY\ndata: {"content":{"content_block":[]},"meta":{"message_id":"m2","user_type":2,"index_in_conv":2}}',
+    'event: SSE_REPLY_END\ndata: {"end_type":1,"msg_finish_attr":{"msgid":"m2"}}',
+  ].join('\n\n') + '\n\n';
+  const st = parseSseText(raw);
+  assert.equal(st.messageIndex, 1);
+  assert.equal(st.assistantMessageIndex, 2);
+  assert.equal(st.lastMessageIndex, 2);
+});
+
 test('SSE 无结尾空行时 end() 也能吐出残余事件', () => {
   const acc = new ReplyAccumulator();
   const p = new SseParser((ev) => acc.consume(ev));

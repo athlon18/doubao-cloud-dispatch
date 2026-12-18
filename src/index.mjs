@@ -4,3 +4,4 @@ export { loadCookies, parseCookieText, normalizeCookieInput, defaultCookieFile }
 export { buildPayload, buildQuery, resolveTarget, DEFAULTS } from './protocol.mjs';
 export { SseParser, ReplyAccumulator, parseSseText } from './sse.mjs';
 export { dispatch, listDevices, BASE_URL, DcdHttpError, DcdTimeoutError } from './dispatch.mjs';
+export { defaultStateFile, loadState, saveState, rememberDispatch, resolveSession, listSessions } from './sessions.mjs';

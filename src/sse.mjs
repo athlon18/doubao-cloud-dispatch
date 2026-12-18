@@ -68,6 +68,9 @@ export class ReplyAccumulator {
       questionId: '',
       localMessageId: '',
       messageId: '',
+      messageIndex: null,
+      assistantMessageIndex: null,
+      lastMessageIndex: null,
       text: '',
       brief: '',
       blocks: {},
@@ -92,6 +95,7 @@ export class ReplyAccumulator {
       if (q) {
         st.questionId = String(q.question_id ?? '');
         st.localMessageId = q.local_message_id || st.localMessageId;
+        this._observeIndex(q.message_index, { user: true });
       }
       return;
     }
@@ -103,9 +107,13 @@ export class ReplyAccumulator {
       if (msg && typeof msg === 'object') {
         if (msg.message_id) st.messageId = String(msg.message_id);
         if (msg.ext?.gen_msg_id) st.messageId = String(msg.ext.gen_msg_id);
+        if (msg.index_in_conv !== undefined) this._observeIndex(msg.index_in_conv, { user: msg.user_type === 1 });
       } else {
         // STREAM_MSG_NOTIFY 没有 message_id 时，ext.gen_msg_id 在 d.ext 里
         if (d?.ext?.gen_msg_id) st.messageId = String(d.ext.gen_msg_id);
+      }
+      if (d?.meta && typeof d.meta === 'object' && d.meta.index_in_conv !== undefined) {
+        this._observeIndex(d.meta.index_in_conv, { user: d.meta.user_type === 1 });
       }
       return;
     }
@@ -139,6 +147,16 @@ export class ReplyAccumulator {
       if (d?.end_type === 2 || d?.end_type === 3) st.done = true;
       return;
     }
+  }
+
+  _observeIndex(value, { user = false } = {}) {
+    if (value === undefined || value === null || value === '') return;
+    const n = Number(value);
+    if (!Number.isFinite(n)) return;
+    const st = this.state;
+    if (user) st.messageIndex = n;
+    if (!user) st.assistantMessageIndex = n;
+    st.lastMessageIndex = st.lastMessageIndex == null ? n : Math.max(st.lastMessageIndex, n);
   }
 
   _ingestBlocks(cbs, { messageId } = {}) {

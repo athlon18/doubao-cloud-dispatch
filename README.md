@@ -71,6 +71,15 @@ dcd devices
 # 新建「新工作任务」并派单给默认设备（贾维斯 2108185145512795 / app 1072024）
 dcd ask "用本机 shell 执行 hostname 和 date，把结果发我"
 
+# 自动续聊最近一次会话：sectionId / lastMessageIndex 由 CLI 从本地 sessions.json 自动读取并更新
+dcd ask -c last "在贾维斯上再执行一次 pwd，返回结果"
+
+# 自动续聊指定会话
+dcd ask -c 38461121062231298 "继续刚才的任务"
+
+# 查看 CLI 保存的会话（conversationId / lastMessageIndex / turns / 更新时间）
+dcd sessions
+
 # 指定设备 / app / 模型 / 超时
 dcd ask "看看磁盘占用" --device 850389825762144 --app 582478 --model person-deepseek-v4-1-flash-261017 --timeout 300
 
@@ -144,6 +153,9 @@ try {
   "sectionId": "38461120822668290",
   "questionId": "64652995776332290",
   "messageId": "64655439126525954",
+  "messageIndex": 1,
+  "assistantMessageIndex": 2,
+  "lastMessageIndex": 2,
   "text": "dcd-e2e-ok",
   "brief": "...",
   "toolCalls": [{ "block_id": "...", "type": "file_operation", "tool_name": "file_operation_block", "title": "执行本地Shell命令", "is_finish": true }],
@@ -153,24 +165,42 @@ try {
 }
 ```
 
-## 续聊
+## 续聊（CLI 自动管理会话状态）
 
-工作模式下续聊已实测通过（2026-12-19 01:26）：
+续聊不需要调用方记 `sectionId / lastMessageIndex`。每次 `dcd ask` 成功后，CLI 会把会话状态写入 `~/.config/doubao-cloud-dispatch/sessions.json`（权限 600，仅存 conversationId、sectionId、lastMessageIndex、turns 等元数据，不存 cookie）：
 
 ```bash
-dcd ask -c 38461121067927554 --section 38461121067927810 --last-index 2 \
-  "续聊测试：在贾维斯上再执行一次 date，返回结果" --json
+# 新建工作会话并自动保存状态
+dcd ask "第一轮：在贾维斯上执行 hostname，返回结果"
+
+# 自动续聊最近会话；不需要 --section / --last-index
+dcd ask -c last "第二轮：在贾维斯上执行 date，返回结果"
+
+# 继续指定会话；CLI 自动使用上次更新后的 lastMessageIndex
+dcd ask -c 38461121062231298 "第三轮：在贾维斯上执行 pwd，返回结果"
+
+# 查看已保存会话
+dcd sessions
 ```
 
-6.2 秒返回 `Sat Dec 19 01:26:44 AM CST 2026`，`.11` 日志同一 `conversation_id` 再次出现 `local_runtime:shell:run_task`（新 agent_id `05fcc5de-...`、新 sandbox_id `sandbox-bfd0de55-...`）。说明新工作任务协议下，传对 `conversationId + sectionId + last_message_index` 即可在原会话续聊；此前旧对话协议的 `STREAM_ERROR 710020202 common invalid param` 在改成工作模式后已不再复现。
+2026-12-19 实测同一会话 `38461121062231298` 连续三轮（新建 → `-c last` → `-c <id>`）均成功，`.11` 上分别执行 `hostname`、`date`、`pwd`；SSE 里的 `query_list[0].message_index` 与 `STREAM_MSG_NOTIFY` 的 `meta.index_in_conv` 被自动采集为 `lastMessageIndex`（实测首轮 2 → 第二轮 7 → 第三轮 12），每轮完成后自动更新供下一轮使用。原来的 `--section / --last-index` 仅保留作排障或旧脚本兼容的手动覆盖，常规调用不用传。
 
-目前 CLI 还不会自动从会话详情接口拉取 `last_message_index`，续聊时需由调用方记录上一次返回的 `conversationId / sectionId` 及当前最后一条消息的 `message_index`（首轮两轮消息后为 `2`）。HUB 若不维护这些状态，仍可直接每次新建工作任务（8~10 秒）。
+`dispatch()` 返回的 `messageIndex / assistantMessageIndex / lastMessageIndex` 也可供库调用方自行落库；需要手动管理时可用 `rememberDispatch()` / `resolveSession()`。
+
+### CLI 与 MCP 的关系
+
+核心协议、SSE 聚合、会话状态都在 `src/`（core）里，`bin/dcd.mjs` 只是薄壳：
+
+- 终端、脚本、HUB、定时任务可以直接调 CLI（或直接 import core），不需要常驻进程或模型参与。
+- 如果要给模型当工具用，加一个 MCP server 复用同一套 `dispatch / rememberDispatch / resolveSession` 即可，协议和续聊状态不用重写，模型也不需要接触 `sectionId / last-index`。
+- 所以不是二选一：CLI 是核心的可执行入口，MCP 只是可选的适配层。
 
 ## 环境变量
 
 | 变量 | 说明 |
 | --- | --- |
 | `DCD_COOKIE_FILE` | cookie 文件路径（默认 `~/.config/doubao-cloud-dispatch/cookies.json`） |
+| `DCD_STATE_FILE` | 会话状态文件路径（默认 `~/.config/doubao-cloud-dispatch/sessions.json`） |
 | `DCD_COOKIE` | 直接给 cookie 字符串（优先级高于文件） |
 | `DCD_DEVICE_ID` / `DCD_APP_ID` | 目标设备（默认 `2108185145512795` / `1072024`，即贾维斯） |
 | `DCD_CLIENT_DEVICE_ID` / `DCD_CLIENT_APP_ID` | 会话归属的本地客户端身份（默认 `3854264040480409` / `582478`） |
@@ -183,7 +213,7 @@ dcd ask -c 38461121067927554 --section 38461121067927810 --last-index 2 \
 ## 测试
 
 ```bash
-npm test              # 离线单测：协议构造（工作模式/普通对话）/ SSE 聚合 / cookie 解析
+npm test              # 离线单测：协议构造 / SSE 聚合 / cookie 解析 / 会话状态
 npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 + 已配置 cookie）
 ```
 
@@ -204,8 +234,9 @@ src/sdk.mjs              bdms-sdk.js 下载/缓存/sha256 校验
 src/signer.mjs           jsdom + bdms 签名器
 src/cookies.mjs          cookie 解析/加载
 src/protocol.mjs         buildPayload / buildQuery
-src/sse.mjs              SSE 帧解析与回复聚合
+src/sse.mjs              SSE 帧解析与回复聚合（含 message_index 采集）
 src/dispatch.mjs         dispatch / listDevices
+src/sessions.mjs         本地会话状态（自动保存/解析 lastMessageIndex）
 scripts/fetch-sdk.mjs    预拉 SDK
 scripts/extract-cookies.mjs 从 Chromium Cookies 解密导出 cookie
 test/                    node:test 测试与合成 SSE fixture
