@@ -1,4 +1,6 @@
-# doubao-cloud-dispatch (`dcd`)
+# doubao-cloud-dispatch (`dcd`) — 已并入 `doubao-ext`
+
+> **2026-12-19 已并入 `doubao-ext`（`athlon18/doubao-cli` fork 的 `main`，提交 `f4d0e6c`）**：云派单代码现在位于 `src/cloud/`，统一入口为 `doubao-ext --runtime cloud`（自动管理续聊状态）；`dcd` 仅保留为同一实现上的兼容别名。本仓库不再作为主项目维护，仅作历史归档。
 
 纯 Node.js 的**豆包工作云会话派单客户端**：不启动浏览器、不用 CDP，直接模拟豆包工作桌面端调用 `POST /chat/completion`，默认创建**豆包工作「新工作任务」（工作模式，`conversation_mode=2`）**，在请求里把执行设备选成目标设备（例如贾维斯 `.11`），云端就会把 `localTool` 任务下发给那台设备上登录的豆包客户端执行，并把回复以 SSE 流式返回。
 
