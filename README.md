@@ -153,11 +153,18 @@ try {
 }
 ```
 
-## 续聊限制（重要）
+## 续聊
 
-`dcd ask -c <conversationId> --section <sectionId> --last-index <n>` 已实现请求参数，但 2026-12-19 实测服务端返回 `STREAM_ERROR 710020202 common invalid param`（换多组 section/message_index 仍如此；真实续聊还需客户端从会话详情接口拿到 `conversation.message_index` 等状态，或补齐其它字段）。
+工作模式下续聊已实测通过（2026-12-19 01:26）：
 
-**当前 HUB 集成请每次新建云会话**（不传 `-c`）：每次 `dcd ask` 会创建一条新会话并完成派单，实测稳定（8~10 秒）。续聊支持待补充会话详情解析后再放开。
+```bash
+dcd ask -c 38461121067927554 --section 38461121067927810 --last-index 2 \
+  "续聊测试：在贾维斯上再执行一次 date，返回结果" --json
+```
+
+6.2 秒返回 `Sat Dec 19 01:26:44 AM CST 2026`，`.11` 日志同一 `conversation_id` 再次出现 `local_runtime:shell:run_task`（新 agent_id `05fcc5de-...`、新 sandbox_id `sandbox-bfd0de55-...`）。说明新工作任务协议下，传对 `conversationId + sectionId + last_message_index` 即可在原会话续聊；此前旧对话协议的 `STREAM_ERROR 710020202 common invalid param` 在改成工作模式后已不再复现。
+
+目前 CLI 还不会自动从会话详情接口拉取 `last_message_index`，续聊时需由调用方记录上一次返回的 `conversationId / sectionId` 及当前最后一条消息的 `message_index`（首轮两轮消息后为 `2`）。HUB 若不维护这些状态，仍可直接每次新建工作任务（8~10 秒）。
 
 ## 环境变量
 
