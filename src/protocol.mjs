@@ -1,5 +1,9 @@
-// 豆包桌面端 /chat/completion 请求构造（云会话 → 指定设备 localTool 下发）
-// 结构与真实客户端抓到的请求一致；所有可变项都走 opts / 环境变量覆盖。
+// 豆包工作桌面端 /chat/completion 请求构造（新工作任务，工作模式）
+// 结构按 2026-12-19 在豆包工作客户端「新工作任务」页面抓到的真实请求复刻：
+//   - option.conversation_mode = 2 + aggregate_params.conversation_mode = "2"
+//   - option.conversation_init_option / conversation_init_ext
+//   - ext.conversation_init_option（字符串）+ ext.general_task_param（deferred sandbox 版本）
+// 所有可变项都走 opts / 环境变量覆盖。
 import crypto from 'node:crypto';
 
 const uuid = () => crypto.randomUUID();
@@ -22,6 +26,7 @@ export const DEFAULTS = {
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
   reasoningEffort: 5,
+  conversationMode: 2,
 };
 
 export function resolveTarget(opts = {}, env = process.env) {
@@ -38,8 +43,10 @@ export function resolveTarget(opts = {}, env = process.env) {
 
 /**
  * 构造 POST /chat/completion 的 JSON 请求体。
+ * 默认按「豆包工作 → 新工作任务（工作模式 conversation_mode=2）」构造。
+ * 传 { workTask: false } 可退回普通对话模式（conversation_mode 为空）。
  * @param {string} text 用户消息
- * @param {object} opts {conversationId, lastSectionId, lastMessageIndex, selectedDeviceId, selectedAppId, clientDeviceId, clientAppId, deviceName, botId, modelItemKey, workspace, agentWorkspace, reasoningEffort}
+ * @param {object} opts {conversationId, lastSectionId, lastMessageIndex, selectedDeviceId, selectedAppId, clientDeviceId, clientAppId, deviceName, botId, modelItemKey, workspace, agentWorkspace, reasoningEffort, workTask, localConnectors}
  */
 export function buildPayload(text, opts = {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error('buildPayload: text must be a non-empty string');
@@ -49,9 +56,10 @@ export function buildPayload(text, opts = {}) {
   const nowMs = Date.now();
   const nowSec = Math.floor(nowMs / 1000);
   const create = !opts.conversationId;
+  const workTask = opts.workTask !== false;
   const localDeviceId = t.clientDeviceId;
   const localAppId = t.clientAppId;
-  const workspace = opts.workspace || 'C:\\Users\\Administrator\\Doubao\\chats\\2026-12-18\\new-chat-21';
+  const workspace = opts.workspace || 'C:\\Users\\Administrator\\Doubao\\chats\\2026-12-19\\new-chat-4';
   const agentWorkspace = opts.agentWorkspace || 'C:\\Users\\Administrator\\AppData\\Local\\Doubao\\User Data\\Profile 1\\.doubao\\agent_mode\\workspace';
   const deviceClass = opts.deviceClass ?? 2;
   const taskInputJson = JSON.stringify({
@@ -61,8 +69,23 @@ export function buildPayload(text, opts = {}) {
     home_dir: DEFAULTS.homeDir,
     project_context: {},
     pwsh_version: DEFAULTS.pwshVersion,
-    localConnectors: [],
+    localConnectors: opts.localConnectors || [],
   });
+
+  const clientEnvId = uuid();
+  const agentTaskParam = {
+    runtime_type: 2,
+    sandbox_auth_type: 2,
+    device_name: t.deviceName,
+    folder_name: '',
+    local_app_id: String(localAppId),
+    local_device_id: localDeviceId,
+    workspace,
+    selected_device_id: String(t.selectedDeviceId),
+    selected_app_id: String(t.selectedAppId),
+  };
+
+  // 顶层 option.general_task_param：真实抓包里用真实 sandbox_id + 双 shared_folder_path
   const gtp = {
     action: 0,
     thread_local_message_id: [msgUuid],
@@ -71,30 +94,44 @@ export function buildPayload(text, opts = {}) {
       os: DEFAULTS.os,
       shared_folder_path: [workspace, agentWorkspace],
       agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: ['C:\\Users\\Administrator\\Doubao\\skills'] },
-      client_env_id: uuid(),
+      client_env_id: clientEnvId,
       sandbox_id: 'sandbox-' + uuid(),
       workspace,
       sandbox_auth_type: 2,
     },
     runtime_type: 2,
-    agent_task_param: {
-      runtime_type: 2,
-      sandbox_auth_type: 2,
-      device_name: t.deviceName,
-      folder_name: '',
-      local_app_id: String(localAppId),
-      local_device_id: localDeviceId,
-      workspace,
-      selected_device_id: String(t.selectedDeviceId),
-      selected_app_id: String(t.selectedAppId),
-    },
-    project_id: '',
+    agent_task_param: agentTaskParam,
     task_input_json: taskInputJson,
     server_do_compare: true,
   };
-  const gtpStr = JSON.stringify(gtp);
+
+  // ext.general_task_param（JSON 字符串）：真实抓包里用 deferred-sandbox + sandbox_env_id，
+  // shared_folder_path 只有 workspace 一项；工作模式下与 option 里的版本不同。
+  const gtpExt = workTask ? {
+    ...gtp,
+    client_option: {
+      enable_sandbox: true,
+      os: DEFAULTS.os,
+      shared_folder_path: [workspace],
+      agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: ['C:\\Users\\Administrator\\Doubao\\skills'] },
+      client_env_id: clientEnvId,
+      sandbox_id: 'deferred-sandbox-' + uuid(),
+      workspace,
+      sandbox_auth_type: 2,
+      sandbox_env_id: uuid(),
+    },
+  } : gtp;
+
   const modelKey = t.modelItemKey;
   const effort = opts.reasoningEffort ?? DEFAULTS.reasoningEffort;
+  const initOption = { project_id: '', need_ack_conversation: true };
+  const initExt = {
+    agent_task_param: JSON.stringify(agentTaskParam),
+    model_item_key: modelKey,
+    reasoning_effort: String(effort),
+    mode_id: '3',
+  };
+  const withWorkInit = create && workTask;
 
   return {
     client_meta: {
@@ -145,6 +182,7 @@ export function buildPayload(text, opts = {}) {
       unique_key: uuid(),
       start_seq: 0,
       need_create_conversation: create,
+      ...(withWorkInit ? { conversation_init_option: initOption, conversation_init_ext: initExt } : {}),
       regen_query_id: [],
       edit_query_id: [],
       regen_instruction: '',
@@ -163,18 +201,30 @@ export function buildPayload(text, opts = {}) {
       related_deleted_message_ids: {},
       connector_info_list: [],
       model_config: { model_item_key: modelKey, model_extra_params: { memory_profile: '300k_230', total_window_size: '300000' }, reasoning_effort: effort },
-      aggregate_params: { mention_skill_list: '[]', mention_plugin_list: '[]', mention_ext: '[{}]', conversation_mode: '', mode_id: '3', model_item_key: modelKey, agent_mode: '1', reasoning_effort: String(effort), provider_id: '' },
+      aggregate_params: {
+        mention_skill_list: '[]',
+        mention_plugin_list: '[]',
+        mention_ext: '[{}]',
+        conversation_mode: workTask ? String(DEFAULTS.conversationMode) : '',
+        mode_id: '3',
+        model_item_key: modelKey,
+        agent_mode: '1',
+        reasoning_effort: String(effort),
+        provider_id: '',
+      },
+      ...(workTask ? { conversation_mode: DEFAULTS.conversationMode } : {}),
     },
     user_context: [],
     ext: {
-      general_task_param: gtpStr,
+      general_task_param: JSON.stringify(gtpExt),
       use_deep_think: '10001',
       agent_mode: '1',
+      ...(withWorkInit ? { conversation_init_option: JSON.stringify(initOption) } : {}),
+      ...(create ? { sub_conv_firstmet_type: '1' } : {}),
       collection_id: '',
       is_finish: '1',
       commerce_credit_config_enable: '0',
-      fp: 'verify_' + localDeviceId,
-      ...(create ? { sub_conv_firstmet_type: '1' } : {}),
+      ...(!workTask ? { fp: 'verify_' + localDeviceId } : {}),
     },
   };
 }

@@ -1,0 +1,148 @@
+{
+  "_note": "2026-12-19 在 3080 豆包工作客户端「新工作任务」页面用临时 CDP 抓到的真实 POST /chat/completion 请求结构摘要（原始完整 body 仅留本地，不入库）",
+  "captured_at": "2026-12-19T01:00:33+08:00",
+  "conversation_id": "38461155419538946",
+  "message_text": "抓包测试：在贾维斯上用本机 shell 执行 hostname，然后返回结果",
+  "top_level_keys": [
+    "client_meta",
+    "messages",
+    "option",
+    "user_context",
+    "ext"
+  ],
+  "option_conversation_mode": 2,
+  "option_conversation_init_option": {
+    "project_id": "",
+    "need_ack_conversation": true
+  },
+  "option_conversation_init_ext": {
+    "agent_task_param": "{\"runtime_type\":2,\"sandbox_auth_type\":2,\"device_name\":\"3080\",\"folder_name\":\"\",\"local_app_id\":\"582478\",\"local_device_id\":\"3854264040480409\",\"workspace\":\"C:\\\\Users\\\\Administrator\\\\Doubao\\\\chats\\\\2026-12-19\\\\new-chat-4\",\"selected_device_id\":\"2108185145512795\",\"selected_app_id\":\"1072024\"}",
+    "model_item_key": "person-deepseek-v4-1-flash-261017",
+    "reasoning_effort": "5",
+    "mode_id": "3"
+  },
+  "option_aggregate_params": {
+    "mention_skill_list": "[]",
+    "mention_plugin_list": "[]",
+    "mention_ext": "[{}]",
+    "conversation_mode": "2",
+    "mode_id": "3",
+    "model_item_key": "person-deepseek-v4-1-flash-261017",
+    "agent_mode": "1",
+    "reasoning_effort": "5",
+    "provider_id": ""
+  },
+  "option_model_config": {
+    "model_item_key": "person-deepseek-v4-1-flash-261017",
+    "model_extra_params": {
+      "memory_profile": "300k_230",
+      "total_window_size": "300000"
+    },
+    "reasoning_effort": 5
+  },
+  "option_general_task_param": {
+    "keys": [
+      "action",
+      "thread_local_message_id",
+      "client_option",
+      "runtime_type",
+      "agent_task_param",
+      "task_input_json",
+      "server_do_compare"
+    ],
+    "client_option_keys": [
+      "enable_sandbox",
+      "os",
+      "shared_folder_path",
+      "agent_workspace",
+      "client_env_id",
+      "sandbox_id",
+      "workspace",
+      "sandbox_auth_type"
+    ],
+    "sandbox_id_prefix": "sandbox",
+    "sandbox_id": "sandbox-3b3b0eec-05d8-420b-a977-66ac40aedb0b",
+    "shared_folder_path_count": 2,
+    "agent_task_param": {
+      "runtime_type": 2,
+      "sandbox_auth_type": 2,
+      "device_name": "3080",
+      "folder_name": "",
+      "local_app_id": "582478",
+      "local_device_id": "3854264040480409",
+      "workspace": "C:\\Users\\Administrator\\Doubao\\chats\\2026-12-19\\new-chat-4",
+      "selected_device_id": "2108185145512795",
+      "selected_app_id": "1072024"
+    },
+    "task_input_json_keys": [
+      "schema_version",
+      "selected_device",
+      "agents_md",
+      "home_dir",
+      "project_context",
+      "pwsh_version",
+      "localConnectors"
+    ],
+    "localConnectors_count": 4,
+    "task_input_json_length": 140018
+  },
+  "ext_keys": [
+    "general_task_param",
+    "use_deep_think",
+    "agent_mode",
+    "conversation_init_option",
+    "sub_conv_firstmet_type",
+    "collection_id",
+    "is_finish",
+    "commerce_credit_config_enable"
+  ],
+  "ext_conversation_init_option": "{\"project_id\":\"\",\"need_ack_conversation\":true}",
+  "ext_general_task_param": {
+    "keys": [
+      "action",
+      "thread_local_message_id",
+      "client_option",
+      "runtime_type",
+      "agent_task_param",
+      "task_input_json",
+      "server_do_compare"
+    ],
+    "client_option_keys": [
+      "enable_sandbox",
+      "os",
+      "shared_folder_path",
+      "agent_workspace",
+      "client_env_id",
+      "sandbox_id",
+      "workspace",
+      "sandbox_auth_type",
+      "sandbox_env_id"
+    ],
+    "sandbox_id_prefix": "deferred-sandbox",
+    "sandbox_id": "deferred-sandbox-ab1bb756-debe-4577-83f2-1e4496235036",
+    "sandbox_env_id": "04743d5a-5b9b-49d1-bb0b-20b4516c0270",
+    "client_env_id": "db1c351f-63ad-4aa4-ac11-8006d4146cb8",
+    "shared_folder_path_count": 1,
+    "agent_task_param": {
+      "runtime_type": 2,
+      "sandbox_auth_type": 2,
+      "device_name": "3080",
+      "folder_name": "",
+      "local_app_id": "582478",
+      "local_device_id": "3854264040480409",
+      "workspace": "C:\\Users\\Administrator\\Doubao\\chats\\2026-12-19\\new-chat-4",
+      "selected_device_id": "2108185145512795",
+      "selected_app_id": "1072024"
+    },
+    "task_input_json_length": 140018
+  },
+  "client_side_evidence": {
+    "work_task_conversation_log": {
+      "mode_type": "work_task",
+      "chat_scene": "generic_start_page_new_conversation",
+      "chat_session_scene": "chat_conversation",
+      "conversation_type": "5"
+    },
+    "device_log": ".11 doubao-20261219.log: WriteSdkLog [bash] sdk method=local_runtime:shell:run_task conversation_id=38461155419538946"
+  }
+}

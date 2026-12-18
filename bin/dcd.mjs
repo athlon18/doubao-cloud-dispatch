@@ -19,6 +19,7 @@ ask 选项:
       --device <id>         目标设备 ID（默认 env DCD_DEVICE_ID 或 2108185145512795 贾维斯）
       --app <aid>           目标设备 app_id（默认 DCD_APP_ID 或 1072024）
       --model <key>         model_item_key（默认 person-deepseek-v4-1-flash-261017）
+      --chat                退回普通对话模式（默认是豆包工作「新工作任务」工作模式 conversation_mode=2）
       --timeout <秒>        整体超时（默认 600）
       --json                输出完整 JSON 结果
       --raw                 输出 JSON 时附带原始 SSE
@@ -40,7 +41,7 @@ function parseArgs(argv) {
       const key = eq > 0 ? a.slice(2, eq) : a.slice(2);
       if (eq > 0) { flags[key] = a.slice(eq + 1); continue; }
       const next = argv[i + 1];
-      if (['json', 'raw', 'quiet', 'force', 'help', 'stdin'].includes(key) || next === undefined || next.startsWith('-')) {
+      if (['json', 'raw', 'quiet', 'force', 'help', 'stdin', 'chat'].includes(key) || next === undefined || next.startsWith('-')) {
         flags[key] = true;
       } else { flags[key] = next; i++; }
     } else if (a === '-c') { flags.conversation = argv[++i]; }
@@ -119,6 +120,7 @@ async function main() {
         selectedDeviceId: flags.device,
         selectedAppId: flags.app ? Number(flags.app) : undefined,
         modelItemKey: flags.model,
+        workTask: !flags.chat,
         timeoutMs,
         captureRaw: !!flags.raw,
         onEvent: ({ event, data, state }) => {

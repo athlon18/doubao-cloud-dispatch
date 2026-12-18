@@ -17,7 +17,7 @@ test('live: 签名器生成 a_bogus', { skip: !live }, async () => {
   } finally { signer.close(); }
 });
 
-test('live: 新建云会话派单并拿到 SSE 回复', { skip: !live, timeout: 300000 }, async () => {
+test('live: 新建工作云会话（新工作任务）派单并拿到 SSE 回复', { skip: !live, timeout: 300000 }, async () => {
   const r = await dispatch({ text: '只回复：pong（不要调用任何工具）', timeoutMs: 240000 });
   assert.equal(r.ok, true);
   assert.match(r.conversationId, /^\d+$/);

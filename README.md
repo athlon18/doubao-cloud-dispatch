@@ -1,7 +1,8 @@
 # doubao-cloud-dispatch (`dcd`)
 
-纯 Node.js 的**豆包工作云会话派单客户端**：不启动浏览器、不用 CDP，直接模拟豆包工作桌面端调用 `POST /chat/completion`，在请求里把执行设备选成目标设备（例如贾维斯 `.11`），云端就会把 `localTool` 任务下发给那台设备上登录的豆包客户端执行，并把回复以 SSE 流式返回。
+纯 Node.js 的**豆包工作云会话派单客户端**：不启动浏览器、不用 CDP，直接模拟豆包工作桌面端调用 `POST /chat/completion`，默认创建**豆包工作「新工作任务」（工作模式，`conversation_mode=2`）**，在请求里把执行设备选成目标设备（例如贾维斯 `.11`），云端就会把 `localTool` 任务下发给那台设备上登录的豆包客户端执行，并把回复以 SSE 流式返回。
 
+> 不是网页版「对话」：请求体按 2026-12-19 在 3080 豆包工作客户端「新工作任务」页面抓到的真实包复刻，生成的会话在客户端「最近」里是工作图标。<br>
 > 只用于操作**你自己的账号和你自己已授权的设备**。cookie 是登录凭据，绝不入库。
 
 ## 为什么是这条路
@@ -12,10 +13,15 @@
 
 ## 工作原理
 
-1. **请求构造**（`src/protocol.mjs`）：复刻桌面端 `POST https://www.doubao.com/chat/completion` 的 query 与 JSON body，关键字段：
+1. **请求构造**（`src/protocol.mjs`）：复刻豆包工作桌面端 `POST https://www.doubao.com/chat/completion` 的 query 与 JSON body，默认按**新工作任务（工作模式）**构造，关键字段：
    - `client_meta.conversation_id = ""`、`need_create_conversation = true`（新建会话）
+   - `option.conversation_mode = 2`、`option.aggregate_params.conversation_mode = "2"`（区分于网页版对话的空值）
+   - `option.conversation_init_option = { project_id: "", need_ack_conversation: true }`、`option.conversation_init_ext`（含 `agent_task_param`、`model_item_key`、`reasoning_effort`、`mode_id`）
+   - `ext.conversation_init_option`（JSON 字符串）、`ext.sub_conv_firstmet_type = "1"`；工作模式**不带**普通对话里的 `ext.fp`
+   - `option.general_task_param` 与 `ext.general_task_param` 是两套不同形态：前者真实 `sandbox-<uuid>` + 双 `shared_folder_path`，后者 `deferred-sandbox-<uuid>` + `sandbox_env_id` + 单 `shared_folder_path`（两者 `client_env_id`、`agent_task_param`、`task_input_json` 一致）
    - `option.general_task_param.agent_task_param.selected_device_id/app_id` 与 `task_input_json.selected_device` 指向目标设备
    - `model_config.model_item_key = person-deepseek-v4-1-flash-261017`、`mode_id = "3"`、`reasoning_effort = 5` 等
+   - 需要退回普通对话模式时可用 `dcd ask ... --chat`（或 `dispatch({ workTask: false })`），会补回 `ext.fp` 且 `conversation_mode` 置空
 2. **a_bogus 签名**（`src/signer.mjs` + `src/sdk.mjs`）：
    - 豆包页面 `chat.js` 里真正签 URL 的是 **`bdms-sdk.js`**（`window.bdms.init({aid:582478, pageId:26930, paths:{include:[...],exclude:[...]}, ic:13, ddrt:13})`）。`webmssdk.es5.js` 只产 `X-Bogus`，不是这条路。
    - 我们在 `jsdom` 里执行 bdms 的 `Vye` 模块、补齐浏览器环境 shim，让它的 `fetch` 钩子按真实算法给 URL 追加 `a_bogus`（每次随机）。不修改请求 body，也不需要 `msToken`。
@@ -62,11 +68,14 @@ cookie 至少需要 `sessionid` 或 `sessionid_ss`。`dcd cookies-check` 可自�
 # 看账号下可派单设备（online/authorized）
 dcd devices
 
-# 新建云会话并派单给默认设备（贾维斯 2108185145512795 / app 1072024）
+# 新建「新工作任务」并派单给默认设备（贾维斯 2108185145512795 / app 1072024）
 dcd ask "用本机 shell 执行 hostname 和 date，把结果发我"
 
 # 指定设备 / app / 模型 / 超时
 dcd ask "看看磁盘占用" --device 850389825762144 --app 582478 --model person-deepseek-v4-1-flash-261017 --timeout 300
+
+# 退回普通对话模式（非工作任务，一般不需要）
+dcd ask "只回复 pong" --chat
 
 # 完整 JSON 结果（脚本/HUB 集成用）
 dcd ask "只回复 pong" --json
@@ -76,22 +85,35 @@ dcd sign "/chat/completion?aid=582478&device_platform=web"
 dcd sdk
 ```
 
-一次成功派单的 stderr 过程示例（2026-12-19 实盘）：
+一次成功的工作任务派单示例（2026-12-19 纯 Node 实测，无浏览器/CDP）：
 
 ```
-📨 已受理: conversation=38461120822668034 section=38461120822668290 question=64652995776332290 (5243ms)
-  · 🧠 正在思考
-  · 🔧 正在切换设备环境
-  · 🔧 已切换到设备 · 贾维斯
-  · 💻 继续处理任务中
-  · 💻 执行本地Shell命令
-  · 🧠 切换至目标环境执行命令
-✅ 完成 (8508ms) conversation=38461120822668034
-dcd-e2e-ok
+$ dcd ask "无浏览器验证：在贾维斯上用本机 shell 执行 hostname，然后返回结果" --json --timeout 170
+{
+  "ok": true,
+  "status": 200,
+  "durationMs": 9241,
+  "conversationId": "38461121067927554",
+  "sectionId": "38461121067927810",
+  "questionId": "64653501753152258",
+  "text": "hostname 的返回结果是 `debian`。",
+  "toolCalls": [
+    { "type": "generic_tool", "tool_name": "manage_environment", "title": "已切换到设备 · 贾维斯", "is_finish": true },
+    { "type": "file_operation", "tool_name": "file_operation_block", "title": "Run hostname on 贾维斯", "is_finish": true }
+  ],
+  "finishReason": "succeed:completion",
+  "done": true
+}
 ```
 
 同时 `.11` 的 `/root/.local/share/doubao_cli/logs/native/doubao-YYYYMMDD.log` 会出现同一 `conversation_id` 的：
 `WriteSdkLog [bash] sdk input, method=local_runtime:shell:run_task` —— 这就是设备侧已执行的硬证据。
+
+### 工作任务 vs 普通对话（抓包对照）
+
+2026-12-19 用临时 CDP 在 3080 豆包工作客户端点「新工作任务」、选「贾维斯」发 `hostname` 抓到真实请求（会话 `38461155419538946`）；客户端侧日志带 `mode_type: "work_task"`、`chat_scene: "generic_start_page_new_conversation"`，.11 上落 `local_runtime:shell:run_task`。抓包归档在本地 `samples/work-task-38461155419538946/`（未入库），结构摘要见 `samples/work-task-request-shape.json`。
+
+与网页版普通对话相比，工作任务的关键区别就是上面「工作原理」列出的 `conversation_mode=2`、`conversation_init_option/ext`、两套不同 `general_task_param` 以及去掉 `ext.fp`。`task_input_json.localConnectors` 在抓包里是 3080 当前 4 个本地连接器的工具清单（约 140KB），本工具默认传 `[]`，实测服务端接受且能正常下发 .11 执行。
 
 ### 编程调用
 
@@ -154,7 +176,7 @@ try {
 ## 测试
 
 ```bash
-npm test              # 11 个离线单测：协议构造 / SSE 聚合（含逐字节分片）/ cookie 解析
+npm test              # 离线单测：协议构造（工作模式/普通对话）/ SSE 聚合 / cookie 解析
 npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 + 已配置 cookie）
 ```
 
