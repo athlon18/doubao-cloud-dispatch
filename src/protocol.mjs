@@ -1,0 +1,215 @@
+// 豆包桌面端 /chat/completion 请求构造（云会话 → 指定设备 localTool 下发）
+// 结构与真实客户端抓到的请求一致；所有可变项都走 opts / 环境变量覆盖。
+import crypto from 'node:crypto';
+
+const uuid = () => crypto.randomUUID();
+
+export const DEFAULTS = {
+  // 要派单的目标设备（贾维斯 .11）
+  selectedDeviceId: '2108185145512795',
+  selectedAppId: 1072024,
+  // 本地客户端身份（会话归属的客户端；device_class=2）
+  clientAppId: 582478,
+  clientDeviceId: '3854264040480409',
+  deviceName: '3080',
+  botId: '7338286299411103781',
+  os: 'Windows',
+  homeDir: 'C:\\Users\\Administrator',
+  pwshVersion: '7.6.4',
+  pcVersion: '2.40.20',
+  chromiumVersion: '147.0.7727.149',
+  runtimeVersion: '3.50.3',
+  versionCode: '20800',
+  modelItemKey: 'person-deepseek-v4-1-flash-261017',
+  reasoningEffort: 5,
+};
+
+export function resolveTarget(opts = {}, env = process.env) {
+  return {
+    selectedDeviceId: String(opts.selectedDeviceId || env.DCD_DEVICE_ID || DEFAULTS.selectedDeviceId),
+    selectedAppId: Number(opts.selectedAppId || env.DCD_APP_ID || DEFAULTS.selectedAppId),
+    clientAppId: Number(opts.clientAppId || env.DCD_CLIENT_APP_ID || DEFAULTS.clientAppId),
+    clientDeviceId: String(opts.clientDeviceId || env.DCD_CLIENT_DEVICE_ID || DEFAULTS.clientDeviceId),
+    deviceName: opts.deviceName || env.DCD_DEVICE_NAME || DEFAULTS.deviceName,
+    botId: opts.botId || env.DCD_BOT_ID || DEFAULTS.botId,
+    modelItemKey: opts.modelItemKey || env.DCD_MODEL_KEY || DEFAULTS.modelItemKey,
+  };
+}
+
+/**
+ * 构造 POST /chat/completion 的 JSON 请求体。
+ * @param {string} text 用户消息
+ * @param {object} opts {conversationId, lastSectionId, lastMessageIndex, selectedDeviceId, selectedAppId, clientDeviceId, clientAppId, deviceName, botId, modelItemKey, workspace, agentWorkspace, reasoningEffort}
+ */
+export function buildPayload(text, opts = {}) {
+  if (typeof text !== 'string' || !text.trim()) throw new Error('buildPayload: text must be a non-empty string');
+  const t = resolveTarget(opts);
+  const msgUuid = opts.localMessageId || uuid();
+  const blockId = uuid();
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const create = !opts.conversationId;
+  const localDeviceId = t.clientDeviceId;
+  const localAppId = t.clientAppId;
+  const workspace = opts.workspace || 'C:\\Users\\Administrator\\Doubao\\chats\\2026-12-18\\new-chat-21';
+  const agentWorkspace = opts.agentWorkspace || 'C:\\Users\\Administrator\\AppData\\Local\\Doubao\\User Data\\Profile 1\\.doubao\\agent_mode\\workspace';
+  const deviceClass = opts.deviceClass ?? 2;
+  const taskInputJson = JSON.stringify({
+    schema_version: 1,
+    selected_device: { app_id: t.selectedAppId, device_id: String(t.selectedDeviceId), device_class: deviceClass },
+    agents_md: { files: [], state: 2 },
+    home_dir: DEFAULTS.homeDir,
+    project_context: {},
+    pwsh_version: DEFAULTS.pwshVersion,
+    localConnectors: [],
+  });
+  const gtp = {
+    action: 0,
+    thread_local_message_id: [msgUuid],
+    client_option: {
+      enable_sandbox: true,
+      os: DEFAULTS.os,
+      shared_folder_path: [workspace, agentWorkspace],
+      agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: ['C:\\Users\\Administrator\\Doubao\\skills'] },
+      client_env_id: uuid(),
+      sandbox_id: 'sandbox-' + uuid(),
+      workspace,
+      sandbox_auth_type: 2,
+    },
+    runtime_type: 2,
+    agent_task_param: {
+      runtime_type: 2,
+      sandbox_auth_type: 2,
+      device_name: t.deviceName,
+      folder_name: '',
+      local_app_id: String(localAppId),
+      local_device_id: localDeviceId,
+      workspace,
+      selected_device_id: String(t.selectedDeviceId),
+      selected_app_id: String(t.selectedAppId),
+    },
+    project_id: '',
+    task_input_json: taskInputJson,
+    server_do_compare: true,
+  };
+  const gtpStr = JSON.stringify(gtp);
+  const modelKey = t.modelItemKey;
+  const effort = opts.reasoningEffort ?? DEFAULTS.reasoningEffort;
+
+  return {
+    client_meta: {
+      ...(create ? { local_conversation_id: 'local_' + (Date.now() % 1e16 + crypto.randomInt(1000)) } : {}),
+      conversation_id: opts.conversationId || '',
+      bot_id: t.botId,
+      last_section_id: opts.lastSectionId || '',
+      last_message_index: opts.lastMessageIndex ?? null,
+      local_permissions: [
+        { permission_name: 'ACCESS_COARSE_LOCATION', status: 1 },
+        { permission_name: 'ACCESS_FINE_LOCATION', status: 1 },
+        { permission_name: 'ACCESS_BACKGROUND_LOCATION', status: 1 },
+      ],
+    },
+    messages: [{
+      local_message_id: msgUuid,
+      content_block: [{
+        block_type: 10000,
+        content: { text_block: { text, icon_url: '', icon_url_dark: '', summary: '' }, pc_event_block: '' },
+        block_id: blockId,
+        parent_id: '',
+        meta_info: [],
+        extra_info: {},
+        append_fields: [],
+      }],
+      message_status: 0,
+    }],
+    option: {
+      send_message_scene: '',
+      create_time_ms: nowMs,
+      collect_id: '',
+      is_audio: false,
+      answer_with_suggest: false,
+      agent_mode: 1,
+      tts_switch: false,
+      need_deep_think: 10001,
+      click_clear_context: false,
+      from_suggest: false,
+      is_regen: false,
+      is_replace: false,
+      is_from_click_option: false,
+      is_from_click_softlink: false,
+      disable_sse_cache: false,
+      select_text_action: '',
+      is_select_text: false,
+      resend_for_regen: false,
+      scene_type: 0,
+      unique_key: uuid(),
+      start_seq: 0,
+      need_create_conversation: create,
+      regen_query_id: [],
+      edit_query_id: [],
+      regen_instruction: '',
+      no_replace_for_regen: false,
+      message_from: 0,
+      shared_app_name: '',
+      shared_app_id: '',
+      sse_recv_event_options: { support_chunk_delta: true },
+      support_lazy_fetch_stream: true,
+      is_ai_playground: false,
+      is_old_user: true,
+      general_task_param: gtp,
+      queue_client_state: { queue_enabled: true, queue_is_empty: true, queue_submit_mode: 2 },
+      recovery_option: { is_recovery: false, req_create_time_sec: nowSec, append_sse_event_scene: 0 },
+      message_storage_type: 0,
+      related_deleted_message_ids: {},
+      connector_info_list: [],
+      model_config: { model_item_key: modelKey, model_extra_params: { memory_profile: '300k_230', total_window_size: '300000' }, reasoning_effort: effort },
+      aggregate_params: { mention_skill_list: '[]', mention_plugin_list: '[]', mention_ext: '[{}]', conversation_mode: '', mode_id: '3', model_item_key: modelKey, agent_mode: '1', reasoning_effort: String(effort), provider_id: '' },
+    },
+    user_context: [],
+    ext: {
+      general_task_param: gtpStr,
+      use_deep_think: '10001',
+      agent_mode: '1',
+      collection_id: '',
+      is_finish: '1',
+      commerce_credit_config_enable: '0',
+      fp: 'verify_' + localDeviceId,
+      ...(create ? { sub_conv_firstmet_type: '1' } : {}),
+    },
+  };
+}
+
+/** 构造 /chat/completion 的 query 参数（桌面端 Windows 客户端形态） */
+export function buildQuery(opts = {}) {
+  const t = resolveTarget(opts);
+  const q = {
+    aid: String(t.clientAppId),
+    channel: 'win',
+    chromium_version: DEFAULTS.chromiumVersion,
+    client_platform: 'pc_client',
+    device_id: t.clientDeviceId,
+    device_platform: 'web',
+    doubao_device_platform: 'desktop',
+    doubao_pc_version: DEFAULTS.pcVersion,
+    fp: 'verify_' + t.clientDeviceId,
+    language: 'zh',
+    os: 'windows',
+    pc_version: DEFAULTS.pcVersion,
+    pkg_type: 'release_version',
+    real_aid: String(t.clientAppId),
+    region: 'CN',
+    runtime: 'web',
+    runtime_version: DEFAULTS.runtimeVersion,
+    samantha_web: '1',
+    sys_region: 'CN',
+    tea_uuid: t.clientDeviceId,
+    tz_name: 'Asia/Shanghai',
+    'use-olympus-account': '1',
+    version_code: DEFAULTS.versionCode,
+    web_id: t.clientDeviceId,
+    web_platform: 'desktop',
+    web_tab_id: opts.webTabId || uuid(),
+  };
+  if (opts.msToken) q.msToken = opts.msToken;
+  return q;
+}

@@ -1,0 +1,187 @@
+# doubao-cloud-dispatch (`dcd`)
+
+纯 Node.js 的**豆包工作云会话派单客户端**：不启动浏览器、不用 CDP，直接模拟豆包工作桌面端调用 `POST /chat/completion`，在请求里把执行设备选成目标设备（例如贾维斯 `.11`），云端就会把 `localTool` 任务下发给那台设备上登录的豆包客户端执行，并把回复以 SSE 流式返回。
+
+> 只用于操作**你自己的账号和你自己已授权的设备**。cookie 是登录凭据，绝不入库。
+
+## 为什么是这条路
+
+- 豆包工作里"让云端会话在指定设备上跑 shell / 读写文件"走的不是本地 CLI 的 `im_stream` 通道，而是桌面端 → 云端的 `/chat/completion`（`agent_mode=1`），云端再把 `local_runtime:shell:run_task` 之类的任务推给被选中的设备。
+- 因此本工具绕开了 CLI1 那条 `710022004` 风控链路；只要目标设备上登录着同一账号的豆包工作客户端（`.11` 上是 `doubao-work.service`），任务就会由它本地执行。
+- 之前 `710022004` 是账号/会话级的 im_stream 风控；`/chat/completion` 新建云会话不受影响（2026-12-19 实测）。
+
+## 工作原理
+
+1. **请求构造**（`src/protocol.mjs`）：复刻桌面端 `POST https://www.doubao.com/chat/completion` 的 query 与 JSON body，关键字段：
+   - `client_meta.conversation_id = ""`、`need_create_conversation = true`（新建会话）
+   - `option.general_task_param.agent_task_param.selected_device_id/app_id` 与 `task_input_json.selected_device` 指向目标设备
+   - `model_config.model_item_key = person-deepseek-v4-1-flash-261017`、`mode_id = "3"`、`reasoning_effort = 5` 等
+2. **a_bogus 签名**（`src/signer.mjs` + `src/sdk.mjs`）：
+   - 豆包页面 `chat.js` 里真正签 URL 的是 **`bdms-sdk.js`**（`window.bdms.init({aid:582478, pageId:26930, paths:{include:[...],exclude:[...]}, ic:13, ddrt:13})`）。`webmssdk.es5.js` 只产 `X-Bogus`，不是这条路。
+   - 我们在 `jsdom` 里执行 bdms 的 `Vye` 模块、补齐浏览器环境 shim，让它的 `fetch` 钩子按真实算法给 URL 追加 `a_bogus`（每次随机）。不修改请求 body，也不需要 `msToken`。
+   - SDK 不随仓库分发，运行时从豆包 CDN 拉取并按 sha256 校验后缓存（见 `src/sdk.mjs`）。
+3. **SSE 聚合**（`src/sse.mjs`）：
+   - `SSE_ACK` 拿 `conversation_id / section_id / question_id`
+   - `STREAM_CHUNK` 的 `patch_op[].patch_value.content_block[]`：`block_type=10000` 的 `text_block.text` 是**增量**；10040 是思考块、10024 通用工具块（如 `manage_environment` 切换设备）、10019 文件/shell 操作块
+   - `CHUNK_DELTA` 的 `text` 也是增量（拼在正文后）
+   - ⚠️ `FULL_MSG_NOTIFY` 是**用户消息回显**，不能把它的文本算进回复
+   - `SSE_REPLY_END` 的 `end_type` 1/2/3 收尾；`msg_finish_attr.brief` 是摘要
+
+## 安装
+
+要求 Node.js >= 22（开发时用 v24.24.0）。
+
+```bash
+git clone https://github.com/athlon18/doubao-cloud-dispatch.git
+cd doubao-cloud-dispatch
+npm install
+npm link          # 可选，安装全局命令 dcd
+```
+
+首次使用会从 CDN 下载 `bdms-sdk.js` 到 `~/.cache/doubao-cloud-dispatch/` 并校验 sha256。
+
+## 准备 cookie
+
+二选一：
+
+```bash
+# 方式 A：从本机已登录豆包工作的 Chromium profile 解密（Linux 默认密钥 v10）
+node scripts/extract-cookies.mjs /path/to/browser_data/Default/Cookies
+# 默认写到 ~/.config/doubao-cloud-dispatch/cookies.json（权限 600）
+
+# 方式 B：手动放 JSON 或 Cookie 头字符串
+export DCD_COOKIE_FILE=/data/homelab/var/doubao-sign/doubao-cookies.json
+# 或 DCD_COOKIE='sessionid=...; sessionid_ss=...; ...'
+```
+
+cookie 至少需要 `sessionid` 或 `sessionid_ss`。`dcd cookies-check` 可自检（不打印内容）。
+
+## 使用
+
+```bash
+# 看账号下可派单设备（online/authorized）
+dcd devices
+
+# 新建云会话并派单给默认设备（贾维斯 2108185145512795 / app 1072024）
+dcd ask "用本机 shell 执行 hostname 和 date，把结果发我"
+
+# 指定设备 / app / 模型 / 超时
+dcd ask "看看磁盘占用" --device 850389825762144 --app 582478 --model person-deepseek-v4-1-flash-261017 --timeout 300
+
+# 完整 JSON 结果（脚本/HUB 集成用）
+dcd ask "只回复 pong" --json
+
+# 只测试签名 / SDK
+dcd sign "/chat/completion?aid=582478&device_platform=web"
+dcd sdk
+```
+
+一次成功派单的 stderr 过程示例（2026-12-19 实盘）：
+
+```
+📨 已受理: conversation=38461120822668034 section=38461120822668290 question=64652995776332290 (5243ms)
+  · 🧠 正在思考
+  · 🔧 正在切换设备环境
+  · 🔧 已切换到设备 · 贾维斯
+  · 💻 继续处理任务中
+  · 💻 执行本地Shell命令
+  · 🧠 切换至目标环境执行命令
+✅ 完成 (8508ms) conversation=38461120822668034
+dcd-e2e-ok
+```
+
+同时 `.11` 的 `/root/.local/share/doubao_cli/logs/native/doubao-YYYYMMDD.log` 会出现同一 `conversation_id` 的：
+`WriteSdkLog [bash] sdk input, method=local_runtime:shell:run_task` —— 这就是设备侧已执行的硬证据。
+
+### 编程调用
+
+```js
+import { dispatch, listDevices, createSigner } from 'doubao-cloud-dispatch';
+
+const signer = await createSigner();          // 初始化一次，多条消息可复用
+try {
+  const r = await dispatch({
+    text: '用本机 shell 执行 echo hello',
+    signer,
+    selectedDeviceId: '2108185145512795',
+    selectedAppId: 1072024,
+    onEvent: ({ event, data, state }) => { /* 实时事件 */ },
+  });
+  console.log(r.conversationId, r.text, r.toolCalls);
+} finally { signer.close(); }
+```
+
+`dispatch()` 返回：
+
+```json
+{
+  "ok": true,
+  "status": 200,
+  "durationMs": 8508,
+  "conversationId": "38461120822668034",
+  "sectionId": "38461120822668290",
+  "questionId": "64652995776332290",
+  "messageId": "64655439126525954",
+  "text": "dcd-e2e-ok",
+  "brief": "...",
+  "toolCalls": [{ "block_id": "...", "type": "file_operation", "tool_name": "file_operation_block", "title": "执行本地Shell命令", "is_finish": true }],
+  "finishReason": "succeed:completion",
+  "done": true,
+  "events": { "SSE_ACK": 1, "STREAM_CHUNK": 25, "CHUNK_DELTA": 1, "SSE_REPLY_END": 4 }
+}
+```
+
+## 续聊限制（重要）
+
+`dcd ask -c <conversationId> --section <sectionId> --last-index <n>` 已实现请求参数，但 2026-12-19 实测服务端返回 `STREAM_ERROR 710020202 common invalid param`（换多组 section/message_index 仍如此；真实续聊还需客户端从会话详情接口拿到 `conversation.message_index` 等状态，或补齐其它字段）。
+
+**当前 HUB 集成请每次新建云会话**（不传 `-c`）：每次 `dcd ask` 会创建一条新会话并完成派单，实测稳定（8~10 秒）。续聊支持待补充会话详情解析后再放开。
+
+## 环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `DCD_COOKIE_FILE` | cookie 文件路径（默认 `~/.config/doubao-cloud-dispatch/cookies.json`） |
+| `DCD_COOKIE` | 直接给 cookie 字符串（优先级高于文件） |
+| `DCD_DEVICE_ID` / `DCD_APP_ID` | 目标设备（默认 `2108185145512795` / `1072024`，即贾维斯） |
+| `DCD_CLIENT_DEVICE_ID` / `DCD_CLIENT_APP_ID` | 会话归属的本地客户端身份（默认 `3854264040480409` / `582478`） |
+| `DCD_DEVICE_NAME` | 客户端设备名（默认 `3080`） |
+| `DCD_MODEL_KEY` | `model_item_key` 覆盖 |
+| `DCD_CACHE_DIR` | SDK 缓存目录（默认 `~/.cache/doubao-cloud-dispatch`） |
+| `DCD_BDMS_SDK` | 指定本地 bdms-sdk.js 文件 |
+| `DCD_SKIP_SDK_SHA=1` | 跳过 sha256 校验（仅 CDN SDK 更新后临时用） |
+
+## 测试
+
+```bash
+npm test              # 11 个离线单测：协议构造 / SSE 聚合（含逐字节分片）/ cookie 解析
+npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 + 已配置 cookie）
+```
+
+## 已知限制与排错
+
+- **cookie 过期**：`doubao2api` 的登录态会过期或有验证码风控（`needs_captcha`）；cookie 失效时先重新登录/重新提取。
+- **CDN SDK 更新**：`BDMS_SDK_URL`/`BDMS_SDK_SHA256` 固定在 `src/sdk.mjs`；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过并确认 Vye 模块格式仍匹配）。
+- **设备离线/未授权**：`dcd devices` 看 `authorized` 和 `is_online`；设备侧必须登录同一账号且豆包工作客户端在跑。
+- **请求体里含 Windows 客户端身份字段**（`device_name=3080`、workspace 等）：这是为了与真实桌面端抓包一致；目标设备由 `selected_device_id/selected_app_id` 决定，与这两个客户端身份不冲突（已实测跨设备下发到 `.11`）。
+- **超时**：默认 600s（`--timeout`）；设备执行太久时云端可能转后台，但 SSE 流仍会结束。
+
+## 目录结构
+
+```
+bin/dcd.mjs              CLI 入口
+src/index.mjs            导出
+src/sdk.mjs              bdms-sdk.js 下载/缓存/sha256 校验
+src/signer.mjs           jsdom + bdms 签名器
+src/cookies.mjs          cookie 解析/加载
+src/protocol.mjs         buildPayload / buildQuery
+src/sse.mjs              SSE 帧解析与回复聚合
+src/dispatch.mjs         dispatch / listDevices
+scripts/fetch-sdk.mjs    预拉 SDK
+scripts/extract-cookies.mjs 从 Chromium Cookies 解密导出 cookie
+test/                    node:test 测试与合成 SSE fixture
+```
+
+## License
+
+MIT © 2026 athlon18

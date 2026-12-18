@@ -1,0 +1,36 @@
+{
+  "name": "doubao-cloud-dispatch",
+  "version": "0.1.0",
+  "description": "Drive Doubao Work cloud conversations from plain Node.js: signed /chat/completion client (a_bogus via bdms-sdk) that can dispatch localTool tasks to a selected device",
+  "type": "module",
+  "bin": {
+    "dcd": "bin/dcd.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "test:live": "DCD_LIVE=1 node --test test/live.test.mjs",
+    "fetch-sdk": "node scripts/fetch-sdk.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "jsdom": "31.3.0"
+  },
+  "keywords": [
+    "doubao",
+    "doubao-work",
+    "a_bogus",
+    "bdms",
+    "localTool",
+    "cloud-session"
+  ],
+  "license": "MIT"
+}

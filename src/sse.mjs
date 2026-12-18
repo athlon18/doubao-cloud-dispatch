@@ -1,0 +1,201 @@
+// 豆包 /chat/completion 的 SSE 解析与回复聚合。
+// 事件样例见 README / test/sse.test.mjs 的合成 fixture。
+
+/** 增量 SSE 帧解析器：push(文本片段) → 每解析出一个完整事件回调 onEvent({id, event, data}) */
+export class SseParser {
+  constructor(onEvent) {
+    this.onEvent = onEvent;
+    this.buf = '';
+  }
+
+  push(chunk) {
+    this.buf += chunk;
+    // 行尾统一，但保留尚未完结的最后一段
+    let idx;
+    while ((idx = findBoundary(this.buf)) !== null) {
+      const raw = this.buf.slice(0, idx.start);
+      this.buf = this.buf.slice(idx.end);
+      const ev = parseBlock(raw);
+      if (ev) this.onEvent(ev);
+    }
+  }
+
+  /** 流结束时把残余内容也解析掉 */
+  end() {
+    const rest = this.buf.trim();
+    this.buf = '';
+    if (rest) {
+      const ev = parseBlock(rest);
+      if (ev) this.onEvent(ev);
+    }
+  }
+}
+
+function findBoundary(s) {
+  const a = s.indexOf('\n\n');
+  const b = s.indexOf('\r\n\r\n');
+  if (a < 0 && b < 0) return null;
+  if (a >= 0 && (b < 0 || a < b)) return { start: a, end: a + 2 };
+  return { start: b, end: b + 4 };
+}
+
+function parseBlock(block) {
+  let id, event = 'message';
+  const dataLines = [];
+  for (const line of block.split(/\r?\n/)) {
+    if (!line || line.startsWith(':')) continue;
+    const i = line.indexOf(':');
+    const field = i < 0 ? line : line.slice(0, i);
+    let value = i < 0 ? '' : line.slice(i + 1);
+    if (value.startsWith(' ')) value = value.slice(1);
+    if (field === 'id') id = value;
+    else if (field === 'event') event = value;
+    else if (field === 'data') dataLines.push(value);
+  }
+  if (!dataLines.length && id === undefined && event === 'message') return null;
+  const raw = dataLines.join('\n');
+  let data = raw;
+  try { data = raw ? JSON.parse(raw) : {}; } catch { /* keep raw string */ }
+  return { id, event, data, raw };
+}
+
+/** 把事件流聚合成一次可用的派单结果 */
+export class ReplyAccumulator {
+  constructor() {
+    this.state = {
+      conversationId: '',
+      sectionId: '',
+      questionId: '',
+      localMessageId: '',
+      messageId: '',
+      text: '',
+      brief: '',
+      blocks: {},
+      toolCalls: [],
+      finishReason: '',
+      done: false,
+      endTypes: [],
+      events: {},
+    };
+  }
+
+  consume(ev) {
+    const st = this.state;
+    st.events[ev.event] = (st.events[ev.event] || 0) + 1;
+    const d = ev.data;
+
+    if (ev.event === 'SSE_ACK') {
+      const meta = d?.ack_client_meta || {};
+      st.conversationId = meta.conversation_id || st.conversationId;
+      st.sectionId = meta.section_id || st.sectionId;
+      const q = (d?.query_list || [])[0];
+      if (q) {
+        st.questionId = String(q.question_id ?? '');
+        st.localMessageId = q.local_message_id || st.localMessageId;
+      }
+      return;
+    }
+
+    if (ev.event === 'FULL_MSG_NOTIFY' || ev.event === 'STREAM_MSG_NOTIFY') {
+      // 这两类通知里前者是用户消息回显、后者是回复消息头（含思考/elapsed 占位块），
+      // 正文/工具块一律从 STREAM_CHUNK 的增量里取，这里只记录消息 ID。
+      const msg = d?.message || d?.content || d;
+      if (msg && typeof msg === 'object') {
+        if (msg.message_id) st.messageId = String(msg.message_id);
+        if (msg.ext?.gen_msg_id) st.messageId = String(msg.ext.gen_msg_id);
+      } else {
+        // STREAM_MSG_NOTIFY 没有 message_id 时，ext.gen_msg_id 在 d.ext 里
+        if (d?.ext?.gen_msg_id) st.messageId = String(d.ext.gen_msg_id);
+      }
+      return;
+    }
+
+    if (ev.event === 'STREAM_CHUNK') {
+      if (d?.message_id) st.messageId = String(d.message_id);
+      for (const op of d?.patch_op || []) {
+        const pv = op.patch_value;
+        if (!pv || typeof pv !== 'object') continue;
+        if (Array.isArray(pv.content_block)) this._ingestBlocks(pv.content_block, { messageId: d.message_id });
+        if (pv.ext?.finish_reason_chat) st.finishReason = pv.ext.finish_reason_chat;
+        if (pv.ext?.finish_time_ms) st.finishTimeMs = pv.ext.finish_time_ms;
+      }
+      return;
+    }
+
+    if (ev.event === 'CHUNK_DELTA') {
+      if (typeof d?.text === 'string' && d.text) st.text += d.text;
+      return;
+    }
+
+    if (ev.event === 'SSE_REPLY_END') {
+      st.endTypes.push(d?.end_type);
+      if (d?.end_type === 1 && d.msg_finish_attr) {
+        if (d.msg_finish_attr.msgid) st.messageId = String(d.msg_finish_attr.msgid);
+        if (d.msg_finish_attr.brief) st.brief = d.msg_finish_attr.brief;
+        if (d.msg_finish_attr.conversation_id) st.conversationId = String(d.msg_finish_attr.conversation_id);
+        if (d.msg_finish_attr.section_id) st.sectionId = String(d.msg_finish_attr.section_id);
+      }
+      // end_type: 1=整条消息结束 2=answer 结束 3=流收尾
+      if (d?.end_type === 2 || d?.end_type === 3) st.done = true;
+      return;
+    }
+  }
+
+  _ingestBlocks(cbs, { messageId } = {}) {
+    const st = this.state;
+    for (const cb of cbs) {
+      if (!cb || typeof cb !== 'object') continue;
+      const id = cb.block_id || '';
+      const prev = id ? (st.blocks[id] ||= { block_id: id, block_type: cb.block_type, text: '', title: '', is_finish: false }) : { text: '', title: '' };
+      const finish = cb.is_finish === true;
+      let text = '';
+      let title = '';
+      if (cb.block_type === 10000) {
+        // 正文文本块：text_block.text 是增量片段（不是全量快照）；text_block.summary 是折叠标题（“正在思考”之类）
+        const tb = cb.content?.text_block || {};
+        text = tb.text || '';
+        title = tb.summary || '';
+      } else if (cb.block_type === 10040) {
+        title = cb.content?.thinking_block?.finish_title || cb.content?.thinking_block?.streaming_title || '';
+      } else if (cb.block_type === 10024) {
+        const gt = cb.content?.generic_tool_block || {};
+        title = gt.title || gt.tool_name || title;
+      } else if (cb.block_type === 10019) {
+        const fo = cb.content?.file_operation_block || {};
+        title = fo.header?.summary || '';
+      } else if (cb.block_type === 10091) {
+        title = 'elapsed';
+      }
+
+      if (text) {
+        prev.text += text;
+        st.text += text;
+      }
+      if (title && id) prev.title = title;
+      if (finish) prev.is_finish = true;
+      if (id) st.blocks[id] = prev;
+
+      // 记录工具调用（去重，保留最后一次状态）
+      if (cb.block_type === 10024 || cb.block_type === 10019) {
+        const rec = {
+          block_id: id,
+          type: cb.block_type === 10024 ? 'generic_tool' : 'file_operation',
+          tool_name: cb.content?.generic_tool_block?.tool_name || (cb.block_type === 10019 ? 'file_operation_block' : ''),
+          title,
+          is_finish: finish,
+        };
+        const idx = st.toolCalls.findIndex((x) => x.block_id === id);
+        if (idx >= 0) st.toolCalls[idx] = { ...st.toolCalls[idx], ...rec };
+        else st.toolCalls.push(rec);
+      }
+    }
+  }
+}
+
+export function parseSseText(raw) {
+  const acc = new ReplyAccumulator();
+  const parser = new SseParser((ev) => acc.consume(ev));
+  parser.push(raw);
+  parser.end();
+  return acc.state;
+}

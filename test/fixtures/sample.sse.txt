@@ -1,0 +1,56 @@
+id: 0
+event: SSE_HEARTBEAT
+data: {}
+
+id: 0
+event: SSE_ACK
+data: {"query_list":[{"question_id":"11111111111111111","local_message_id":"22222222-2222-4222-8222-222222222222","message_index":1}],"ack_client_meta":{"conversation_id":"33333333333333333","local_conversation_id":"local_1790000000000","conversation_type":3,"section_id":"44444444444444444"},"timeout_conf":{"answer_first_pending_time":180000,"packet_interval_time":4201000,"max_retry_count":20}}
+
+id: 1
+event: FULL_MSG_NOTIFY
+data: {"message":{"message_id":"55555555555555555","content_block":[{"block_type":10000,"block_id":"aaaaaaaa-0000-4000-8000-000000000001","content":{"text_block":{"text":"用户的问题不应进入回复文本"}}}]},"message_attr":{"message_type":1}}
+
+id: 2
+event: STREAM_MSG_NOTIFY
+data: {"content":{"content_block":[{"block_type":10091,"block_id":"moa-elapsed-66666666666666666","content":{"elapsed_block":{"visible":false,"start_time_s":1790000000}},"is_finish":false}],"content_status":100},"ext":{"gen_msg_id":"66666666666666666"}}
+
+id: 3
+event: STREAM_CHUNK
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10040,"block_id":"bbbbbbbb-0000-4000-8000-000000000002","content":{"thinking_block":{"finish_title":"正在思考","streaming_title":"正在思考"}},"is_finish":false,"patch_type":2},{"block_type":10000,"block_id":"cccccccc-0000-4000-8000-000000000003","content":{"text_block":{"summary":"正在思考"}},"is_finish":false,"patch_type":1}]}},{"patch_object":50,"patch_type":1,"patch_value":{"ext":{"perf_mark":"{\"marks\":[{\"ev_name\":\"cot_first_token\"}]}"}}}]}
+
+id: 4
+event: STREAM_CHUNK
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10040,"block_id":"bbbbbbbb-0000-4000-8000-000000000002","content":{"thinking_block":{"finish_title":"执行测试","streaming_title":"执行测试"}},"is_finish":true,"patch_type":2},{"block_type":10024,"block_id":"dddddddd-0000-4000-8000-000000000004","content":{"generic_tool_block":{"status":4,"tool_name":"manage_environment","title":"正在切换设备环境"}},"is_finish":false,"patch_type":2}]}}]}
+
+id: 5
+event: STREAM_CHUNK
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10024,"block_id":"dddddddd-0000-4000-8000-000000000004","content":{"generic_tool_block":{"status":4,"tool_name":"manage_environment","title":"已切换到设备 · 贾维斯"}},"is_finish":true,"patch_type":2},{"block_type":10019,"block_id":"eeeeeeee-0000-4000-8000-000000000005","content":{"file_operation_block":{"operation_type":1,"file_type":"shell","file_content_type":"shell","header":{"summary":"运行 hostname 命令"},"file_content":"export const command = \"hostname\";"}},"is_finish":true,"patch_type":1}]}}]}
+
+id: 6
+event: STREAM_CHUNK
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"block_id":"ffffffff-0000-4000-8000-000000000006","content":{"text_block":{"text":"结果如下：\n"}},"is_finish":false,"patch_type":1}]}}]}
+
+id: 7
+event: STREAM_CHUNK
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"block_id":"ffffffff-0000-4000-8000-000000000006","content":{"text_block":{"text":"hostname 是 debian"}},"is_finish":false,"patch_type":1}]}}]}
+
+id: 8
+event: CHUNK_DELTA
+data: {"text":"。"}
+
+id: 9
+event: STREAM_CHUNK
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10000,"block_id":"ffffffff-0000-4000-8000-000000000006","content":{"text_block":{}},"is_finish":true,"patch_type":1}]}},{"patch_object":50,"patch_type":1,"patch_value":{"ext":{"is_finish":"1","finish_time_ms":"1790000001234","finish_reason_chat":"succeed:completion"}}}]}
+
+id: 10
+event: SSE_REPLY_END
+data: {"end_type":1,"msg_finish_attr":{"msgid":"66666666666666666","badge_count":2,"read_badge_count":1,"brief":"结果如下： hostname 是 debian。"}}
+
+id: 11
+event: SSE_REPLY_END
+data: {"end_type":2,"answer_finish_attr":{"has_suggest":false}}
+
+id: 12
+event: SSE_REPLY_END
+data: {"end_type":3}
+

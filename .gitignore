@@ -1,0 +1,14 @@
+node_modules/
+*.log
+.DS_Store
+# 登录凭据绝不入库
+cookies*.json
+*.cookies
+.env
+.env.*
+# 本地调试产物
+/tmp/
+dcd-*.json
+raw-*.txt
+*.sse
+!test/fixtures/*.sse
