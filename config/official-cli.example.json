@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "package": "@bytedance/doubao-cli",
+  "registry": "https://registry.npmjs.org/",
+  "nodeBin": "/usr/local/bin",
+  "accounts": [
+    {
+      "name": "account1",
+      "user": "root",
+      "home": "/root",
+      "cli": "/usr/local/bin/doubao",
+      "service": "doubao-work.service",
+      "logFile": "/var/log/doubao-official-account1.log",
+      "onlineCheck": {
+        "type": "command",
+        "command": ["node", "/path/to/device-online-check.mjs"],
+        "passOutput": "ONLINE",
+        "timeoutMs": 25000
+      },
+      "checkIntervalSec": 30,
+      "restartCooldownSec": 60,
+      "offlineThreshold": 2,
+      "unknownThreshold": 6
+    },
+    {
+      "name": "account2",
+      "user": "db2",
+      "home": "/data/doubao_acct2",
+      "cli": "/data/doubao_acct2/.local/bin/doubao",
+      "service": "doubao-work2.service",
+      "logFile": "/var/log/doubao-official-account2.log",
+      "onlineCheck": {
+        "type": "log-heartbeat",
+        "event": "cli_dispatch_authorization",
+        "status": 200,
+        "maxAgeSec": 60
+      },
+      "checkIntervalSec": 30,
+      "restartCooldownSec": 60,
+      "offlineThreshold": 2,
+      "unknownThreshold": 6
+    }
+  ]
+}

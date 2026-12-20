@@ -1,11 +1,12 @@
 {
   "name": "doubao-cloud-dispatch",
-  "version": "0.2.0",
-  "description": "Independent Doubao cloud runtime: signed /chat/completion client, cloud work-task dispatch, and OpenAI Responses API gateway for Codex",
+  "version": "0.3.0",
+  "description": "Independent Doubao cloud runtime with OpenAI Responses API gateway and unified official CLI multi-account governance",
   "type": "module",
   "bin": {
     "doubao-cloud-gateway": "bin/doubao-cloud-gateway.mjs",
     "doubao-ext": "bin/doubao-ext.mjs",
+    "doubao-official": "bin/doubao-official.mjs",
     "dcd": "bin/dcd.mjs",
     "doubao-local-ext": "bin/doubao-local-ext"
   },
@@ -13,13 +14,15 @@
     "bin",
     "src",
     "scripts",
+    "config",
+    "deploy",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "start": "node bin/doubao-cloud-gateway.mjs",
     "gateway": "node bin/doubao-cloud-gateway.mjs",
-    "test": "node --test test/cloud-*.test.mjs",
+    "test": "node --test test/cloud-*.test.mjs test/official-*.test.mjs",
     "test:live": "DCD_LIVE=1 node --test test/live.test.mjs",
     "fetch-sdk": "node scripts/fetch-sdk.mjs"
   },
@@ -38,7 +41,9 @@
     "cloud-session",
     "openai",
     "responses-api",
-    "codex"
+    "codex",
+    "official-cli",
+    "multi-account"
   ],
   "license": "MIT"
 }

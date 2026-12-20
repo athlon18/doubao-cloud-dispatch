@@ -1,6 +1,6 @@
 # doubao-cloud-dispatch
 
-独立的**豆包云端执行底座**：不依赖官方 `@bytedance/doubao-cli`，不依赖 `doubao-local-api` 或 `codex-relay`，自带签名、Cookie/profile 管理、云端对话、云工作任务派单、SSE 聚合，并直接对外提供 **OpenAI Responses API 网关**，可接入 Codex CLI 等客户端。
+独立的**豆包云端执行底座**：云端对话、云工作任务派单、多账号 Cookie/profile、SSE 聚合与 **OpenAI Responses API 网关** 全部自研，不依赖 `doubao-local-api` 或 `codex-relay`。同时内置独立的**官方豆包 CLI 多账号治理模块**：按账号托管官方工作客户端（如目标设备在线所需的 `doubao-work` 服务）、在线守护和跟随官方 npm 版本自动升级；网关进程本身不调用官方 CLI。
 
 > 参考与致谢：本项目的 OpenAI 接口壳子与网页控制台思路参考了 [@xiongmiaozai/doubao-local-api](https://github.com/xiongmiaozai/doubao-local-api)。本仓库是独立实现，不引入、不运行也不依赖该项目；`doubao-cli` fork 已不再维护。
 >
@@ -23,11 +23,18 @@ src/cloud/  (doubao-ext / dcd 共用内核)
   └─ SSE 聚合、续聊状态
         ▼
 豆包云端（需要有效账号 Cookie；云派单还要求目标设备上登录同一账号的豆包工作客户端）
+
+独立旁路：doubao-official（src/official/）
+  读取 /etc/doubao-cloud-dispatch/official-cli.json 的多账号配置
+  ├─ 官方 CLI 状态 / 版本 / 在线心跳巡检
+  ├─ 官方 CLI 守护进程（systemd: doubao-work / doubao-work2）
+  └─ 自动跟随官方 @bytedance/doubao-cli npm 版本升级（空闲时安全重启）
 ```
 
 - **云端聊天**：`doubao-cloud-gateway` 直接调用 `src/cloud/`，无需本地 `doubao` 进程。
 - **云派单**：`dcd` / `doubao-ext --runtime cloud` 新建「新工作任务」，把 `localTool` 任务下发给指定设备并流式聚合结果。
-- **多账号/profile**：全部使用本仓库自己的 `cookies.json`、`sessions.json` 与 profile/cooldown 配置，不共用官方 CLI 的登录态。
+- **云端多账号/profile**：全部使用本仓库自己的 `cookies.json`、`sessions.json` 与 profile/cooldown 配置，不共用官方 CLI 的登录态。
+- **官方 CLI 多账号治理**：`doubao-official` 模块统一管理各账号的官方 `@bytedance/doubao-cli` 安装、服务守护与升级；只负责目标设备的官方工作客户端在线，不参与云端 chat 请求。
 - **`doubao-local-ext`**：随仓库提供的兼容适配脚本，只模拟旧式 CLI 参数（`-p - --output-format json ...`）；新网关进程**不走**这个脚本，而是进程内直调 core。
 
 ## 安装
@@ -160,6 +167,68 @@ WantedBy=multi-user.target
 | `DOUBAO_GATEWAY_DEBUG=1` | — | 在日志打印云端原始回复（排障用） |
 | `DOUBAO_GATEWAY_DUMP_REQUEST=<path>` | — | 把最后一次 `/v1/responses` 请求体写到文件（排障用，注意含对话内容） |
 
+## 官方豆包 CLI 多账号治理（独立模块）
+
+官方 `@bytedance/doubao-cli` 在本仓库里只作为**目标设备工作客户端模块**治理，不进入 Responses 网关调用链。适合需要云派单且目标设备必须登录豆包工作客户端在线的场景；不需要官方客户端的纯云端对话/Codex 用法可完全忽略这一节。
+
+### 账号配置
+
+机器相关的账号路径放在 `/etc/doubao-cloud-dispatch/official-cli.json`（或 `DCD_OFFICIAL_CONFIG` 指定文件，权限建议 `600`），仓库提供脱敏模板 `config/official-cli.example.json`。每账号包含 `name`/`user`/`home`/`cli`/`service`，`packageDir` 和 `npmPrefix` 可从 `cli` 的 npm 全局 symlink 自动推导；`onlineCheck` 支持：
+
+- `command`：执行外部检查命令，输出包含 `ONLINE` 视为在线（例如主账号的设备在线检查）；
+- `log-heartbeat`：解析官方客户端 native 日志中的 `cli_dispatch_authorization` 200 心跳（例如第二账号）；
+- `none`：只用 systemd 服务状态守护。
+
+```bash
+cp config/official-cli.example.json /etc/doubao-cloud-dispatch/official-cli.json
+chmod 600 /etc/doubao-cloud-dispatch/official-cli.json
+# 按本机账号修改 home / cli / user / service / onlineCheck
+```
+
+### 命令
+
+`doubao-official` 和 `dcd official` 等价：
+
+```bash
+# 查看所有账号：包版本、运行时版本、最新版本、服务/在线/忙碌状态
+node bin/doubao-official.mjs status
+node bin/dcd.mjs official status --json
+
+# 只看版本升级计划
+node bin/doubao-official.mjs check
+
+# 查最新版本并升级全部/单个账号（--dry-run 只计划不改动）
+node bin/doubao-official.mjs update --all --dry-run
+node bin/doubao-official.mjs update --all --auto
+node bin/doubao-official.mjs update --account db2
+
+# 重启某账号守护服务
+node bin/doubao-official.mjs restart --account db2
+
+# systemd 使用的守护入口
+node bin/doubao-official.mjs guard root
+node bin/doubao-official.mjs guard db2
+```
+
+升级行为：仅当 npm 包或 native runtime 版本落后于官方 `latest` 才更新；有运行中任务（`doubao -C ...`）时 `--auto` 会跳过该账号，不打断任务；更新前停守护服务，通过官方 `doubao update --yes` 更新并退出旧实例，若仅 npm 包落后会补装该账号 prefix，最后无论成功失败都重新拉起守护服务并等待就绪。全局互斥锁默认 `/run/lock/doubao-official-update.lock`。
+
+### Systemd 托管与自动升级
+
+仓库 `deploy/systemd/` 提供四个 unit：
+
+- `doubao-work.service`：`doubao-official guard root`
+- `doubao-work2.service`：`doubao-official guard db2`
+- `doubao-official-update.service`：`doubao-official update --all --auto`
+- `doubao-official-update.timer`：每日 03:30（随机延迟 1 小时）检查并跟随官方升级
+
+```bash
+cp deploy/systemd/doubao-work.service deploy/systemd/doubao-work2.service \
+   deploy/systemd/doubao-official-update.service deploy/systemd/doubao-official-update.timer \
+   /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now doubao-official-update.timer
+```
+
 ## 云工作任务派单（dcd / doubao-ext）
 
 ```bash
@@ -209,6 +278,10 @@ bin/doubao-cloud-gateway.mjs   OpenAI Responses API 网关入口
 bin/doubao-ext.mjs             unified 入口（local ACP / cloud runtime）
 bin/dcd.mjs                    云派单 CLI（兼容别名）
 bin/doubao-local-ext           旧式 CLI 参数兼容脚本（非网关依赖）
+bin/doubao-official.mjs       官方豆包 CLI 多账号治理入口
+src/official/                 官方 CLI 配置 / 版本 / 状态 / 升级 / 守护模块
+config/official-cli.example.json  官方 CLI 多账号配置模板（机器配置放 /etc）
+deploy/systemd/               官方 CLI 守护与每日自动升级 unit
 src/gateway/responses.mjs      Responses 请求扁平化、工具协议、解析器、SSE
 src/gateway/cloud.mjs          网关配置 + 云端 chat 封装
 src/gateway/server.mjs         HTTP 服务（/health、/v1/models、/v1/responses）
@@ -225,6 +298,7 @@ src/index.mjs                  核心导出
 scripts/extract-cookies.mjs    从 Chromium Cookies 导出
 scripts/import-mobile-offline.mjs  导入移动端离线 profile 包
 test/cloud-*.test.mjs          node:test 离线单测
+test/official-cli.test.mjs     官方 CLI 多账号治理单测
 ```
 
 ## 测试

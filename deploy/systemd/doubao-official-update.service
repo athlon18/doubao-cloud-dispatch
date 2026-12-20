@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-update official Doubao CLI for all configured accounts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+Environment=DCD_OFFICIAL_CONFIG=/etc/doubao-cloud-dispatch/official-cli.json
+Environment=PATH=/data/opt/node-v24.24.0-linux-x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/data/opt/node-v24.24.0-linux-x64/bin/node /data/opt/doubao-cloud-dispatch/bin/doubao-official.mjs update --all --auto
+StandardOutput=journal
+StandardError=journal
