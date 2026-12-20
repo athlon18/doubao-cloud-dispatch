@@ -105,7 +105,7 @@ curl http://127.0.0.1:18787/v1/responses \
 | POST | `/v1/chat/completions`、`/chat/completions` | OpenAI Chat Completions API，支持 `stream: true/false`、`tools` / `tool_choice` / `tool_calls`、`tool` 角色历史与 `stream_options.include_usage` |
 | POST | `/v1/messages`、`/messages` | Anthropic Messages API，支持 `stream: true/false`、`system`、`tools`(`input_schema`)、`tool_use` / `tool_result` 历史，返回标准 `message` / `message_start`…`message_stop` |
 
-流式响应输出标准 Responses SSE 事件（`response.created`、`response.output_item.added`、`response.output_text.delta`、`response.function_call_arguments.delta/done`、`response.custom_tool_call_input.delta/done`、`response.output_item.done`、`response.completed`；上游耗时期间每 15 秒发 keepalive 注释）。云端返回后一次性写出完整结果，不是逐 token 转发。
+流式响应按各协议标准事件实时转发：上游 SSE 每推进一步，网关立即写出文本增量或工具调用增量，不再等整轮结束合成；Responses 输出 `response.created`、`response.in_progress`、`response.output_item.added`、`response.output_text.delta`、`response.function_call_arguments.delta/done`、`response.custom_tool_call_input.delta/done`、`response.output_item.done`、`response.completed`，Chat Completions 输出 `chat.completion.chunk` 的正文与 `delta.tool_calls`，Anthropic 输出 `message_start`、`content_block_start/delta/stop`（`text_delta` / `input_json_delta`）、`message_delta`、`message_stop`；上游耗时期间每 15 秒发 keepalive 注释。上游云侧进度标题（如思考/设备切换）暂不映射为 reasoning 事件，避免与客户端工具卡片重复。
 
 ### 多协议接口
 
@@ -356,6 +356,8 @@ src/official/                 官方 CLI 配置 / 版本 / 在线检测 / 升级
 config/official-cli.example.json  官方 CLI 多账号配置模板（本机配置放 config/official-cli.json，不入库）
 deploy/systemd/               官方 CLI 守护与每日自动升级 unit
 src/gateway/responses.mjs      Responses 请求扁平化、工具协议、解析器、SSE
+src/gateway/streaming.mjs      真流式协议分发：文本增量 / 工具调用对象解析 / 失败回退
+src/gateway/stream-util.mjs    SSE 文本分片与工具参数序列化
 src/gateway/cloud.mjs          网关配置 + 云端 chat 封装
 src/gateway/server.mjs         HTTP 路由、鉴权、错误格式（/health、/v1/models、/v1/responses、/v1/chat/completions、/v1/messages）
 src/gateway/chat.mjs          OpenAI Chat Completions 适配与 SSE
@@ -389,7 +391,7 @@ npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 + 已配置
 - **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 固定在 `src/cloud/sdk.mjs`；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过并确认格式仍匹配）。
 - **设备离线/未授权**：云派单前用 `dcd devices` 看 `authorized` / `is_online`；目标设备必须登录同一账号且豆包工作客户端在线。
 - **能力边界**：网关桥接 `function` / `custom`(freeform) / `namespace` 工具，但不代理由服务端执行的 `web_search` / `tool_search`；云端文字聊天不接收图片，也不支持 reasoning effort/summary 与 verbosity 参数，`config/codex-models.json` 已按纯文本、无搜索能力如实声明。
-- **流式延迟**：云端文本接口非 token 流，网关在完整结果返回后一次性输出 SSE 事件；期间用 keepalive 维持连接。
+- **流式粒度**：云端按文本块推送，网关逐块实时转发，不保证逐 token；模型输出 `{"tool_calls":[...]}` 时，单个调用对象闭合即转换并发出标准工具事件（多个调用按序逐个发出）；代码围栏内的工具 JSON 与 `apply_patch` 补丁需收齐后一次发出。
 - **超时**：默认 600 秒（`DOUBAO_GATEWAY_TIMEOUT_SEC` / `--timeout`）；设备执行过久时云端可能转后台。
 
 ## License

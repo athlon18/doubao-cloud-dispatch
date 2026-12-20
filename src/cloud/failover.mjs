@@ -576,7 +576,7 @@ export async function dispatchWithFallback(options = {}) {
     bridgeTimeoutMs,
     ...dispatchArgs
   } = options;
-  const { text, conversationId, payloadOptions } = dispatchArgs;
+  const { text, conversationId, payloadOptions, onEvent } = dispatchArgs;
   if (!text || !String(text).trim()) throw new Error('dispatchWithFallback: text is required');
   const { explicit, chain } = resolveProfileChain({ clientProfile, fallbackProfiles, env });
   const attempts = [];
@@ -591,9 +591,21 @@ export async function dispatchWithFallback(options = {}) {
       continue;
     }
     const attemptStarted = Date.now();
+    let attemptEmittedText = false;
+    const attemptOnEvent = typeof onEvent === 'function'
+      ? (ev) => {
+          const textLen = typeof ev?.state?.text === 'string' ? ev.state.text.length : 0;
+          if (textLen > 0) attemptEmittedText = true;
+          try { onEvent(ev); } catch { /* ignore callback errors */ }
+        }
+      : undefined;
     if (profile === 'desktop' || profile === 'mac') {
       try {
-        const res = await dispatchImpl({ ...dispatchArgs, clientProfile: profile });
+        const res = await dispatchImpl({
+          ...dispatchArgs,
+          ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
+          clientProfile: profile,
+        });
         clearProfileBlock(profile, { file: rateLimitFile });
         return { ...res, profile, profileKind: profile === 'mac' ? 'desktop-mac' : 'desktop-web', attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
       } catch (err) {
@@ -604,6 +616,11 @@ export async function dispatchWithFallback(options = {}) {
           sawRateLimit = true;
           lastRateInfo = cls;
           if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env) });
+          if (attemptEmittedText) {
+            // 已向客户端转发增量内容后不能再切换通道重发整段回复。
+            try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
+            throw err;
+          }
           continue;
         }
         // 认证失败/网络错误不是限流，不掩盖原错误
@@ -618,6 +635,7 @@ export async function dispatchWithFallback(options = {}) {
       const res = await offlineImpl(profile, {
         text, workspace, timeoutSec, conversationId: undefined, timeoutMs: timeoutSec ? timeoutSec * 1000 : undefined,
         payloadOptions, file: offlineFile, env,
+        ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
       }, { env });
       clearProfileBlock(profile, { file: rateLimitFile });
       return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
@@ -656,7 +674,15 @@ export async function dispatchWithFallback(options = {}) {
       if (cls.rateLimited) {
         sawRateLimit = true; lastRateInfo = cls;
         if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env) });
+        if (attemptEmittedText) {
+          try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
+          throw err;
+        }
         continue;
+      }
+      if (attemptEmittedText) {
+        try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
+        throw err;
       }
       if (explicit !== 'auto' && chain.length === 1) { try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ } throw err; }
       lastError = err;

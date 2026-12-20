@@ -57,7 +57,7 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -87,6 +87,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       timeoutSec: cfg.timeoutSec,
       timeoutMs: cfg.timeoutSec * 1000,
       env,
+      ...(typeof onEvent === 'function' ? { onEvent } : {}),
     });
     if (res?.ok === false) {
       throw new Error(redactSensitiveText(res?.finishReason || res?.error || 'cloud dispatch did not complete'));

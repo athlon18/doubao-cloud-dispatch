@@ -1,4 +1,5 @@
 import { newId } from './responses.mjs';
+import { splitStreamText, toolArgumentsText } from './stream-util.mjs';
 
 function contentText(content) {
   if (typeof content === 'string') return content;
@@ -167,17 +168,46 @@ function writeChatChunk(res, payload) {
 }
 
 /**
- * Stream a Chat Completions response using the standard `chat.completion.chunk`
- * data-only SSE format, ending with the `[DONE]` sentinel.
+ * Incremental Chat Completions SSE writer.
+ * Emits a first role chunk immediately, then live text or tool_call deltas,
+ * and finally the finish chunk (plus optional usage chunk and [DONE]).
  */
-export function streamChatCompletion(res, { id, model, parsed, created = Math.floor(Date.now() / 1000), includeUsage = false }) {
+export function createChatStreamWriter(res, { id, model, created = Math.floor(Date.now() / 1000), includeUsage = false } = {}) {
   const base = { id, object: 'chat.completion.chunk', created, model };
-  const toolCalls = normalizeToolCalls(parsed);
+  const toolStates = new Map();
+  let started = false;
+  let finished = false;
+  let finishReason = null;
+  let hasToolCalls = false;
 
-  writeChatChunk(res, { ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
+  function ensureStarted() {
+    if (started) return;
+    started = true;
+    writeChatChunk(res, {
+      ...base,
+      choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }],
+    });
+  }
 
-  if (toolCalls.length) {
-    toolCalls.forEach((call, index) => {
+  return {
+    start() {
+      ensureStarted();
+    },
+    textDelta(text) {
+      if (finished || !text) return;
+      ensureStarted();
+      writeChatChunk(res, {
+        ...base,
+        choices: [{ index: 0, delta: { content: String(text) }, finish_reason: null }],
+      });
+    },
+    toolCallStart(callIndex, call) {
+      if (finished) return;
+      ensureStarted();
+      hasToolCalls = true;
+      const index = Number.isInteger(callIndex) ? callIndex : toolStates.size;
+      const idValue = newId('call');
+      toolStates.set(index, { id: idValue, name: call.name, started: true, ended: false });
       writeChatChunk(res, {
         ...base,
         choices: [{
@@ -185,7 +215,7 @@ export function streamChatCompletion(res, { id, model, parsed, created = Math.fl
           delta: {
             tool_calls: [{
               index,
-              id: call.id,
+              id: idValue,
               type: 'function',
               function: { name: call.name, arguments: '' },
             }],
@@ -193,26 +223,67 @@ export function streamChatCompletion(res, { id, model, parsed, created = Math.fl
           finish_reason: null,
         }],
       });
+    },
+    toolCallArgumentsDelta(callIndex, delta) {
+      if (finished || !delta) return;
+      const index = Number.isInteger(callIndex) ? callIndex : 0;
       writeChatChunk(res, {
         ...base,
         choices: [{
           index: 0,
-          delta: { tool_calls: [{ index, function: { arguments: call.arguments } }] },
+          delta: { tool_calls: [{ index, function: { arguments: String(delta) } }] },
           finish_reason: null,
         }],
       });
-    });
-    writeChatChunk(res, { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
-  } else {
-    const text = parsed.text || '';
-    if (text) writeChatChunk(res, { ...base, choices: [{ index: 0, delta: { content: text }, finish_reason: null }] });
-    writeChatChunk(res, { ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
-  }
+    },
+    toolCallEnd(_callIndex) {
+      // Chat Completions has no per-tool-call stop event; finish_reason ends the turn.
+    },
+    finish({ stopReason = 'stop' } = {}) {
+      if (finished) return;
+      ensureStarted();
+      finishReason = hasToolCalls || stopReason === 'tool_calls' ? 'tool_calls' : 'stop';
+      writeChatChunk(res, {
+        ...base,
+        choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
+      });
+      if (includeUsage) {
+        writeChatChunk(res, { ...base, choices: [], usage: usageObject() });
+      }
+      if (!res.writableEnded) res.write('data: [DONE]\n\n');
+      finished = true;
+    },
+    fail(message) {
+      if (finished) return;
+      writeChatStreamError(res, message);
+      finished = true;
+    },
+    get finishReason() { return finishReason; },
+  };
+}
 
-  if (includeUsage) {
-    writeChatChunk(res, { ...base, choices: [], usage: usageObject() });
+export function emitChatToolCall(writer, callIndex, call) {
+  writer.toolCallStart(callIndex, call);
+  for (const chunk of splitStreamText(toolArgumentsText(call))) {
+    writer.toolCallArgumentsDelta(callIndex, chunk);
   }
-  if (!res.writableEnded) res.write('data: [DONE]\n\n');
+  writer.toolCallEnd(callIndex);
+}
+
+/**
+ * Stream a Chat Completions response using the standard `chat.completion.chunk`
+ * data-only SSE format, ending with the `[DONE]` sentinel.
+ */
+export function streamChatCompletion(res, { id, model, parsed, created = Math.floor(Date.now() / 1000), includeUsage = false }) {
+  const writer = createChatStreamWriter(res, { id, model, created, includeUsage });
+  writer.start();
+  if (parsed.type === 'tool_calls') {
+    parsed.calls.forEach((call, index) => emitChatToolCall(writer, index, call));
+    writer.finish({ stopReason: 'tool_calls' });
+  } else {
+    writer.textDelta(parsed.text || '');
+    writer.finish({ stopReason: 'stop' });
+  }
 }
 
 export function writeChatStreamError(res, message) {

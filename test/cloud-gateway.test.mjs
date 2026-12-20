@@ -272,28 +272,29 @@ test('streamCompletedResponse emits custom_tool_call items and custom input even
   const events = parseSse(chunks);
   assert.deepEqual(events.map((e) => e.event), [
     'response.created',
+    'response.in_progress',
     'response.output_item.added',
     'response.custom_tool_call_input.delta',
     'response.custom_tool_call_input.done',
     'response.output_item.done',
     'response.completed',
   ]);
-  const added = events[1].data.item;
+  const added = events[2].data.item;
   assert.equal(added.type, 'custom_tool_call');
   assert.equal(added.name, 'apply_patch');
   assert.equal(added.input, '');
   assert.equal(added.status, 'in_progress');
-  assert.equal(events[2].data.type, 'response.custom_tool_call_input.delta');
-  assert.equal(events[2].data.delta, patch);
-  assert.equal(events[2].data.call_id, added.call_id);
-  assert.equal(events[3].data.input, patch);
-  const done = events[4].data.item;
+  assert.equal(events[3].data.type, 'response.custom_tool_call_input.delta');
+  assert.equal(events[3].data.delta, patch);
+  assert.equal(events[3].data.call_id, added.call_id);
+  assert.equal(events[4].data.input, patch);
+  const done = events[5].data.item;
   assert.equal(done.type, 'custom_tool_call');
   assert.equal(done.input, patch);
   assert.equal(done.status, 'completed');
   assert.match(done.id, /^ctc_/);
   assert.match(done.call_id, /^call_/);
-  const completed = events[5].data.response;
+  const completed = events[6].data.response;
   assert.equal(completed.status, 'completed');
   assert.equal(completed.output[0].type, 'custom_tool_call');
   assert.equal(completed.output[0].input, patch);

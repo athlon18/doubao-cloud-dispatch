@@ -1,16 +1,15 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import {
-  buildGatewayPrompt, parseModelReply, newId, streamCompletedResponse,
-  writeSseEvent, buildResponseObject, buildOutputItems,
+  buildGatewayPrompt, parseModelReply, newId, buildResponseObject, buildOutputItems,
 } from './responses.mjs';
-import { chatRequestToCanonical, buildChatCompletion, streamChatCompletion, writeChatStreamError } from './chat.mjs';
+import { chatRequestToCanonical, buildChatCompletion } from './chat.mjs';
 import {
   anthropicRequestToCanonical, validateAnthropicRequest, buildAnthropicMessage,
-  streamAnthropicMessage, writeAnthropicStreamError,
 } from './anthropic.mjs';
 import { cloudChat, gatewayConfig, listGatewayModels, loadGatewayCatalog, resolveGatewayModel } from './cloud.mjs';
 import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
+import { streamGatewayChat } from './streaming.mjs';
 
 const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
 
@@ -178,23 +177,15 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             connection: 'keep-alive',
             'x-accel-buffering': 'no',
           });
-          writeSseEvent(res, 'response.created', { type: 'response.created', response: { id, model, status: 'in_progress' } });
           const keepalive = writeKeepAlive(res);
           try {
-            const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
-            clearInterval(keepalive);
-            if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
-            const parsed = parseModelReply(result.text, allowed);
-            streamCompletedResponse(res, { id, model, parsed, sendCreated: false });
-            logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
-          } catch (err) {
-            clearInterval(keepalive);
-            const message = err?.message || String(err);
-            logger.error(`[gateway] ${reqId} cloud error: ${message}`);
-            writeSseEvent(res, 'response.failed', {
-              type: 'response.failed',
-              response: { id, model, status: 'failed', error: { code: 'cloud_error', message } },
+            await streamGatewayChat({
+              family: 'openai-responses', res, id, model, allowedTools: allowed, chat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg },
+              logger, reqId, path, startedAt,
             });
+          } finally {
+            clearInterval(keepalive);
           }
           res.end();
           return;
@@ -239,20 +230,15 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res);
           try {
-            const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
-            clearInterval(keepalive);
-            if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
-            const parsed = parseModelReply(result.text, allowed);
-            streamChatCompletion(res, {
-              id, model, parsed, created,
+            await streamGatewayChat({
+              family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true,
+              allowedTools: allowed, chat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg },
+              logger, reqId, path, startedAt,
             });
-            logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
-          } catch (err) {
+          } finally {
             clearInterval(keepalive);
-            const message = err?.message || String(err);
-            logger.error(`[gateway] ${reqId} cloud error: ${message}`);
-            writeChatStreamError(res, message);
           }
           res.end();
           return;
@@ -296,17 +282,13 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res);
           try {
-            const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
+            await streamGatewayChat({
+              family: 'anthropic', res, id, model, allowedTools: allowed, chat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg },
+              logger, reqId, path, startedAt,
+            });
+          } finally {
             clearInterval(keepalive);
-            if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
-            const parsed = parseModelReply(result.text, allowed);
-            streamAnthropicMessage(res, { id, model, parsed });
-            logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
-          } catch (err) {
-            clearInterval(keepalive);
-            const message = err?.message || String(err);
-            logger.error(`[gateway] ${reqId} cloud error: ${message}`);
-            writeAnthropicStreamError(res, message);
           }
           res.end();
           return;

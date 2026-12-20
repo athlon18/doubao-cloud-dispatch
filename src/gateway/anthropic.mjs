@@ -1,4 +1,5 @@
 import { newId } from './responses.mjs';
+import { splitStreamText, toolArgumentsText } from './stream-util.mjs';
 
 function joinTextBlocks(content) {
   if (typeof content === 'string') return content;
@@ -182,57 +183,161 @@ export function writeAnthropicSse(res, event, data) {
 }
 
 /**
+ * Incremental Anthropic Messages API SSE writer:
+ * message_start → live content_block_start/delta/stop events → message_delta → message_stop.
+ */
+export function createAnthropicMessageStream(res, { id, model } = {}) {
+  let started = false;
+  let finished = false;
+  let nextBlockIndex = 0;
+  let openBlock = null;
+  let hasToolCalls = false;
+  let emittedAny = false;
+  const toolStates = new Map();
+
+  function write(event, data) {
+    writeAnthropicSse(res, event, data);
+  }
+
+  function closeOpenBlock() {
+    if (!openBlock) return;
+    write('content_block_stop', { type: 'content_block_stop', index: openBlock.index });
+    if (openBlock.kind === 'tool_use') {
+      const state = openBlock.state;
+      if (state) state.ended = true;
+    }
+    openBlock = null;
+  }
+
+  function ensureStarted() {
+    if (started) return;
+    started = true;
+    write('message_start', {
+      type: 'message_start',
+      message: {
+        id, type: 'message', role: 'assistant', model,
+        content: [], stop_reason: null, stop_sequence: null,
+        usage: { input_tokens: 0, output_tokens: 0 },
+      },
+    });
+  }
+
+  function openTextBlock() {
+    ensureStarted();
+    if (openBlock) closeOpenBlock();
+    const index = nextBlockIndex++;
+    write('content_block_start', {
+      type: 'content_block_start',
+      index,
+      content_block: { type: 'text', text: '' },
+    });
+    openBlock = { kind: 'text', index };
+  }
+
+  return {
+    start() {
+      ensureStarted();
+    },
+    textDelta(text) {
+      if (finished || !text) return;
+      ensureStarted();
+      if (!openBlock || openBlock.kind !== 'text') openTextBlock();
+      emittedAny = true;
+      write('content_block_delta', {
+        type: 'content_block_delta',
+        index: openBlock.index,
+        delta: { type: 'text_delta', text: String(text) },
+      });
+    },
+    toolCallStart(callIndex, call) {
+      if (finished) return;
+      ensureStarted();
+      if (openBlock) closeOpenBlock();
+      hasToolCalls = true;
+      emittedAny = true;
+      const index = nextBlockIndex++;
+      const publicId = newId('toolu');
+      const argsText = toolArgumentsText(call);
+      const state = { id: publicId, name: call.name, index, argsText, sent: '', ended: false };
+      toolStates.set(Number.isInteger(callIndex) ? callIndex : toolStates.size, state);
+      write('content_block_start', {
+        type: 'content_block_start',
+        index,
+        content_block: { type: 'tool_use', id: publicId, name: call.name, input: {} },
+      });
+      openBlock = { kind: 'tool_use', index, state };
+    },
+    toolCallArgumentsDelta(callIndex, delta) {
+      if (finished || !delta) return;
+      const state = toolStates.get(Number.isInteger(callIndex) ? callIndex : 0);
+      if (!state) return;
+      state.sent += String(delta);
+      write('content_block_delta', {
+        type: 'content_block_delta',
+        index: state.index,
+        delta: { type: 'input_json_delta', partial_json: String(delta) },
+      });
+    },
+    toolCallEnd(callIndex) {
+      if (finished) return;
+      const state = toolStates.get(Number.isInteger(callIndex) ? callIndex : 0);
+      if (!state || state.ended) return;
+      if (openBlock?.kind === 'tool_use' && openBlock.state === state) {
+        closeOpenBlock();
+      } else {
+        state.ended = true;
+      }
+    },
+    finish({ stopReason = 'end_turn' } = {}) {
+      if (finished) return;
+      ensureStarted();
+      if (openBlock) closeOpenBlock();
+      if (!emittedAny) {
+        // Anthropic messages conventionally carry at least one content block.
+        const index = nextBlockIndex++;
+        write('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } });
+        write('content_block_stop', { type: 'content_block_stop', index });
+      }
+      const finalStop = hasToolCalls || stopReason === 'tool_use' || stopReason === 'tool_calls' ? 'tool_use' : 'end_turn';
+      write('message_delta', {
+        type: 'message_delta',
+        delta: { stop_reason: finalStop, stop_sequence: null },
+        usage: { output_tokens: 0 },
+      });
+      write('message_stop', { type: 'message_stop' });
+      finished = true;
+    },
+    fail(message) {
+      if (finished) return;
+      writeAnthropicStreamError(res, message);
+      finished = true;
+    },
+  };
+}
+
+export function emitAnthropicToolCall(writer, callIndex, call) {
+  writer.toolCallStart(callIndex, call);
+  const argsText = toolArgumentsText(call);
+  for (const chunk of splitStreamText(argsText)) {
+    writer.toolCallArgumentsDelta(callIndex, chunk);
+  }
+  writer.toolCallEnd(callIndex);
+}
+
+/**
  * Stream an Anthropic Messages API response with the standard event sequence:
  * message_start → content_block_start/delta/stop → message_delta → message_stop.
  */
 export function streamAnthropicMessage(res, { id, model, parsed }) {
-  writeAnthropicSse(res, 'message_start', {
-    type: 'message_start',
-    message: {
-      id, type: 'message', role: 'assistant', model,
-      content: [], stop_reason: null, stop_sequence: null,
-      usage: { input_tokens: 0, output_tokens: 0 },
-    },
-  });
-
-  let stopReason = 'end_turn';
-  const toolUses = buildToolUses(parsed);
-  if (toolUses.length) {
-    stopReason = 'tool_use';
-    toolUses.forEach((tool, index) => {
-      writeAnthropicSse(res, 'content_block_start', {
-        type: 'content_block_start',
-        index,
-        content_block: { type: 'tool_use', id: tool.id, name: tool.name, input: {} },
-      });
-      writeAnthropicSse(res, 'content_block_delta', {
-        type: 'content_block_delta',
-        index,
-        delta: { type: 'input_json_delta', partial_json: JSON.stringify(tool.input) },
-      });
-      writeAnthropicSse(res, 'content_block_stop', { type: 'content_block_stop', index });
-    });
+  const writer = createAnthropicMessageStream(res, { id, model });
+  writer.start();
+  if (parsed.type === 'tool_calls') {
+    parsed.calls.forEach((call, index) => emitAnthropicToolCall(writer, index, call));
+    writer.finish({ stopReason: 'tool_use' });
   } else {
-    const text = parsed.text || '';
-    writeAnthropicSse(res, 'content_block_start', {
-      type: 'content_block_start',
-      index: 0,
-      content_block: { type: 'text', text: '' },
-    });
-    if (text) {
-      writeAnthropicSse(res, 'content_block_delta', {
-        type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text },
-      });
-    }
-    writeAnthropicSse(res, 'content_block_stop', { type: 'content_block_stop', index: 0 });
+    writer.textDelta(parsed.text || '');
+    writer.finish({ stopReason: 'end_turn' });
   }
-
-  writeAnthropicSse(res, 'message_delta', {
-    type: 'message_delta',
-    delta: { stop_reason: stopReason, stop_sequence: null },
-    usage: { output_tokens: 0 },
-  });
-  writeAnthropicSse(res, 'message_stop', { type: 'message_stop' });
 }
 
 export function writeAnthropicStreamError(res, message) {

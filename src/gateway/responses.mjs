@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { splitStreamText, toolArgumentsText } from './stream-util.mjs';
 
 export function newId(prefix) {
   return `${prefix}_${crypto.randomBytes(12).toString('hex')}`;
@@ -569,6 +570,7 @@ export function buildResponseObject(id, model, output, { status = 'completed', e
   const obj = {
     id,
     object: 'response',
+    created_at: Math.floor(Date.now() / 1000),
     model,
     status,
     output,
@@ -578,73 +580,238 @@ export function buildResponseObject(id, model, output, { status = 'completed', e
   return obj;
 }
 
+function responseProgressObject(id, model) {
+  return {
+    id,
+    object: 'response',
+    created_at: Math.floor(Date.now() / 1000),
+    model,
+    status: 'in_progress',
+    output: [],
+    usage: null,
+  };
+}
+
+/**
+ * Incremental OpenAI Responses API SSE writer.
+ * Emits response.created/in_progress upfront, then message or tool-call item deltas
+ * as they arrive, and closes with response.completed or response.failed.
+ */
+export function createResponsesStreamWriter(res, { id, model, sendCreated = true } = {}) {
+  let started = false;
+  let finished = false;
+  let textItem = null;
+  const outputItems = [];
+  const toolStates = new Map();
+
+  function start() {
+    if (started) return;
+    started = true;
+    if (sendCreated) {
+      writeSseEvent(res, 'response.created', { type: 'response.created', response: responseProgressObject(id, model) });
+      writeSseEvent(res, 'response.in_progress', { type: 'response.in_progress', response: responseProgressObject(id, model) });
+    }
+  }
+
+  function closeTextItem() {
+    if (!textItem) return;
+    const state = textItem;
+    textItem = null;
+    state.finalItem.content = [{ type: 'output_text', text: state.text, annotations: [] }];
+    state.finalItem.status = 'completed';
+    writeSseEvent(res, 'response.output_text.done', {
+      type: 'response.output_text.done',
+      item_id: state.finalItem.id,
+      output_index: state.outputIndex,
+      content_index: 0,
+      text: state.text,
+    });
+    writeSseEvent(res, 'response.content_part.done', {
+      type: 'response.content_part.done',
+      item_id: state.finalItem.id,
+      output_index: state.outputIndex,
+      content_index: 0,
+      part: { type: 'output_text', text: state.text, annotations: [] },
+    });
+    writeSseEvent(res, 'response.output_item.done', {
+      type: 'response.output_item.done',
+      output_index: state.outputIndex,
+      item: state.finalItem,
+    });
+  }
+
+  function ensureTextItem() {
+    if (textItem) return textItem;
+    start();
+    const outputIndex = outputItems.length;
+    const finalItem = {
+      id: newId('msg'),
+      type: 'message',
+      role: 'assistant',
+      status: 'in_progress',
+      content: [],
+    };
+    outputItems.push(finalItem);
+    writeSseEvent(res, 'response.output_item.added', {
+      type: 'response.output_item.added',
+      output_index: outputIndex,
+      item: { ...finalItem, content: [] },
+    });
+    writeSseEvent(res, 'response.content_part.added', {
+      type: 'response.content_part.added',
+      item_id: finalItem.id,
+      output_index: outputIndex,
+      content_index: 0,
+      part: { type: 'output_text', text: '', annotations: [] },
+    });
+    textItem = { finalItem, text: '', outputIndex };
+    return textItem;
+  }
+
+  return {
+    start,
+    textDelta(text) {
+      if (finished || !text) return;
+      const state = ensureTextItem();
+      const delta = String(text);
+      state.text += delta;
+      writeSseEvent(res, 'response.output_text.delta', {
+        type: 'response.output_text.delta',
+        item_id: state.finalItem.id,
+        output_index: state.outputIndex,
+        content_index: 0,
+        delta,
+      });
+    },
+    toolCallStart(callIndex, call) {
+      if (finished) return;
+      start();
+      closeTextItem();
+      const outputIndex = outputItems.length;
+      const isCustom = call.kind === 'custom';
+      const finalItem = isCustom
+        ? { id: newId('ctc'), type: 'custom_tool_call', call_id: newId('call'), name: call.name, input: '', status: 'in_progress' }
+        : { id: newId('fc'), type: 'function_call', call_id: newId('call'), name: call.name, arguments: '', status: 'in_progress' };
+      if (call.namespace) finalItem.namespace = call.namespace;
+      outputItems.push(finalItem);
+      writeSseEvent(res, 'response.output_item.added', {
+        type: 'response.output_item.added',
+        output_index: outputIndex,
+        item: { ...finalItem },
+      });
+      const key = Number.isInteger(callIndex) ? callIndex : toolStates.size;
+      toolStates.set(key, { finalItem, outputIndex, isCustom, value: '', ended: false });
+    },
+    toolCallArgumentsDelta(callIndex, delta) {
+      if (finished || !delta) return;
+      const key = Number.isInteger(callIndex) ? callIndex : 0;
+      const state = toolStates.get(key);
+      if (!state) return;
+      state.value += String(delta);
+      if (state.isCustom) {
+        writeSseEvent(res, 'response.custom_tool_call_input.delta', {
+          type: 'response.custom_tool_call_input.delta',
+          item_id: state.finalItem.id,
+          call_id: state.finalItem.call_id,
+          output_index: state.outputIndex,
+          delta: String(delta),
+        });
+      } else {
+        writeSseEvent(res, 'response.function_call_arguments.delta', {
+          type: 'response.function_call_arguments.delta',
+          item_id: state.finalItem.id,
+          call_id: state.finalItem.call_id,
+          output_index: state.outputIndex,
+          delta: String(delta),
+        });
+      }
+    },
+    toolCallEnd(callIndex) {
+      if (finished) return;
+      const key = Number.isInteger(callIndex) ? callIndex : 0;
+      const state = toolStates.get(key);
+      if (!state || state.ended) return;
+      state.ended = true;
+      if (state.isCustom) {
+        state.finalItem.input = state.value;
+        state.finalItem.status = 'completed';
+        writeSseEvent(res, 'response.custom_tool_call_input.done', {
+          type: 'response.custom_tool_call_input.done',
+          item_id: state.finalItem.id,
+          call_id: state.finalItem.call_id,
+          output_index: state.outputIndex,
+          input: state.value,
+        });
+      } else {
+        state.finalItem.arguments = state.value;
+        state.finalItem.status = 'completed';
+        writeSseEvent(res, 'response.function_call_arguments.done', {
+          type: 'response.function_call_arguments.done',
+          item_id: state.finalItem.id,
+          call_id: state.finalItem.call_id,
+          output_index: state.outputIndex,
+          arguments: state.value,
+        });
+      }
+      writeSseEvent(res, 'response.output_item.done', {
+        type: 'response.output_item.done',
+        output_index: state.outputIndex,
+        item: state.finalItem,
+      });
+    },
+    finish({ stopReason = 'stop' } = {}) {
+      if (finished) return;
+      start();
+      closeTextItem();
+      if (!outputItems.length) {
+        const state = ensureTextItem();
+        // Close the synthetic empty message item with the normal completion sequence.
+        closeTextItem();
+        void state;
+      }
+      for (const [key, state] of toolStates) {
+        if (!state.ended) this.toolCallEnd(key);
+      }
+      const response = buildResponseObject(id, model, outputItems);
+      writeSseEvent(res, 'response.completed', { type: 'response.completed', response });
+      finished = true;
+    },
+    fail(message) {
+      if (finished) return;
+      start();
+      const response = {
+        ...responseProgressObject(id, model),
+        status: 'failed',
+        error: { code: 'cloud_error', message: String(message || 'cloud error') },
+      };
+      writeSseEvent(res, 'response.failed', { type: 'response.failed', response });
+      finished = true;
+    },
+  };
+}
+
+export function emitResponsesToolCall(writer, callIndex, call) {
+  writer.toolCallStart(callIndex, call);
+  const value = call.kind === 'custom' ? String(call.input ?? '') : toolArgumentsText(call);
+  for (const chunk of splitStreamText(value)) {
+    writer.toolCallArgumentsDelta(callIndex, chunk);
+  }
+  writer.toolCallEnd(callIndex);
+}
+
 /**
  * Emit a completed Responses API SSE stream (text, function calls and freeform custom tool calls).
  * The response.created event may already have been sent by the caller (sendCreated=false).
  */
 export function streamCompletedResponse(res, { id, model, parsed, sendCreated = true }) {
-  if (sendCreated) {
-    writeSseEvent(res, 'response.created', { type: 'response.created', response: { id, model, status: 'in_progress' } });
-  }
-
+  const writer = createResponsesStreamWriter(res, { id, model, sendCreated });
+  writer.start();
   if (parsed.type === 'tool_calls') {
-    const output = [];
-    parsed.calls.forEach((call, outputIndex) => {
-      const finalItem = makeToolCallItem(call);
-      const isCustom = finalItem.type === 'custom_tool_call';
-      const addedItem = isCustom
-        ? { ...finalItem, input: '', status: 'in_progress' }
-        : { ...finalItem, arguments: '', status: 'in_progress' };
-      writeSseEvent(res, 'response.output_item.added', { type: 'response.output_item.added', output_index: outputIndex, item: addedItem });
-
-      if (isCustom) {
-        writeSseEvent(res, 'response.custom_tool_call_input.delta', {
-          type: 'response.custom_tool_call_input.delta',
-          item_id: finalItem.id,
-          call_id: finalItem.call_id,
-          output_index: outputIndex,
-          delta: finalItem.input,
-        });
-        writeSseEvent(res, 'response.custom_tool_call_input.done', {
-          type: 'response.custom_tool_call_input.done',
-          item_id: finalItem.id,
-          call_id: finalItem.call_id,
-          output_index: outputIndex,
-          input: finalItem.input,
-        });
-      } else {
-        writeSseEvent(res, 'response.function_call_arguments.delta', {
-          type: 'response.function_call_arguments.delta',
-          item_id: finalItem.id,
-          call_id: finalItem.call_id,
-          output_index: outputIndex,
-          delta: finalItem.arguments,
-        });
-        writeSseEvent(res, 'response.function_call_arguments.done', {
-          type: 'response.function_call_arguments.done',
-          item_id: finalItem.id,
-          call_id: finalItem.call_id,
-          output_index: outputIndex,
-          arguments: finalItem.arguments,
-        });
-      }
-      writeSseEvent(res, 'response.output_item.done', { type: 'response.output_item.done', output_index: outputIndex, item: finalItem });
-      output.push(finalItem);
-    });
-    const response = buildResponseObject(id, model, output);
-    writeSseEvent(res, 'response.completed', { type: 'response.completed', response });
-    return response;
+    parsed.calls.forEach((call, outputIndex) => emitResponsesToolCall(writer, outputIndex, call));
+    writer.finish({ stopReason: 'tool_calls' });
+  } else {
+    writer.textDelta(parsed.text || '');
+    writer.finish({ stopReason: 'stop' });
   }
-
-  const text = parsed.text || '';
-  const item = makeMessageItem(text);
-  const added = { ...item, status: 'in_progress', content: [] };
-  writeSseEvent(res, 'response.output_item.added', { type: 'response.output_item.added', output_index: 0, item: added });
-  if (text) {
-    writeSseEvent(res, 'response.output_text.delta', { type: 'response.output_text.delta', item_id: item.id, output_index: 0, delta: text });
-  }
-  writeSseEvent(res, 'response.output_item.done', { type: 'response.output_item.done', output_index: 0, item });
-  const response = buildResponseObject(id, model, [item]);
-  writeSseEvent(res, 'response.completed', { type: 'response.completed', response });
-  return response;
+  return buildResponseObject(id, model, buildOutputItems(parsed));
 }
