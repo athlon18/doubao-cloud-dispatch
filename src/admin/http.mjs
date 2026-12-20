@@ -110,6 +110,7 @@ export function createAdminHandler({
 
   const qrLogin = createQrLoginManager({
     fetchImpl: qrFetch || globalThis.fetch,
+    logger,
     onConfirmed: ({ label, accountId, enabled, primary, cookieHeader }) => {
       if (accountId) return store.updateAccount(accountId, { cookie: cookieHeader });
       return store.addAccount({ label, cookie: cookieHeader, enabled, primary });
@@ -218,6 +219,7 @@ export function createAdminHandler({
           enabled: body.enabled !== false,
           primary: body.primary === true,
         });
+        logger?.info?.(`[admin] POST /accounts/qr accountId=${accountId ? 'yes' : 'no'} -> status=${view.status}`);
         if (view.status === 'error') return sendJson(res, 502, { error: { message: view.message }, ...view }), true;
         return sendJson(res, 200, { ok: true, ...view }), true;
       }
@@ -226,7 +228,7 @@ export function createAdminHandler({
         const id = decodeURIComponent(qrMatch[1]);
         if (req.method === 'GET') {
           const view = await qrLogin.poll(id);
-          if (!view) return sendJson(res, 404, { error: { message: 'qr login session not found or expired' } }), true;
+          if (!view) { logger?.info?.('[admin] GET /accounts/qr/:id -> session_missing'); return sendJson(res, 404, { error: { message: 'qr login session not found or expired' } }), true; }
           return sendJson(res, 200, { ok: view.status !== 'error', ...view }), true;
         }
         if (req.method === 'DELETE') {

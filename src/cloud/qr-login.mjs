@@ -52,8 +52,12 @@ function qrStatusFrom(json) {
  * @param {() => number} [opts.now]
  * @param {number} [opts.timeoutMs]
  */
-export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch, now = () => Date.now(), timeoutMs = POLL_TIMEOUT_MS } = {}) {
+export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch, now = () => Date.now(), timeoutMs = POLL_TIMEOUT_MS, logger = null } = {}) {
   if (typeof onConfirmed !== 'function') throw new Error('createQrLoginManager: onConfirmed is required');
+  const shortId = (id) => String(id || '').slice(0, 8);
+  const cleanLogText = (v) => String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1f]/g, '').trim().slice(0, 180);
+  const logInfo = (msg) => { try { logger?.info?.(`[admin][qr] ${msg}`); } catch {} };
+  const logWarn = (msg) => { try { (logger?.warn || logger?.error)?.call(logger, `[admin][qr] ${msg}`); } catch {} };
   if (typeof fetchImpl !== 'function') throw new Error('createQrLoginManager: fetch is unavailable');
   const sessions = new Map();
 
@@ -74,9 +78,13 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
           signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeout) : undefined,
         });
       } catch (err) {
+        let safeUrl = '';
+        try { const u = new URL(current); safeUrl = u.origin + u.pathname; } catch {}
+        logWarn(`http error ${safeUrl}: ${cleanLogText(err?.message || err)}`);
         throw new Error(`扫码服务网络请求失败：${err?.message || err}`);
       }
       lastResponse = res;
+      try { const u = new URL(current); logInfo(`http ${u.pathname} -> ${res.status}`); } catch {}
       absorbSetCookies(res.headers, collected);
       if (followRedirects && [301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');
@@ -144,6 +152,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
       pollPromise: null,
     };
     sessions.set(session.id, session);
+    logInfo(`start id=${shortId(session.id)} mode=${session.accountId ? 'update' : 'create'} enabled=${session.enabled} primary=${session.primary} label=${session.label ? 'yes' : 'no'}`);
 
     try {
       const home = await request(BASE_URL + '/', { cookies: session.cookies });
@@ -198,8 +207,10 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
       }
       session.status = 'waiting_scan';
       session.message = '请使用豆包 App 扫码登录';
+      logInfo(`start ok id=${shortId(session.id)} expiresIn=${Math.max(0, Math.round((session.expiresAt - now()) / 1000))}s imageBytes=${b64.length}`);
       return publicView(session);
     } catch (err) {
+      logWarn(`start failed id=${shortId(session.id)}: ${cleanLogText(err?.message || err)}`);
       const view = fail(session, String(err?.message || err || '二维码生成失败'));
       view.httpStatus = 502;
       return view;
@@ -214,6 +225,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
     if (now() >= session.expiresAt) {
       session.status = 'expired';
       session.message = '二维码已过期，请重新生成';
+      logInfo(`poll id=${shortId(session.id)} local_expired`);
       session.cookies = {};
       session.token = '';
       session.csrfToken = '';
@@ -232,8 +244,11 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
         const parsed = parseJsonSafe(res.text);
         const data = qrStatusFrom(parsed);
         const errorCode = data.error_code ?? parsed?.error_code;
+        const rawStatus = String(data.status || '');
+        const rawDesc = data.description || data.desc || '';
+        logInfo(`poll id=${shortId(session.id)} http=${res.status} error_code=${errorCode ?? 'none'} status=${rawStatus || 'none'} topMessage=${cleanLogText(parsed?.message || '') || 'none'} desc=${cleanLogText(rawDesc) || 'none'} dataKeys=${Object.keys(data || {}).join(',') || 'none'}`);
         if (errorCode !== 0 || (parsed?.message && parsed.message !== 'success')) {
-          const desc = String(data.description || data.desc || parsed?.message || '').toLowerCase();
+          const desc = String(rawDesc || parsed?.message || '').toLowerCase();
           if (desc.includes('expired') || desc.includes('过期')) {
             session.status = 'expired';
             session.message = '二维码已过期，请重新生成';
@@ -246,7 +261,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
           return publicView(session);
         }
 
-        const status = String(data.status || '');
+        const status = rawStatus;
         if (status === 'new') {
           session.status = 'waiting_scan';
           session.message = '请使用豆包 App 扫码登录';
@@ -254,6 +269,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
           session.status = 'scanned';
           session.message = '已扫码，请在手机上确认登录';
         } else if (status === 'confirmed') {
+          logInfo(`confirmed id=${shortId(session.id)} hasRedirect=${Boolean(data.redirect_url)}`);
           let redirectUrl = String(data.redirect_url || '');
           if (redirectUrl) {
             const finalRes = await request(redirectUrl, {
@@ -262,8 +278,10 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
               timeout: 20000,
             });
             Object.assign(session.cookies, finalRes.cookies);
+            logInfo(`redirect done id=${shortId(session.id)} http=${finalRes.status} cookieNames=${Object.keys(finalRes.cookies).join(',') || 'none'}`);
           }
           const normalized = normalizeCookieInput(session.cookies);
+          logInfo(`cookie normalized id=${shortId(session.id)} hasSessionid=${Boolean(normalized.cookies.sessionid || normalized.cookies.sessionid_ss)} cookieNames=${Object.keys(normalized.cookies).join(',') || 'none'}`);
           if (!normalized.cookies.sessionid && !normalized.cookies.sessionid_ss) {
             throw new Error('登录已确认，但未获取到 sessionid');
           }
@@ -277,6 +295,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
           session.account = account;
           session.status = 'confirmed';
           session.message = session.accountId ? '登录成功，已更新账号登录态' : '登录成功，账号已加入账号池';
+          logInfo(`saved id=${shortId(session.id)} mode=${session.accountId ? 'update' : 'create'} accountId=${account?.id || 'none'}`);
           session.cookies = {};
           session.token = '';
           session.csrfToken = '';
@@ -292,6 +311,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
         }
         return publicView(session);
       } catch (err) {
+        logWarn(`poll failed id=${shortId(session.id)}: ${cleanLogText(err?.message || err)}`);
         return fail(session, String(err?.message || err || '扫码状态查询失败'));
       } finally {
         session.pollPromise = null;
@@ -303,6 +323,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
   function cancel(id) {
     const session = sessions.get(String(id || ''));
     if (!session) return false;
+    logInfo(`cancel id=${shortId(session.id)}`);
     session.cookies = {};
     session.token = '';
     session.csrfToken = '';

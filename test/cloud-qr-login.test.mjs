@@ -62,9 +62,12 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
     return new Response('not found', { status: 404 });
   };
 
+  const logs = [];
+  const logger = { info: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) };
   const manager = createQrLoginManager({
     fetchImpl: fakeFetch,
     timeoutMs: 60000,
+    logger,
     onConfirmed: (payload) => {
       confirmedPayload = payload;
       return { id: 'acc_1', label: payload.label || '新账号', enabled: true, primary: false, hasSession: true, cookieCount: 3 };
@@ -91,6 +94,16 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
   assert.equal(confirmedPayload.label, '扫码号');
   assert.equal(confirmedPayload.accountId, '');
   assert.ok(calls.some((c) => c.href.includes('csrf_token')));
+  const logText = logs.join('\n');
+  assert.match(logText, /start ok id=/);
+  assert.match(logText, /status=new/);
+  assert.match(logText, /status=scanned/);
+  assert.match(logText, /confirmed id=/);
+  assert.match(logText, /saved id=.* accountId=acc_1/);
+  assert.ok(!logText.includes('secret-session-id'));
+  assert.ok(!logText.includes('csrf-token-1'));
+  assert.ok(!logText.includes('qr-token-1'));
+  assert.ok(!logText.includes('ticket=t1'));
 
   // 已确认的会话重复轮询不再请求上游，也不泄漏 cookie
   const p4 = await manager.poll(started.id);
