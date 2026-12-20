@@ -263,9 +263,9 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
       for (const c of setCookies) headers.append('set-cookie', c);
       return new Response(JSON.stringify(obj), { status: 200, headers });
     };
-    if (href === 'https://www.doubao.com/') return new Response('', { status: 302, headers: { location: '/chat/login', 'set-cookie': 'ttwid=web-token-1; Path=/' } });
+    if (href === 'https://www.doubao.com/chat/login' || href === 'https://www.doubao.com/') return new Response('', { status: 302, headers: { location: '/chat/', 'set-cookie': 'ttwid=web-token-1; Path=/' } });
+    if (href === 'https://www.doubao.com/chat/') return json({ ok: true });
     if (href.includes('/csrf_token')) return json({ data: { passport_csrf_token: 'csrf-qr-1' }, message: 'success' });
-    if (href.includes('/biz_auth/')) return json({ data: { access_token: 'anon-qr-1' }, message: 'success' }, ['user_token=anon-user-token; Path=/; HttpOnly']);
     if (href.includes('/get_qrcode')) return json({ data: { error_code: 0, token: 'token-qr-1', qrcode: Buffer.from('fake-png').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 }, message: 'success' });
     if (href.includes('/check_qrconnect')) {
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-qr-1');
@@ -274,7 +274,6 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
       return json({ data: { error_code: 0, status: 'confirmed', redirect_url: 'https://www.doubao.com/passport/web/web_login_success/page?ticket=1' }, message: 'success' });
     }
     if (href.includes('/web_login_success/page')) return new Response('', { status: 302, headers: { location: '/chat/', 'set-cookie': `sessionid=qr-secret-cookie-${pollStep}; Path=/; HttpOnly` } });
-    if (href === 'https://www.doubao.com/chat/') return json({ ok: true });
     return new Response('not found', { status: 404 });
   };
   const catalog = catalogRecorder();

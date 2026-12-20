@@ -453,7 +453,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
           </div>
         </div>
         <div id="qrStatusBadge" class="status-pill waiting">等待扫码</div>
-        <div id="qrStatusText" class="qr-text">请使用豆包或飞书 App 扫码登录</div>
+        <div id="qrStatusText" class="qr-text">请使用豆包 App 扫码登录</div>
         <div id="qrHint" class="qr-hint">登录成功后会自动保存到账号池，Cookie 只留存在服务端，不会回传浏览器。</div>
         <div class="qr-switch">
           <button class="btn-link" type="button" id="qrManualBtn">改用 Cookie 手动导入</button>
@@ -1560,7 +1560,7 @@ dcd doctor</div>
     const status = view.status || 'waiting_scan';
     badge.className = 'status-pill ' + ({ waiting_scan: 'waiting', scanned: 'scanned', confirmed: 'ok', expired: 'expired', error: 'danger' }[status] || 'waiting');
     badge.textContent = { waiting_scan: '等待扫码', scanned: '已扫码', confirmed: '登录成功', expired: '二维码已过期', error: '生成失败' }[status] || '等待扫码';
-    text.textContent = view.message || '请使用豆包或飞书 App 扫码登录';
+    text.textContent = view.message || '请使用豆包 App 扫码登录';
     mask.classList.toggle('hidden', !(status === 'expired' || status === 'error' || status === 'confirmed'));
     if (status === 'expired' || status === 'error') $('#qrMaskText').textContent = view.message || '二维码已过期';
     if (status === 'confirmed') $('#qrMaskText').textContent = '登录成功';
