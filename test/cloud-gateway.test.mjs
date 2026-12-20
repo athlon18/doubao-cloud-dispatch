@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildGatewayPrompt,
+  collectTools,
   collectFunctionTools,
   parseModelReply,
   buildOutputItems,
   streamCompletedResponse,
 } from '../src/gateway/responses.mjs';
-import { gatewayConfig, gatewayModelIds, listGatewayModels, parseModelAliases, resolveGatewayModel } from '../src/gateway/cloud.mjs';
+import { gatewayConfig, gatewayModelIds, listGatewayModels, resolveGatewayModel } from '../src/gateway/cloud.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
+
+const applyPatchGrammar = 'start: "*** Begin Patch" patch "*** End Patch"\npatch: /(.|\\n)+/';
 
 const tools = [
   {
@@ -18,44 +21,112 @@ const tools = [
     parameters: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] },
   },
   {
-    type: 'namespaced',
-    name: 'ignored',
-    description: 'not a top-level function tool',
+    type: 'custom',
+    name: 'apply_patch',
+    description: 'The `apply_patch` tool can be used to edit files.',
+    format: { type: 'grammar', syntax: 'lark', definition: applyPatchGrammar },
+  },
+  {
+    type: 'web_search',
+    external_web_access: true,
+  },
+  {
+    type: 'namespace',
+    name: 'mcp',
+    description: 'MCP tools',
+    tools: [
+      { type: 'function', name: 'search', description: 'Search docs', parameters: { type: 'object', properties: { q: { type: 'string' } } } },
+      { type: 'custom', name: 'freeform_note', description: 'Write a note', format: { type: 'text' } },
+    ],
+  },
+  {
+    type: 'namespace',
+    name: 'functions',
+    description: 'Default namespace',
+    tools: [
+      { type: 'function', name: 'update_plan', description: 'Update plan', parameters: { type: 'object', properties: {} } },
+    ],
   },
 ];
 
-test('collectFunctionTools keeps only top-level function tools', () => {
-  assert.deepEqual(collectFunctionTools(tools).map((t) => t.name), ['exec_command']);
-  assert.deepEqual(collectFunctionTools(undefined), []);
+const patch = [
+  '*** Begin Patch',
+  '*** Add File: hello.txt',
+  '+hello',
+  '*** End Patch',
+].join('\n');
+
+test('collectTools supports function, freeform custom, and namespace tools while ignoring server built-ins', () => {
+  const collected = collectTools(tools);
+  assert.deepEqual(collected.map((t) => `${t.kind}:${t.id}`), [
+    'function:exec_command',
+    'custom:apply_patch',
+    'function:mcp.search',
+    'custom:mcp.freeform_note',
+    'function:update_plan',
+  ]);
+  assert.equal(collected[1].format.syntax, 'lark');
+  assert.equal(collected[1].format.definition, applyPatchGrammar);
+  assert.equal(collected[2].namespace, 'mcp');
+  assert.equal(collected[4].namespace, null);
+  assert.deepEqual(collectFunctionTools(tools).map((t) => t.id), ['exec_command', 'mcp.search', 'update_plan']);
+  assert.deepEqual(collectTools(undefined), []);
 });
 
-test('buildGatewayPrompt flattens responses input, tool history and protocol', () => {
+test('buildGatewayPrompt flattens responses history including custom tool calls and outputs', () => {
   const body = {
     instructions: 'dev rules',
     tools,
     tool_choice: 'auto',
     input: [
-      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'run printf hi' }] },
-      { type: 'function_call', call_id: 'call_1', name: 'exec_command', arguments: '{"cmd":"printf hi"}' },
-      { type: 'function_call_output', call_id: 'call_1', output: 'hi' },
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'edit hello.txt' }] },
+      { type: 'function_call', call_id: 'call_1', name: 'exec_command', arguments: '{"cmd":"ls"}' },
+      { type: 'function_call_output', call_id: 'call_1', output: 'hello.txt' },
+      { type: 'custom_tool_call', call_id: 'call_2', name: 'apply_patch', input: patch },
+      { type: 'custom_tool_call_output', call_id: 'call_2', output: 'Success' },
     ],
   };
   const g = buildGatewayPrompt(body);
   assert.equal(g.allowTools, true);
-  assert.equal(g.toolNames.has('exec_command'), true);
-  assert.equal(g.toolNames.has('ignored'), false);
+  assert.equal(g.toolMap.get('apply_patch').kind, 'custom');
+  assert.equal(g.toolMap.get('mcp.search').namespace, 'mcp');
   assert.match(g.prompt, /GATEWAY TOOL PROTOCOL/);
-  assert.match(g.prompt, /\[USER\]\nrun printf hi/);
-  assert.match(g.prompt, /\[ASSISTANT TOOL CALL\]\ncall_id: call_1\nname: exec_command/);
-  assert.match(g.prompt, /\[TOOL RESULT\]\ncall_id: call_1\nhi/);
+  assert.match(g.prompt, /"apply_patch" \(custom \/ FREEFORM tool\)/);
+  assert.match(g.prompt, /input grammar/);
+  assert.match(g.prompt, /\*\*\* Begin Patch/);
+  assert.match(g.prompt, /\[USER\]\nedit hello\.txt/);
+  assert.match(g.prompt, /\[ASSISTANT TOOL CALL\]\ncall_id: call_1\nname: exec_command\narguments: \{"cmd":"ls"\}/);
+  assert.match(g.prompt, /\[ASSISTANT TOOL CALL\]\ncall_id: call_2\nname: apply_patch\ninput: \*\*\* Begin Patch/);
+  assert.match(g.prompt, /\[TOOL RESULT\]\ncall_id: call_2\nSuccess/);
   assert.match(g.prompt, /Never claim a tool is unavailable/);
+  assert.match(g.prompt, /prefer it for file edits/);
 });
 
-test('buildGatewayPrompt skips protocol when tool_choice is none', () => {
-  const g = buildGatewayPrompt({ tools, tool_choice: 'none', input: 'hello' });
-  assert.equal(g.allowTools, false);
-  assert.doesNotMatch(g.prompt, /GATEWAY TOOL PROTOCOL/);
-  assert.equal(g.prompt, '[USER]\nhello');
+test('buildGatewayPrompt honors tool_choice none, required and a specific tool', () => {
+  const none = buildGatewayPrompt({ tools, tool_choice: 'none', input: 'hello' });
+  assert.equal(none.allowTools, false);
+  assert.doesNotMatch(none.prompt, /GATEWAY TOOL PROTOCOL/);
+  assert.equal(none.prompt, '[USER]\nhello');
+
+  const required = buildGatewayPrompt({ tools, tool_choice: 'required', input: 'do it' });
+  assert.equal(required.toolChoiceMode, 'required');
+  assert.match(required.prompt, /REQUIRED: You must call at least one/);
+
+  const specific = buildGatewayPrompt({
+    tools,
+    tool_choice: { type: 'custom', name: 'apply_patch' },
+    input: 'edit',
+  });
+  assert.deepEqual([...specific.toolMap.keys()], ['apply_patch']);
+  assert.equal(specific.allowTools, true);
+  assert.doesNotMatch(specific.prompt, /exec_command/);
+
+  const namespaced = buildGatewayPrompt({
+    tools,
+    tool_choice: { type: 'function', name: 'search', namespace: 'mcp' },
+    input: 'find',
+  });
+  assert.deepEqual([...namespaced.toolMap.keys()], ['mcp.search']);
 });
 
 test('parseModelReply parses bare JSON, fenced JSON and JSON with prose', () => {
@@ -66,6 +137,7 @@ test('parseModelReply parses bare JSON, fenced JSON and JSON with prose', () => 
   ]) {
     const parsed = parseModelReply(raw, new Set(['exec_command']));
     assert.equal(parsed.type, 'tool_calls');
+    assert.equal(parsed.calls[0].kind, 'function');
     assert.deepEqual(JSON.parse(parsed.calls[0].arguments), { cmd: 'pwd' });
   }
 });
@@ -88,25 +160,88 @@ test('parseModelReply returns plain text when no tool call exists', () => {
   assert.deepEqual(parseModelReply('', new Set(['exec_command'])), { type: 'text', text: '' });
 });
 
-test('buildOutputItems creates Responses function_call and message items', () => {
-  const calls = parseModelReply('{"tool_calls":[{"name":"exec_command","arguments":{"cmd":"pwd"}}]}', new Set(['exec_command']));
+test('parseModelReply bridges freeform custom tools from JSON, wrapped arguments and raw patches', () => {
+  const g = buildGatewayPrompt({ tools, input: 'edit' });
+  const catalog = g.toolMap;
+
+  const direct = parseModelReply(JSON.stringify({ tool_calls: [{ name: 'apply_patch', input: patch }] }), catalog);
+  assert.equal(direct.type, 'tool_calls');
+  assert.equal(direct.calls[0].kind, 'custom');
+  assert.equal(direct.calls[0].name, 'apply_patch');
+  assert.equal(direct.calls[0].input, patch);
+
+  const wrapped = parseModelReply(JSON.stringify({
+    tool_calls: [{ type: 'custom_tool_call', name: 'apply_patch', arguments: { input: patch } }],
+  }), catalog);
+  assert.equal(wrapped.calls[0].kind, 'custom');
+  assert.equal(wrapped.calls[0].input, patch);
+
+  const stringArgs = parseModelReply(JSON.stringify({
+    tool_calls: [{ name: 'apply_patch', arguments: JSON.stringify({ input: patch }) }],
+  }), catalog);
+  assert.equal(stringArgs.calls[0].input, patch);
+
+  // Some models emit literal newlines inside JSON strings; the gateway repairs control characters.
+  const rawNewlines = '{"tool_calls":[{"name":"apply_patch","input":"*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch"}]}';
+  const repaired = parseModelReply(rawNewlines, catalog);
+  assert.equal(repaired.calls[0].kind, 'custom');
+  assert.equal(repaired.calls[0].input, '*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch');
+
+  const rawPatch = parseModelReply(patch, catalog);
+  assert.equal(rawPatch.type, 'tool_calls');
+  assert.equal(rawPatch.calls[0].input, patch);
+
+  const fencedPatch = parseModelReply('```diff\n' + patch + '\n```', catalog);
+  assert.equal(fencedPatch.calls[0].input, patch);
+});
+
+test('parseModelReply bridges namespaced tools and restores namespace metadata', () => {
+  const g = buildGatewayPrompt({ tools, input: 'search' });
+  const parsed = parseModelReply(JSON.stringify({
+    tool_calls: [{ name: 'mcp.search', arguments: { q: 'hello' } }],
+  }), g.toolMap);
+  assert.equal(parsed.type, 'tool_calls');
+  assert.equal(parsed.calls[0].kind, 'function');
+  assert.equal(parsed.calls[0].name, 'search');
+  assert.equal(parsed.calls[0].namespace, 'mcp');
+  const items = buildOutputItems(parsed);
+  assert.equal(items[0].type, 'function_call');
+  assert.equal(items[0].name, 'search');
+  assert.equal(items[0].namespace, 'mcp');
+});
+
+test('buildOutputItems creates Responses function_call, custom_tool_call and message items', () => {
+  const calls = parseModelReply('{"tool_calls":[{"name":"exec_command","arguments":{"cmd":"pwd"}},{"name":"apply_patch","input":"*** Begin Patch\\n*** End Patch"}]}', buildGatewayPrompt({ tools, input: 'x' }).toolMap);
   const items = buildOutputItems(calls);
   assert.equal(items[0].type, 'function_call');
   assert.equal(items[0].name, 'exec_command');
   assert.equal(items[0].arguments, '{"cmd":"pwd"}');
   assert.match(items[0].call_id, /^call_/);
+  assert.match(items[0].id, /^fc_/);
+
+  assert.equal(items[1].type, 'custom_tool_call');
+  assert.equal(items[1].name, 'apply_patch');
+  assert.equal(items[1].input, '*** Begin Patch\n*** End Patch');
+  assert.equal(items[1].status, 'completed');
+  assert.match(items[1].call_id, /^call_/);
+  assert.match(items[1].id, /^ctc_/);
 
   const msg = buildOutputItems({ type: 'text', text: 'hello' });
   assert.equal(msg[0].type, 'message');
   assert.equal(msg[0].content[0].text, 'hello');
 });
 
+function parseSse(chunks) {
+  return chunks.join('').trim().split('\n\n').map((block) => {
+    const event = block.split('\n').find((line) => line.startsWith('event: '))?.slice(7);
+    const data = block.split('\n').find((line) => line.startsWith('data: '))?.slice(6);
+    return { event, data: data ? JSON.parse(data) : null };
+  });
+}
+
 test('streamCompletedResponse emits valid SSE events for text', () => {
   const events = [];
-  const res = {
-    writableEnded: false,
-    write(chunk) { events.push(chunk); },
-  };
+  const res = { writableEnded: false, write(chunk) { events.push(chunk); } };
   streamCompletedResponse(res, { id: 'resp_1', model: 'm', parsed: { type: 'text', text: 'OK' } });
   const all = events.join('');
   assert.match(all, /event: response\.output_item\.added/);
@@ -115,11 +250,55 @@ test('streamCompletedResponse emits valid SSE events for text', () => {
   assert.match(all, /event: response\.completed/);
 });
 
+test('streamCompletedResponse emits custom_tool_call items and custom input events', () => {
+  const chunks = [];
+  const res = { writableEnded: false, write(chunk) { chunks.push(chunk); } };
+  const g = buildGatewayPrompt({ tools, input: 'edit' });
+  const parsed = parseModelReply(JSON.stringify({ tool_calls: [{ name: 'apply_patch', input: patch }] }), g.toolMap);
+  streamCompletedResponse(res, { id: 'resp_1', model: 'm', parsed });
+
+  const events = parseSse(chunks);
+  assert.deepEqual(events.map((e) => e.event), [
+    'response.created',
+    'response.output_item.added',
+    'response.custom_tool_call_input.delta',
+    'response.custom_tool_call_input.done',
+    'response.output_item.done',
+    'response.completed',
+  ]);
+  const added = events[1].data.item;
+  assert.equal(added.type, 'custom_tool_call');
+  assert.equal(added.name, 'apply_patch');
+  assert.equal(added.input, '');
+  assert.equal(added.status, 'in_progress');
+  assert.equal(events[2].data.type, 'response.custom_tool_call_input.delta');
+  assert.equal(events[2].data.delta, patch);
+  assert.equal(events[2].data.call_id, added.call_id);
+  assert.equal(events[3].data.input, patch);
+  const done = events[4].data.item;
+  assert.equal(done.type, 'custom_tool_call');
+  assert.equal(done.input, patch);
+  assert.equal(done.status, 'completed');
+  assert.match(done.id, /^ctc_/);
+  assert.match(done.call_id, /^call_/);
+  const completed = events[5].data.response;
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.output[0].type, 'custom_tool_call');
+  assert.equal(completed.output[0].input, patch);
+});
 
 test('gateway model list deduplicates configured ids and selects first as default', () => {
   const cfg = { defaultModel: ' model-a,model-b,model-a , ' };
   assert.deepEqual(gatewayModelIds(cfg), ['model-a', 'model-b']);
   assert.deepEqual(listGatewayModels(cfg).map((m) => m.id), ['model-a', 'model-b']);
+});
+
+test('resolveGatewayModel accepts configured models only and never aliases unknown names', () => {
+  const cfg = gatewayConfig({ DOUBAO_GATEWAY_MODEL: 'model-a' });
+  assert.equal('modelAliases' in cfg, false);
+  assert.deepEqual(resolveGatewayModel(cfg, 'model-a'), { ok: true, requested: 'model-a', model: 'model-a', available: ['model-a'] });
+  assert.deepEqual(resolveGatewayModel(cfg, ''), { ok: true, requested: '', model: 'model-a', available: ['model-a'] });
+  assert.equal(resolveGatewayModel(cfg, 'gpt-6.3-astra').ok, false);
 });
 
 test('gateway rejects unconfigured models instead of silently passing them to cloud', async () => {
@@ -133,6 +312,7 @@ test('gateway rejects unconfigured models instead of silently passing them to cl
     const health = await fetch(`${base}/health`).then((r) => r.json());
     assert.equal(health.model, 'model-a');
     assert.deepEqual(health.models, ['model-a', 'model-b']);
+    assert.equal('aliases' in health, false);
 
     const unauthorized = await fetch(`${base}/v1/models`);
     assert.equal(unauthorized.status, 401);
@@ -155,29 +335,69 @@ test('gateway rejects unconfigured models instead of silently passing them to cl
   }
 });
 
+test('gateway end-to-end bridges function and freeform apply_patch calls over HTTP and SSE', async () => {
+  const cfg = { defaultModel: 'model-a', apiKey: 'test-key', host: '127.0.0.1', port: 0, profile: 'fake', timeoutSec: 5 };
+  const captured = [];
+  const chat = async ({ text, model, cfg: seenCfg }) => {
+    captured.push({ text, model, profile: seenCfg.profile });
+    return {
+      text: JSON.stringify({
+        tool_calls: [
+          { name: 'exec_command', arguments: { cmd: 'ls' } },
+          { name: 'apply_patch', input: patch },
+        ],
+      }),
+      meta: { profile: 'fake' },
+    };
+  };
+  const logger = { log() {}, error() {} };
+  const { server } = createGatewayServer({ cfg, logger, chat });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  const headers = { authorization: 'Bearer test-key', 'content-type': 'application/json' };
+  const request = {
+    model: 'model-a',
+    instructions: 'base rules',
+    tools,
+    tool_choice: 'auto',
+    stream: false,
+    input: [
+      { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'edit hello.txt' }] },
+      { type: 'custom_tool_call', call_id: 'call_prev', name: 'apply_patch', input: patch },
+      { type: 'custom_tool_call_output', call_id: 'call_prev', output: 'Success. Updated hello.txt' },
+    ],
+  };
+  try {
+    const res = await fetch(`${base}/v1/responses`, { method: 'POST', headers, body: JSON.stringify(request) });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.model, 'model-a');
+    assert.deepEqual(body.output.map((item) => item.type), ['function_call', 'custom_tool_call']);
+    assert.equal(body.output[0].name, 'exec_command');
+    assert.equal(body.output[0].arguments, '{"cmd":"ls"}');
+    assert.equal(body.output[1].name, 'apply_patch');
+    assert.equal(body.output[1].input, patch);
+    assert.equal(captured[0].model, 'model-a');
+    assert.match(captured[0].text, /\[ASSISTANT TOOL CALL\]\ncall_id: call_prev\nname: apply_patch\ninput: \*\*\* Begin Patch/);
+    assert.match(captured[0].text, /\[TOOL RESULT\]\ncall_id: call_prev\nSuccess\. Updated hello\.txt/);
 
-test('gateway model aliases resolve explicitly and must target configured models', () => {
-  const cfg = gatewayConfig({
-    DOUBAO_GATEWAY_MODEL: 'model-a',
-    DOUBAO_GATEWAY_MODEL_ALIASES: 'gpt-6.3-astra=model-a, codex-alias = model-a',
-  });
-  assert.deepEqual(cfg.modelAliases, { 'gpt-6.3-astra': 'model-a', 'codex-alias': 'model-a' });
-
-  const aliased = resolveGatewayModel(cfg, 'gpt-6.3-astra');
-  assert.equal(aliased.ok, true);
-  assert.equal(aliased.alias, true);
-  assert.equal(aliased.requested, 'gpt-6.3-astra');
-  assert.equal(aliased.model, 'model-a');
-
-  const direct = resolveGatewayModel(cfg, 'model-a');
-  assert.equal(direct.ok, true);
-  assert.equal(direct.alias, false);
-  assert.equal(direct.model, 'model-a');
-
-  assert.equal(resolveGatewayModel(cfg, 'unknown-model').ok, false);
-  assert.throws(() => parseModelAliases('bad-entry'), /invalid model alias/);
-  assert.throws(() => createGatewayServer({
-    cfg: { defaultModel: 'model-a', modelAliases: { alias: 'model-b' }, apiKey: 'k' },
-    logger: { log() {}, error() {} },
-  }), /unconfigured model 'model-b'/);
+    const streamRes = await fetch(`${base}/v1/responses`, {
+      method: 'POST', headers, body: JSON.stringify({ ...request, stream: true }),
+    });
+    assert.equal(streamRes.status, 200);
+    const sse = parseSse([await streamRes.text()]);
+    const eventNames = sse.map((e) => e.event);
+    assert.equal(eventNames[0], 'response.created');
+    assert.equal(eventNames.at(-1), 'response.completed');
+    assert.ok(eventNames.includes('response.function_call_arguments.delta'));
+    assert.ok(eventNames.includes('response.custom_tool_call_input.delta'));
+    const doneItems = sse.filter((e) => e.event === 'response.output_item.done').map((e) => e.data.item);
+    assert.equal(doneItems[1].type, 'custom_tool_call');
+    assert.equal(doneItems[1].input, patch);
+    const completed = sse.find((e) => e.event === 'response.completed').data.response;
+    assert.deepEqual(completed.output.map((item) => item.type), ['function_call', 'custom_tool_call']);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

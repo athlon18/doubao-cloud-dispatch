@@ -4,7 +4,14 @@ import {
   buildGatewayPrompt, parseModelReply, newId, streamCompletedResponse,
   writeSseEvent, buildResponseObject, buildOutputItems,
 } from './responses.mjs';
+import { chatRequestToCanonical, buildChatCompletion, streamChatCompletion, writeChatStreamError } from './chat.mjs';
+import {
+  anthropicRequestToCanonical, validateAnthropicRequest, buildAnthropicMessage,
+  streamAnthropicMessage, writeAnthropicStreamError,
+} from './anthropic.mjs';
 import { cloudChat, gatewayConfig, gatewayModelIds, listGatewayModels, resolveGatewayModel } from './cloud.mjs';
+
+const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
 
 function loadApiKey(cfg) {
   if (cfg.apiKey) return cfg.apiKey;
@@ -46,16 +53,60 @@ function authorized(req, apiKey) {
   return token === apiKey;
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console } = {}) {
+function anthropicErrorType(status, type) {
+  if (status === 401) return 'authentication_error';
+  if (status === 403) return 'permission_error';
+  if (status === 404) return 'not_found_error';
+  if (status === 413) return 'request_too_large';
+  if (status === 429) return 'rate_limit_error';
+  if (status >= 500) return 'api_error';
+  if (type === 'invalid_request_error') return 'invalid_request_error';
+  return type || 'invalid_request_error';
+}
+
+function sendProtocolError(res, status, family, { message, type, code } = {}) {
+  const text = message || 'gateway error';
+  if (family === 'anthropic') {
+    return sendJson(res, status, {
+      type: 'error',
+      error: { type: anthropicErrorType(status, type), message: text },
+    });
+  }
+  const error = { message: text, type: type || (status === 401 ? 'authentication_error' : status >= 500 ? 'gateway_error' : 'invalid_request_error') };
+  if (code) error.code = code;
+  return sendJson(res, status, { error });
+}
+
+function modelNotFoundMessage(route) {
+  return `model '${route.requested}' is not available on this gateway; available models: ${route.available.join(', ') || '(none configured)'}`;
+}
+
+function describeCalls(parsed) {
+  if (parsed.type !== 'tool_calls') return '-';
+  return parsed.calls.map((call) => `${call.kind || 'function'}:${call.name}`).join(',') || '-';
+}
+
+function parseJsonBody(raw, family, res) {
+  let body;
+  try { body = JSON.parse(raw); } catch {
+    sendProtocolError(res, 400, family, { message: 'invalid JSON body', type: 'invalid_request_error' });
+    return null;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    sendProtocolError(res, 400, family, { message: 'body must be a JSON object', type: 'invalid_request_error' });
+    return null;
+  }
+  return body;
+}
+
+function writeKeepAlive(res, ms = 15000) {
+  return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, ms);
+}
+
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat } = {}) {
   const apiKey = loadApiKey(cfg);
   const modelIds = gatewayModelIds(cfg);
   const defaultModel = modelIds[0] || '';
-  const modelAliases = cfg.modelAliases || {};
-  for (const [alias, target] of Object.entries(modelAliases)) {
-    if (!modelIds.includes(target)) {
-      throw new Error(`gateway model alias '${alias}' points to unconfigured model '${target}'`);
-    }
-  }
 
   const server = http.createServer(async (req, res) => {
     const startedAt = Date.now();
@@ -64,47 +115,56 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console } 
     if (path === '/v1') path = '/';
     const reqId = newId('req');
 
+    const isResponses = path === '/v1/responses' || path === '/responses';
+    const isChat = path === '/v1/chat/completions' || path === '/chat/completions';
+    const isMessages = path === '/v1/messages' || path === '/messages';
+    const family = isMessages ? 'anthropic' : 'openai';
+
     try {
       if (req.method === 'GET' && (path === '/health' || path === '/v1/health')) {
         return sendJson(res, 200, {
           ok: true, service: 'doubao-cloud-gateway', model: defaultModel, models: modelIds,
-          aliases: modelAliases, profile: cfg.profile, uptimeSec: Math.round(process.uptime()),
+          protocols: SUPPORTED_PROTOCOLS, profile: cfg.profile, uptimeSec: Math.round(process.uptime()),
         });
       }
 
-      if (path.startsWith('/v1/') || path === '/models' || path === '/responses' || path === '/health') {
-        if (!authorized(req, apiKey)) {
-          return sendJson(res, 401, { error: { message: 'invalid api key', type: 'authentication_error' } });
-        }
+      const needsAuth = path.startsWith('/v1/') || ['/models', '/responses', '/chat/completions', '/messages', '/health'].includes(path);
+      if (needsAuth && !authorized(req, apiKey)) {
+        return sendProtocolError(res, 401, family, { message: 'invalid api key', type: 'authentication_error' });
       }
 
       if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
+        if (req.headers['anthropic-version']) {
+          const data = modelIds.map((id) => ({
+            type: 'model', id, display_name: id, created_at: '1970-01-01T00:00:00Z',
+          }));
+          return sendJson(res, 200, {
+            data,
+            has_more: false,
+            first_id: data[0]?.id || null,
+            last_id: data[data.length - 1]?.id || null,
+          });
+        }
         return sendJson(res, 200, { object: 'list', data: listGatewayModels(cfg) });
       }
 
-      if (req.method === 'POST' && (path === '/v1/responses' || path === '/responses')) {
+      if (req.method === 'POST' && isResponses) {
         const raw = await readBody(req);
-        let body;
-        try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: { message: 'invalid JSON body', type: 'invalid_request_error' } }); }
-        if (!body || typeof body !== 'object') return sendJson(res, 400, { error: { message: 'body must be a JSON object', type: 'invalid_request_error' } });
+        const body = parseJsonBody(raw, 'openai', res);
+        if (!body) return;
         const route = resolveGatewayModel(cfg, body.model);
         if (!route.ok) {
-          logger.log(`[gateway] ${reqId} POST /v1/responses rejected model=${route.requested || '(empty)'}: not configured`);
-          return sendJson(res, 400, {
-            error: {
-              message: `model '${route.requested}' is not available on this gateway; available models: ${route.available.join(', ') || '(none configured)'}`,
-              type: 'invalid_request_error',
-              code: 'model_not_found',
-            },
+          logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
+          return sendProtocolError(res, 400, 'openai', {
+            message: modelNotFoundMessage(route), type: 'invalid_request_error', code: 'model_not_found',
           });
         }
         const model = route.model;
-        if (route.alias) logger.log(`[gateway] ${reqId} model alias ${route.requested} -> ${model}`);
         const id = newId('resp');
         const stream = body.stream === true;
         if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
-        const { prompt, toolNames, allowTools } = buildGatewayPrompt(body);
-        const allowed = allowTools ? toolNames : new Set();
+        const { prompt, toolMap, allowTools } = buildGatewayPrompt(body);
+        const allowed = allowTools ? toolMap : new Map();
 
         if (stream) {
           res.writeHead(200, {
@@ -114,14 +174,14 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console } 
             'x-accel-buffering': 'no',
           });
           writeSseEvent(res, 'response.created', { type: 'response.created', response: { id, model, status: 'in_progress' } });
-          const keepalive = setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, 15000);
+          const keepalive = writeKeepAlive(res);
           try {
-            const result = await cloudChat({ text: prompt, model, cfg });
+            const result = await chat({ text: prompt, model, cfg });
             clearInterval(keepalive);
             if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
             const parsed = parseModelReply(result.text, allowed);
             streamCompletedResponse(res, { id, model, parsed, sendCreated: false });
-            logger.log(`[gateway] ${reqId} POST /v1/responses stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+            logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
           } catch (err) {
             clearInterval(keepalive);
             const message = err?.message || String(err);
@@ -135,19 +195,132 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console } 
           return;
         }
 
-        const result = await cloudChat({ text: prompt, model, cfg });
+        const result = await chat({ text: prompt, model, cfg });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const response = buildResponseObject(id, model, output);
-        logger.log(`[gateway] ${reqId} POST /v1/responses model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+        logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
         return sendJson(res, 200, response);
       }
 
-      return sendJson(res, 404, { error: { message: `not found: ${req.method} ${path}`, type: 'invalid_request_error' } });
+      if (req.method === 'POST' && isChat) {
+        const raw = await readBody(req);
+        const body = parseJsonBody(raw, 'openai', res);
+        if (!body) return;
+        if (!Array.isArray(body.messages) || body.messages.length === 0) {
+          return sendProtocolError(res, 400, 'openai', { message: 'messages: field required and must be a non-empty array', type: 'invalid_request_error' });
+        }
+        const route = resolveGatewayModel(cfg, body.model);
+        if (!route.ok) {
+          logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
+          return sendProtocolError(res, 400, 'openai', {
+            message: modelNotFoundMessage(route), type: 'invalid_request_error', code: 'model_not_found',
+          });
+        }
+        const model = route.model;
+        const id = newId('chatcmpl');
+        const created = Math.floor(Date.now() / 1000);
+        const stream = body.stream === true;
+        if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
+        const { prompt, toolMap, allowTools } = buildGatewayPrompt(chatRequestToCanonical(body));
+        const allowed = allowTools ? toolMap : new Map();
+
+        if (stream) {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+            'x-accel-buffering': 'no',
+          });
+          const keepalive = writeKeepAlive(res);
+          try {
+            const result = await chat({ text: prompt, model, cfg });
+            clearInterval(keepalive);
+            if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
+            const parsed = parseModelReply(result.text, allowed);
+            streamChatCompletion(res, {
+              id, model, parsed, created,
+              includeUsage: body.stream_options?.include_usage === true,
+            });
+            logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+          } catch (err) {
+            clearInterval(keepalive);
+            const message = err?.message || String(err);
+            logger.error(`[gateway] ${reqId} cloud error: ${message}`);
+            writeChatStreamError(res, message);
+          }
+          res.end();
+          return;
+        }
+
+        const result = await chat({ text: prompt, model, cfg });
+        const parsed = parseModelReply(result.text, allowed);
+        const completion = buildChatCompletion({ id, model, parsed, created });
+        logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+        return sendJson(res, 200, completion);
+      }
+
+      if (req.method === 'POST' && isMessages) {
+        const raw = await readBody(req);
+        const body = parseJsonBody(raw, 'anthropic', res);
+        if (!body) return;
+        const validationError = validateAnthropicRequest(body);
+        if (validationError) {
+          return sendProtocolError(res, 400, 'anthropic', { message: validationError, type: 'invalid_request_error' });
+        }
+        const route = resolveGatewayModel(cfg, body.model);
+        if (!route.ok) {
+          logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
+          return sendProtocolError(res, 404, 'anthropic', {
+            message: modelNotFoundMessage(route), type: 'not_found_error', code: 'model_not_found',
+          });
+        }
+        const model = route.model;
+        const id = newId('msg');
+        const stream = body.stream === true;
+        if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
+        const { prompt, toolMap, allowTools } = buildGatewayPrompt(anthropicRequestToCanonical(body));
+        const allowed = allowTools ? toolMap : new Map();
+
+        if (stream) {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'cache-control': 'no-cache',
+            connection: 'keep-alive',
+            'x-accel-buffering': 'no',
+          });
+          const keepalive = writeKeepAlive(res);
+          try {
+            const result = await chat({ text: prompt, model, cfg });
+            clearInterval(keepalive);
+            if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
+            const parsed = parseModelReply(result.text, allowed);
+            streamAnthropicMessage(res, { id, model, parsed });
+            logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+          } catch (err) {
+            clearInterval(keepalive);
+            const message = err?.message || String(err);
+            logger.error(`[gateway] ${reqId} cloud error: ${message}`);
+            writeAnthropicStreamError(res, message);
+          }
+          res.end();
+          return;
+        }
+
+        const result = await chat({ text: prompt, model, cfg });
+        const parsed = parseModelReply(result.text, allowed);
+        const message = buildAnthropicMessage({ id, model, parsed });
+        logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+        return sendJson(res, 200, message);
+      }
+
+      return sendProtocolError(res, 404, family, {
+        message: `not found: ${req.method} ${path}`, type: 'invalid_request_error',
+      });
     } catch (err) {
       const status = err?.statusCode || 500;
       logger.error(`[gateway] ${reqId} ${req.method} ${path} error: ${err?.message || err}`);
-      if (!res.headersSent) return sendJson(res, status, { error: { message: err?.message || String(err), type: 'gateway_error' } });
+      if (!res.headersSent) return sendProtocolError(res, status, family, { message: err?.message || String(err), type: status >= 500 ? 'gateway_error' : 'invalid_request_error', code: status >= 500 ? 'cloud_error' : undefined });
       if (!res.writableEnded) res.end();
     }
   });
@@ -164,6 +337,6 @@ export async function startGateway({ cfg = gatewayConfig(), logger = console } =
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
-  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (model=${gatewayModelIds(cfg)[0] || '(none)'}, aliases=${Object.keys(cfg.modelAliases || {}).join(',') || '-'}, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'})`);
+  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (model=${gatewayModelIds(cfg)[0] || '(none)'}, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
   return server;
 }

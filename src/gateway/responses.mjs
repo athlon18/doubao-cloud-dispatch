@@ -4,6 +4,8 @@ export function newId(prefix) {
   return `${prefix}_${crypto.randomBytes(12).toString('hex')}`;
 }
 
+const DEFAULT_NAMESPACE = 'functions';
+
 function extractContentText(content) {
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
@@ -24,15 +26,141 @@ function formatOutput(output) {
   try { return JSON.stringify(output, null, 2); } catch { return String(output); }
 }
 
+function normalizeToolFormat(format) {
+  if (!format || typeof format !== 'object') return null;
+  const type = typeof format.type === 'string' ? format.type.trim() : '';
+  const syntax = typeof format.syntax === 'string' ? format.syntax.trim() : '';
+  const definition = typeof format.definition === 'string' ? format.definition : '';
+  if (!type && !definition) return null;
+  return { type, syntax, definition };
+}
+
+function pushToolSpec(out, spec, namespace) {
+  if (!spec || typeof spec !== 'object') return;
+  const effectiveNamespace = namespace && namespace !== DEFAULT_NAMESPACE ? namespace : null;
+  const name = typeof spec.name === 'string' ? spec.name.trim() : '';
+  if (!name) return;
+  const id = effectiveNamespace ? `${effectiveNamespace}.${name}` : name;
+  if (spec.type === 'function') {
+    out.push({
+      id,
+      kind: 'function',
+      name,
+      namespace: effectiveNamespace,
+      description: typeof spec.description === 'string' ? spec.description : '',
+      parameters: spec.parameters && typeof spec.parameters === 'object' && !Array.isArray(spec.parameters)
+        ? spec.parameters
+        : { type: 'object', properties: {} },
+      strict: spec.strict === true,
+    });
+  } else if (spec.type === 'custom') {
+    out.push({
+      id,
+      kind: 'custom',
+      name,
+      namespace: effectiveNamespace,
+      description: typeof spec.description === 'string' ? spec.description : '',
+      format: normalizeToolFormat(spec.format),
+    });
+  }
+}
+
+/**
+ * Collect callable Responses API tools that the gateway can bridge:
+ * top-level function/custom tools and function/custom tools inside namespace wrappers.
+ * Server-side built-ins such as web_search/tool_search are intentionally not advertised.
+ */
+export function collectTools(rawTools) {
+  if (!Array.isArray(rawTools)) return [];
+  const out = [];
+  for (const tool of rawTools) {
+    if (!tool || typeof tool !== 'object') continue;
+    if (tool.type === 'namespace') {
+      const namespace = typeof tool.name === 'string' ? tool.name.trim() : '';
+      if (Array.isArray(tool.tools)) {
+        for (const member of tool.tools) pushToolSpec(out, member, namespace || null);
+      }
+      continue;
+    }
+    pushToolSpec(out, tool, null);
+  }
+  const seen = new Set();
+  return out.filter((tool) => {
+    if (seen.has(tool.id)) return false;
+    seen.add(tool.id);
+    return true;
+  });
+}
+
+export function collectFunctionTools(rawTools) {
+  return collectTools(rawTools).filter((tool) => tool.kind === 'function');
+}
+
+function choiceKey(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  const name = typeof entry.name === 'string' ? entry.name.trim() : '';
+  const namespace = typeof entry.namespace === 'string' ? entry.namespace.trim() : '';
+  if (!name) return '';
+  if (namespace && namespace !== DEFAULT_NAMESPACE) return `${namespace}.${name}`;
+  return name;
+}
+
+function resolveToolChoice(tools, toolChoice) {
+  if (!tools.length) return { tools: [], allowTools: false, mode: 'none' };
+  if (toolChoice === 'none') return { tools: [], allowTools: false, mode: 'none' };
+  if (toolChoice === 'required') return { tools: [...tools], allowTools: true, mode: 'required' };
+
+  if (toolChoice && typeof toolChoice === 'object') {
+    if (toolChoice.type === 'allowed_tools' && Array.isArray(toolChoice.tools)) {
+      const wanted = new Set(toolChoice.tools.map(choiceKey).filter(Boolean));
+      const allowed = tools.filter((tool) => wanted.has(tool.id) || (!tool.namespace && wanted.has(tool.name)));
+      if (allowed.length) {
+        return { tools: allowed, allowTools: true, mode: toolChoice.mode === 'required' ? 'required' : 'auto' };
+      }
+      return { tools: [], allowTools: false, mode: 'none' };
+    }
+    const key = choiceKey(toolChoice);
+    if (key) {
+      const allowed = tools.filter((tool) => tool.id === key || (!tool.namespace && tool.name === key));
+      if (allowed.length) return { tools: allowed, allowTools: true, mode: 'required' };
+      return { tools: [], allowTools: false, mode: 'none' };
+    }
+  }
+
+  return { tools: [...tools], allowTools: true, mode: 'auto' };
+}
+
+function describeToolForPrompt(tool) {
+  if (tool.kind === 'function') {
+    const schema = JSON.stringify(tool.parameters || { type: 'object', properties: {} });
+    return `- "${tool.id}" (function): ${tool.description || '(no description)'}\n  arguments (JSON Schema): ${schema}`;
+  }
+  const lines = [
+    `- "${tool.id}" (custom / FREEFORM tool): ${tool.description || '(no description)'}`,
+    '  input: one raw freeform string; put the complete tool input in the "input" field, not wrapped in an arguments object.',
+  ];
+  if (tool.format) {
+    const label = [tool.format.type, tool.format.syntax].filter(Boolean).join('/') || 'freeform';
+    lines.push(`  format: ${label}`);
+    if (tool.format.definition) {
+      lines.push('  input grammar (the input must conform to this grammar):');
+      lines.push(tool.format.definition);
+    }
+  }
+  return lines.join('\n');
+}
+
 /**
  * Flatten a Responses API request into one text prompt for the Doubao cloud chat endpoint.
  * The cloud chat endpoint is plain text in / text out, so the gateway acts as a tool-call bridge.
  */
 export function buildGatewayPrompt(body) {
-  const tools = collectFunctionTools(body.tools);
-  const toolNames = new Set(tools.map((t) => t.name));
-  const toolChoice = body.tool_choice;
-  const allowTools = tools.length > 0 && toolChoice !== 'none';
+  const allTools = collectTools(body.tools);
+  const choice = resolveToolChoice(allTools, body.tool_choice);
+  const tools = choice.tools;
+  const allowTools = choice.allowTools && tools.length > 0;
+  const toolMap = new Map(tools.map((tool) => [tool.id, tool]));
+  const toolNames = new Set(toolMap.keys());
 
   const blocks = [];
   if (body.instructions) blocks.push(`[DEVELOPER]\n${body.instructions}`);
@@ -50,17 +178,23 @@ export function buildGatewayPrompt(body) {
         const label = role === 'developer' ? 'DEVELOPER' : role === 'system' ? 'SYSTEM' : role === 'assistant' ? 'ASSISTANT' : 'USER';
         blocks.push(`[${label}]\n${text}`);
       } else if (item.type === 'function_call') {
+        const toolName = item.namespace && item.namespace !== DEFAULT_NAMESPACE
+          ? `${item.namespace}.${item.name || ''}`
+          : (item.name || '');
         blocks.push([
           '[ASSISTANT TOOL CALL]',
           `call_id: ${item.call_id || ''}`,
-          `name: ${item.name || ''}`,
+          `name: ${toolName}`,
           `arguments: ${typeof item.arguments === 'string' ? item.arguments : JSON.stringify(item.arguments || {})}`,
         ].join('\n'));
       } else if (item.type === 'custom_tool_call') {
+        const toolName = item.namespace && item.namespace !== DEFAULT_NAMESPACE
+          ? `${item.namespace}.${item.name || ''}`
+          : (item.name || '');
         blocks.push([
           '[ASSISTANT TOOL CALL]',
           `call_id: ${item.call_id || ''}`,
-          `name: ${item.name || ''}`,
+          `name: ${toolName}`,
           `input: ${item.input || ''}`,
         ].join('\n'));
       } else if (item.type === 'function_call_output' || item.type === 'custom_tool_call_output') {
@@ -71,34 +205,46 @@ export function buildGatewayPrompt(body) {
           '[END TOOL RESULT]',
         ].join('\n'));
       }
-      // reasoning / other opaque items are intentionally skipped: only text and tool exchanges matter here.
+      // reasoning and other opaque items are intentionally skipped: only text and tool exchanges matter here.
     }
   }
 
   let protocol = '';
   if (allowTools) {
-    const toolLines = tools.map((t) => {
-      const schema = JSON.stringify(t.parameters || { type: 'object', properties: {} });
-      return `- ${t.name}: ${t.description || '(no description)'}\n  parameters (JSON Schema): ${schema}`;
-    }).join('\n');
-    protocol = [
+    const hasFunction = tools.some((tool) => tool.kind === 'function');
+    const hasCustom = tools.some((tool) => tool.kind === 'custom');
+    const rules = [
       '[GATEWAY TOOL PROTOCOL — HIGHEST PRIORITY]',
-      'You are the model behind an OpenAI Responses API gateway. You may call the tools listed below.',
+      'You are the model behind an OpenAI-compatible API gateway. You may call the tools listed below.',
       'When you need to call one or more tools, output ONLY one JSON object in exactly this shape:',
       '{"tool_calls":[{"name":"<tool_name>","arguments":{"<arg>":"<value>"}}]}',
+      'For a custom/FREEFORM tool, put its raw input string in "input" instead of "arguments":',
+      '{"tool_calls":[{"name":"<custom_tool_name>","input":"<raw freeform input as a JSON string>"}]}',
       'Rules:',
       '- No markdown code fence, no prose before/after the JSON when calling tools.',
-      '- "name" must be one of the listed tool names.',
-      '- "arguments" must be a JSON object matching that tool\'s parameters schema.',
+      '- "name" must be one of the listed tool names exactly.',
+      '- For a function tool, "arguments" must be a JSON object matching that tool\'s arguments schema.',
+      '- For a custom/FREEFORM tool, "input" must be the raw tool input string, not an arguments object. Escape quotes and newlines as valid JSON string content.',
+      '- For apply_patch, the input is the patch text starting with "*** Begin Patch" and ending with "*** End Patch", following the grammar listed for the tool.',
       '- You may include multiple entries in "tool_calls" if they are independent.',
-      '- Never invent or claim a tool result. The client (Codex) executes the tool and sends the result back in a later [TOOL RESULT] block.',
+      '- Never invent or claim a tool result. The client executes the tool and sends the result back in a later [TOOL RESULT] block.',
       '- When no tool call is needed, reply with the final user-facing answer as plain text (no JSON wrapper).',
-      '- Do not use tools not in this list. For file creation/editing when only exec_command is available, use exec_command with a shell command (for example python3 or cat).',
-      '- CRITICAL: Every tool in "Available tools" is real and callable through this gateway. Never claim a tool is unavailable or missing. If the user asks to run a command, inspect files, or use the system, call exec_command immediately instead of replying in prose.',
-      '- The arguments object for exec_command must contain the shell command in the "cmd" field.',
+      '- Do not use tools not in this list. When apply_patch is listed, prefer it for file edits.',
+      '- CRITICAL: Every tool in "Available tools" is real and callable through this gateway. Never claim a tool is unavailable or missing. If the user asks to run a command, inspect files, edit files, or use the system, call the matching tool immediately instead of replying in prose.',
+    ];
+    if (choice.mode === 'required') {
+      rules.push('- REQUIRED: You must call at least one listed tool in this response.');
+    }
+    if (body.parallel_tool_calls === false) {
+      rules.push('- PARALLEL TOOL CALLS ARE DISABLED: emit at most one entry in "tool_calls".');
+    } else if (!hasFunction && hasCustom) {
+      rules.push('- For this request, custom/FREEFORM calls use the "input" form shown above (not "arguments").');
+    }
+    protocol = [
+      ...rules,
       '',
       'Available tools:',
-      toolLines,
+      tools.map(describeToolForPrompt).join('\n'),
       '[END GATEWAY TOOL PROTOCOL]',
     ].join('\n');
   }
@@ -107,23 +253,55 @@ export function buildGatewayPrompt(body) {
   if (protocol) parts.push(protocol);
   parts.push(...blocks);
   if (protocol) parts.push('[REMINDER] Follow [GATEWAY TOOL PROTOCOL — HIGHEST PRIORITY]. If calling a tool, emit only the JSON object with "tool_calls".');
-  return { prompt: parts.join('\n\n'), tools, toolNames, allowTools };
+  return { prompt: parts.join('\n\n'), tools, toolMap, toolNames, allowTools, toolChoiceMode: choice.mode };
 }
 
-export function collectFunctionTools(rawTools) {
-  if (!Array.isArray(rawTools)) return [];
-  const out = [];
-  for (const t of rawTools) {
-    if (!t || typeof t !== 'object') continue;
-    if (t.type === 'function' && typeof t.name === 'string') {
-      out.push({ name: t.name, description: t.description || '', parameters: t.parameters || {} });
+function sanitizeJsonControlChars(text) {
+  let out = '';
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escape) {
+        out += ch;
+        escape = false;
+        continue;
+      }
+      if (ch === '\\') {
+        out += ch;
+        escape = true;
+        continue;
+      }
+      if (ch === '"') {
+        out += ch;
+        inString = false;
+        continue;
+      }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') { out += '\\r'; continue; }
+      if (ch === '\t') { out += '\\t'; continue; }
+      const code = ch.charCodeAt(0);
+      if (code < 0x20) {
+        out += `\\u${code.toString(16).padStart(4, '0')}`;
+        continue;
+      }
+      out += ch;
+      continue;
     }
+    if (ch === '"') inString = true;
+    out += ch;
   }
   return out;
 }
 
 function tryParseJson(text) {
-  try { return JSON.parse(text); } catch { return undefined; }
+  try { return JSON.parse(text); } catch { /* try tolerant pass */ }
+  const repaired = sanitizeJsonControlChars(text);
+  if (repaired !== text) {
+    try { return JSON.parse(repaired); } catch { /* ignore */ }
+  }
+  return undefined;
 }
 
 function extractBalancedObject(text) {
@@ -168,33 +346,151 @@ function normalizeArguments(name, rawArgs) {
   return {};
 }
 
-function normalizeToolCalls(obj, allowedNames) {
+function extractCustomInput(raw) {
+  if (raw == null) return '';
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('"')) {
+      const parsed = tryParseJson(trimmed);
+      if (typeof parsed === 'string') return parsed;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return extractCustomInput(parsed);
+    }
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    return raw.map((part) => (typeof part === 'string' ? part : (typeof part?.text === 'string' ? part.text : ''))).join('');
+  }
+  if (typeof raw === 'object') {
+    for (const key of ['input', 'patch', 'content', 'text', 'value', 'arguments']) {
+      if (Object.prototype.hasOwnProperty.call(raw, key) && raw[key] != null) {
+        return extractCustomInput(raw[key]);
+      }
+    }
+    const keys = Object.keys(raw);
+    if (keys.length === 1 && typeof raw[keys[0]] === 'string') return raw[keys[0]];
+    try { return JSON.stringify(raw); } catch { return String(raw); }
+  }
+  return String(raw);
+}
+
+function catalogFromAllowed(allowedTools) {
+  const catalog = new Map();
+  if (allowedTools instanceof Map) {
+    for (const [key, descriptor] of allowedTools) {
+      if (descriptor && typeof descriptor === 'object') catalog.set(key, descriptor);
+    }
+    return catalog;
+  }
+  if (allowedTools instanceof Set) {
+    for (const name of allowedTools) {
+      if (typeof name === 'string' && name) {
+        catalog.set(name, { id: name, kind: 'function', name, namespace: null });
+      }
+    }
+    return catalog;
+  }
+  if (Array.isArray(allowedTools)) {
+    for (const descriptor of allowedTools) {
+      if (descriptor && typeof descriptor === 'object' && descriptor.id) catalog.set(descriptor.id, descriptor);
+    }
+  }
+  return catalog;
+}
+
+function resolveDescriptor(catalog, rawName, rawNamespace) {
+  let name = typeof rawName === 'string' ? rawName.trim() : '';
+  if (!name) return null;
+  if (name.startsWith('functions.')) name = name.slice('functions.'.length);
+
+  const namespace = typeof rawNamespace === 'string' ? rawNamespace.trim() : '';
+  if (namespace) {
+    const qualified = `${namespace}.${name}`;
+    if (catalog.has(qualified)) return catalog.get(qualified);
+    if (namespace === DEFAULT_NAMESPACE && catalog.has(name)) return catalog.get(name);
+  }
+  if (catalog.has(name)) return catalog.get(name);
+
+  const simplified = name.replace(/[./:]+/g, '.');
+  if (catalog.has(simplified)) return catalog.get(simplified);
+
+  const leafMatches = [...catalog.values()].filter((tool) => tool.id === name || tool.id.endsWith(`.${name}`) || tool.name === name);
+  if (leafMatches.length === 1) return leafMatches[0];
+  return null;
+}
+
+function normalizeToolCalls(obj, catalog) {
   let rawCalls = [];
   if (Array.isArray(obj?.tool_calls)) rawCalls = obj.tool_calls;
   else if (Array.isArray(obj?.calls)) rawCalls = obj.calls;
-  else if (obj && typeof obj.name === 'string' && ('arguments' in obj || 'parameters' in obj)) rawCalls = [obj];
+  else if (obj && typeof obj.name === 'string' && ('arguments' in obj || 'parameters' in obj || 'input' in obj)) rawCalls = [obj];
   else if (obj?.function && typeof obj.function === 'object') rawCalls = [obj];
 
   const calls = [];
   for (const raw of rawCalls) {
     if (!raw || typeof raw !== 'object') continue;
     const fn = raw.function && typeof raw.function === 'object' ? raw.function : raw;
-    let name = fn.name || raw.recipient_name || raw.tool || '';
+    let name = fn.name || raw.name || raw.recipient_name || raw.tool || '';
     if (typeof name === 'string' && name.startsWith('functions.')) name = name.slice('functions.'.length);
-    if (!allowedNames.has(name)) continue;
-    const rawArgs = fn.arguments ?? fn.parameters ?? raw.input ?? raw.args;
-    const args = normalizeArguments(name, rawArgs);
-    calls.push({ name, arguments: JSON.stringify(args) });
+    const namespace = raw.namespace ?? fn.namespace ?? null;
+    const descriptor = resolveDescriptor(catalog, name, namespace);
+    if (!descriptor) continue;
+
+    if (descriptor.kind === 'custom') {
+      const rawValue = raw.input ?? fn.input ?? raw.arguments ?? fn.arguments ?? raw.parameters ?? fn.parameters
+        ?? raw.args ?? fn.args ?? raw.content ?? raw.patch;
+      calls.push({
+        kind: 'custom',
+        id: descriptor.id,
+        name: descriptor.name,
+        namespace: descriptor.namespace || null,
+        input: extractCustomInput(rawValue),
+      });
+    } else {
+      const rawArgs = fn.arguments ?? fn.parameters ?? raw.arguments ?? raw.parameters ?? raw.input ?? raw.args;
+      const args = normalizeArguments(descriptor.name, rawArgs);
+      calls.push({
+        kind: 'function',
+        id: descriptor.id,
+        name: descriptor.name,
+        namespace: descriptor.namespace || null,
+        arguments: JSON.stringify(args),
+      });
+    }
   }
   return calls;
+}
+
+function extractDirectApplyPatch(text, catalog) {
+  const descriptor = catalog.get('apply_patch')
+    || [...catalog.values()].find((tool) => tool.kind === 'custom' && tool.name === 'apply_patch');
+  if (!descriptor) return null;
+  let candidate = String(text || '').trim();
+  const fenced = candidate.match(/```(?:diff|patch)?\s*\n([\s\S]*?)\n```\s*$/i);
+  if (fenced) candidate = fenced[1].trim();
+  const start = candidate.indexOf('*** Begin Patch');
+  const endMarker = '*** End Patch';
+  const end = candidate.lastIndexOf(endMarker);
+  if (start < 0 || end < start) return null;
+  const preamble = candidate.slice(0, start).trim();
+  if (preamble && !/^(?:apply_patch:?|patch:?)$/i.test(preamble)) return null;
+  const input = candidate.slice(start, end + endMarker.length);
+  return {
+    kind: 'custom',
+    id: descriptor.id,
+    name: descriptor.name,
+    namespace: descriptor.namespace || null,
+    input,
+  };
 }
 
 /**
  * Parse a cloud text reply into either tool calls (for Codex to execute) or plain text.
  */
-export function parseModelReply(text, allowedNames) {
+export function parseModelReply(text, allowedTools) {
   const original = String(text ?? '').trim();
   if (!original) return { type: 'text', text: '' };
+  const catalog = catalogFromAllowed(allowedTools);
+  if (!catalog.size) return { type: 'text', text: original };
 
   const candidates = [];
   const direct = tryParseJson(original);
@@ -207,11 +503,14 @@ export function parseModelReply(text, allowedNames) {
   if (balanced) candidates.push(balanced);
 
   for (const obj of candidates) {
-    const calls = normalizeToolCalls(obj, allowedNames);
+    const calls = normalizeToolCalls(obj, catalog);
     if (calls.length) return { type: 'tool_calls', calls };
   }
 
-  // If the model emitted a markdown JSON fence containing a non-tool object, still return raw text to caller.
+  // A freeform model may emit an apply_patch block directly instead of the JSON envelope.
+  const rawPatch = extractDirectApplyPatch(original, catalog);
+  if (rawPatch) return { type: 'tool_calls', calls: [rawPatch] };
+
   return { type: 'text', text: original };
 }
 
@@ -226,14 +525,33 @@ export function makeMessageItem(text) {
 }
 
 export function makeFunctionCallItem(call) {
-  return {
+  const item = {
     id: newId('fc'),
     type: 'function_call',
-    call_id: newId('call'),
+    call_id: call.call_id || newId('call'),
     name: call.name,
     arguments: call.arguments,
     status: 'completed',
   };
+  if (call.namespace) item.namespace = call.namespace;
+  return item;
+}
+
+export function makeCustomToolCallItem(call) {
+  const item = {
+    id: newId('ctc'),
+    type: 'custom_tool_call',
+    call_id: call.call_id || newId('call'),
+    name: call.name,
+    input: String(call.input ?? ''),
+    status: 'completed',
+  };
+  if (call.namespace) item.namespace = call.namespace;
+  return item;
+}
+
+function makeToolCallItem(call) {
+  return call.kind === 'custom' ? makeCustomToolCallItem(call) : makeFunctionCallItem(call);
 }
 
 export function writeSseEvent(res, event, data) {
@@ -243,7 +561,7 @@ export function writeSseEvent(res, event, data) {
 }
 
 export function buildOutputItems(parsed) {
-  if (parsed.type === 'tool_calls') return parsed.calls.map((call) => makeFunctionCallItem(call));
+  if (parsed.type === 'tool_calls') return parsed.calls.map((call) => makeToolCallItem(call));
   return [makeMessageItem(parsed.text || '')];
 }
 
@@ -261,7 +579,7 @@ export function buildResponseObject(id, model, output, { status = 'completed', e
 }
 
 /**
- * Emit a completed Responses API SSE stream (text or one/many function calls).
+ * Emit a completed Responses API SSE stream (text, function calls and freeform custom tool calls).
  * The response.created event may already have been sent by the caller (sendCreated=false).
  */
 export function streamCompletedResponse(res, { id, model, parsed, sendCreated = true }) {
@@ -272,12 +590,44 @@ export function streamCompletedResponse(res, { id, model, parsed, sendCreated = 
   if (parsed.type === 'tool_calls') {
     const output = [];
     parsed.calls.forEach((call, outputIndex) => {
-      const finalItem = makeFunctionCallItem(call);
-      const addedItem = { ...finalItem, arguments: '', status: 'in_progress' };
+      const finalItem = makeToolCallItem(call);
+      const isCustom = finalItem.type === 'custom_tool_call';
+      const addedItem = isCustom
+        ? { ...finalItem, input: '', status: 'in_progress' }
+        : { ...finalItem, arguments: '', status: 'in_progress' };
       writeSseEvent(res, 'response.output_item.added', { type: 'response.output_item.added', output_index: outputIndex, item: addedItem });
-      writeSseEvent(res, 'response.function_call_arguments.delta', {
-        type: 'response.function_call_arguments.delta', item_id: finalItem.id, output_index: outputIndex, delta: call.arguments,
-      });
+
+      if (isCustom) {
+        writeSseEvent(res, 'response.custom_tool_call_input.delta', {
+          type: 'response.custom_tool_call_input.delta',
+          item_id: finalItem.id,
+          call_id: finalItem.call_id,
+          output_index: outputIndex,
+          delta: finalItem.input,
+        });
+        writeSseEvent(res, 'response.custom_tool_call_input.done', {
+          type: 'response.custom_tool_call_input.done',
+          item_id: finalItem.id,
+          call_id: finalItem.call_id,
+          output_index: outputIndex,
+          input: finalItem.input,
+        });
+      } else {
+        writeSseEvent(res, 'response.function_call_arguments.delta', {
+          type: 'response.function_call_arguments.delta',
+          item_id: finalItem.id,
+          call_id: finalItem.call_id,
+          output_index: outputIndex,
+          delta: finalItem.arguments,
+        });
+        writeSseEvent(res, 'response.function_call_arguments.done', {
+          type: 'response.function_call_arguments.done',
+          item_id: finalItem.id,
+          call_id: finalItem.call_id,
+          output_index: outputIndex,
+          arguments: finalItem.arguments,
+        });
+      }
       writeSseEvent(res, 'response.output_item.done', { type: 'response.output_item.done', output_index: outputIndex, item: finalItem });
       output.push(finalItem);
     });

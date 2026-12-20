@@ -1,7 +1,7 @@
 {
   "name": "doubao-cloud-dispatch",
   "version": "0.4.0",
-  "description": "Independent Doubao cloud runtime with OpenAI Responses API gateway and unified DCD official CLI multi-account governance",
+  "description": "Independent Doubao cloud runtime with OpenAI Responses, OpenAI Chat Completions and Anthropic Messages gateway plus unified DCD official CLI multi-account governance",
   "type": "module",
   "bin": {
     "doubao-cloud-gateway": "bin/doubao-cloud-gateway.mjs",
@@ -42,7 +42,9 @@
     "responses-api",
     "codex",
     "official-cli",
-    "multi-account"
+    "multi-account",
+    "chat-completions",
+    "anthropic-messages"
   ],
   "license": "MIT"
 }
