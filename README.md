@@ -154,9 +154,18 @@ curl http://127.0.0.1:18787/v1/messages \
 
 模型若直接输出 `*** Begin Patch ... *** End Patch`（或放在 diff/patch 代码块中），网关也接受为 `apply_patch` 调用。Codex 本机执行工具后，下一轮把 `function_call_output` / `custom_tool_call_output` 发回，网关再拼入提示词继续对话。
 
+### 接入 Qoder CN（Anthropic Compatible）
+
+Qoder CN 的 `settings.json` 里，同一个自定义 provider 可以配置 `protocol: "anthropic"`、`authType: "api-key"`、`baseUrl: "http://<网关地址>:18787/v1"`，并在 `models` 数组放多个模型条目（`model` 与网关 `DOUBAO_GATEWAY_MODEL` 中的 `model_item_key` 完全一致）：
+
+- `person-deepseek-v4-1-flash-261017`：DeepSeek V4.1 Flash，`contextWindow: 300000`
+- `seed-lite-7b`：豆包 2.1 Lite，`contextWindow: 256000`
+
+网关会按 `src/cloud/model-profiles.mjs` 为不同模型下发对应的云端 `model_extra_params`（DeepSeek 为 `300k_230/300000`，豆包 2.1 Lite 为 `256k/256000`）。Qoder 当前不返回 reasoning 块，因此两个模型条目关闭 thinking、纯文本、`maxOutputTokens: 8192`；修改 `settings.json` 后需完全退出并重启 Qoder CN 让配置重载。
+
 ### 接入 Codex CLI / 桌面端（标准模型目录）
 
-Codex 侧使用官方 `model_catalog_json` 机制声明自定义模型，不改写/别名冒充内置模型名。仓库内提供与网关默认模型匹配的 [`config/codex-models.json`](config/codex-models.json)：
+Codex 侧使用官方 `model_catalog_json` 机制声明自定义模型，不改写/别名冒充内置模型名。仓库内 [`config/codex-models.json`](config/codex-models.json) 已包含默认模型 DeepSeek V4.1 Flash（300K 上下文）和可选模型豆包 2.1 Lite（`seed-lite-7b`，256K 上下文）：
 
 1. 复制到 Codex 配置目录：`~/.codex/models.json`（Windows：`C:\Users\<用户名>\.codex\models.json`）。
 2. 在 `~/.codex/config.toml` 设置 `model_catalog_json`，并让 `model` 与 `models.json` 里的 `slug` 完全一致：
@@ -174,7 +183,7 @@ wire_api = "responses"
 env_key = "DOUBAO_GATEWAY_API_KEY"
 ```
 
-模型目录中声明了真实能力：`context_window = 300000`、`apply_patch_tool_type = "freeform"`、`shell_type = "shell_command"`、纯文本输入、不启用 `web_search`；同时在 `config.toml` 加 `web_search = "disabled"`，让 Codex 不再下发网关无法执行的 `web_search` 服务端工具（其他第三方 Responses 提供商的标准做法）。Codex 修改模型目录后需要完全退出并重启。
+模型目录中声明了真实能力：`apply_patch_tool_type = "freeform"`、`shell_type = "shell_command"`、纯文本输入、不启用 `web_search`；同时在 `config.toml` 加 `web_search = "disabled"`，让 Codex 不再下发网关无法执行的 `web_search` 服务端工具（其他第三方 Responses 提供商的标准做法）。如需切换豆包 2.1 Lite，把 `model` 改为 `seed-lite-7b`。Codex 修改模型目录后需要完全退出并重启。
 
 ```bash
 export DOUBAO_GATEWAY_API_KEY="$(cat /root/.codex/doubao-work.key)"

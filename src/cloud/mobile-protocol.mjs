@@ -8,6 +8,7 @@
 //     本模块提供 signIosTicketGuardHeaders() 本地实时重算，会话材料存在 0600 会话包 ticketGuard 字段，不入库。
 //   - Android 仍使用导出会话包里的一次性头快照（会话包缺材料时由 mobile-offline 明确失败，不拿桌面 Cookie 顶替）。
 import crypto from 'node:crypto';
+import { modelExtraParamsFor } from './model-profiles.mjs';
 
 const uuid = () => crypto.randomUUID();
 export const MOBILE_BOT_ID = '7234781073513644036';
@@ -267,7 +268,7 @@ export function buildAndroidPayload(text, opts = {}) {
       lark_mention: false,
       message_from: 0,
       moa_model_name: '',
-      model_config: { additional_list: [], model_extra_params: { memory_profile: '300k_230', total_window_size: '300000' }, model_item_key: modelKey, reasoning_effort: Number(effort) },
+      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey), model_item_key: modelKey, reasoning_effort: Number(effort) },
       need_create_conversation: opts.needCreateConversation ?? false,
       need_deep_think: 10001,
       no_replace_for_regen: false,
@@ -356,7 +357,7 @@ export function buildIosPayload(text, opts = {}) {
       no_replace_for_regen: false,
       prompt_modification: '',
       answer_with_suggest: true,
-      model_config: { additional_list: [], model_extra_params: { memory_profile: '300k_230', total_window_size: '300000' }, reasoning_effort: Number(effort), model_item_key: modelKey },
+      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey), reasoning_effort: Number(effort), model_item_key: modelKey },
       append_system_prompts: [],
       agent_mode: 1,
       disable_sse_cache: false,

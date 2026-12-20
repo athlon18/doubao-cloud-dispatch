@@ -1,4 +1,5 @@
 import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../cloud/index.mjs';
+import { modelDisplayNameFor } from '../cloud/model-profiles.mjs';
 
 export function gatewayConfig(env = process.env) {
   const defaultModel = env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || 'person-deepseek-v4-1-flash-261017';
@@ -25,6 +26,7 @@ export function gatewayModelIds(cfg) {
 export function listGatewayModels(cfg) {
   return gatewayModelIds(cfg).map((id) => ({
     id,
+    display_name: modelDisplayNameFor(id),
     object: 'model',
     created: 0,
     owned_by: 'doubao-cloud-dispatch',

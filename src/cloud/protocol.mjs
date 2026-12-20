@@ -1,4 +1,5 @@
 import { normalizeClientProfile, isMobileProfile, buildMobilePayload, buildMobileQuery, buildMobileQueryEntries, buildMobileHeaders } from './mobile-protocol.mjs';
+import { modelExtraParamsFor } from './model-profiles.mjs';
 // 豆包工作桌面端 /chat/completion 请求构造（新工作任务，工作模式）
 // 结构按 2026-12-19 在豆包工作客户端「新工作任务」页面抓到的真实请求复刻：
 //   - option.conversation_mode = 2 + aggregate_params.conversation_mode = "2"
@@ -208,7 +209,7 @@ export function buildPayload(text, opts = {}) {
       message_storage_type: 0,
       related_deleted_message_ids: {},
       connector_info_list: [],
-      model_config: { model_item_key: modelKey, model_extra_params: { memory_profile: '300k_230', total_window_size: '300000' }, reasoning_effort: effort },
+      model_config: { model_item_key: modelKey, model_extra_params: modelExtraParamsFor(modelKey), reasoning_effort: effort },
       aggregate_params: {
         mention_skill_list: '[]',
         mention_plugin_list: '[]',

@@ -10,6 +10,7 @@ import {
   streamAnthropicMessage, writeAnthropicStreamError,
 } from './anthropic.mjs';
 import { cloudChat, gatewayConfig, gatewayModelIds, listGatewayModels, resolveGatewayModel } from './cloud.mjs';
+import { modelDisplayNameFor } from '../cloud/model-profiles.mjs';
 
 const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
 
@@ -136,7 +137,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
         if (req.headers['anthropic-version']) {
           const data = modelIds.map((id) => ({
-            type: 'model', id, display_name: id, created_at: '1970-01-01T00:00:00Z',
+            type: 'model', id, display_name: modelDisplayNameFor(id), created_at: '1970-01-01T00:00:00Z',
           }));
           return sendJson(res, 200, {
             data,
