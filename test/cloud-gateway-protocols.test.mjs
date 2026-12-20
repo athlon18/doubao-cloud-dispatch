@@ -4,6 +4,11 @@ import { createGatewayServer } from '../src/gateway/server.mjs';
 
 const logger = { log() {}, error() {} };
 
+function staticCatalog(models) {
+  const entries = models.map((id) => ({ id, name: id, modeId: '3', agentMode: 1, modeName: '工作', deepThink: 10001, extra: { memory_profile: '300k_230', total_window_size: '300000' } }));
+  return { async getCatalog() { return { botId: 'test-bot', models: entries, fetchedAt: Date.now() }; } };
+}
+
 function parseSse(text) {
   const out = [];
   for (const block of text.split(/\n\n+/)) {
@@ -23,7 +28,7 @@ function parseSse(text) {
 
 async function withGateway(chat, fn) {
   const cfg = { defaultModel: 'model-a', apiKey: 'test-key', host: '127.0.0.1', port: 0, profile: 'fake', timeoutSec: 5 };
-  const { server } = createGatewayServer({ cfg, logger, chat });
+  const { server } = createGatewayServer({ cfg, logger, chat, catalogClient: staticCatalog(['model-a']) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   try {

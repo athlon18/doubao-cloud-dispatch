@@ -133,12 +133,15 @@ export function buildPayload(text, opts = {}) {
 
   const modelKey = t.modelItemKey;
   const effort = opts.reasoningEffort ?? DEFAULTS.reasoningEffort;
+  const modeId = opts.modeId != null ? String(opts.modeId) : '3';
+  const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
+  const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
   const initOption = { project_id: '', need_ack_conversation: true };
   const initExt = {
     agent_task_param: JSON.stringify(agentTaskParam),
     model_item_key: modelKey,
     reasoning_effort: String(effort),
-    mode_id: '3',
+    mode_id: modeId,
   };
   const withWorkInit = create && workTask;
 
@@ -174,9 +177,9 @@ export function buildPayload(text, opts = {}) {
       collect_id: '',
       is_audio: false,
       answer_with_suggest: false,
-      agent_mode: 1,
+      agent_mode: agentMode,
       tts_switch: false,
-      need_deep_think: 10001,
+      need_deep_think: deepThink,
       click_clear_context: false,
       from_suggest: false,
       is_regen: false,
@@ -209,15 +212,15 @@ export function buildPayload(text, opts = {}) {
       message_storage_type: 0,
       related_deleted_message_ids: {},
       connector_info_list: [],
-      model_config: { model_item_key: modelKey, model_extra_params: modelExtraParamsFor(modelKey), reasoning_effort: effort },
+      model_config: { model_item_key: modelKey, model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), reasoning_effort: effort },
       aggregate_params: {
         mention_skill_list: '[]',
         mention_plugin_list: '[]',
         mention_ext: '[{}]',
         conversation_mode: workTask ? String(DEFAULTS.conversationMode) : '',
-        mode_id: '3',
+        mode_id: modeId,
         model_item_key: modelKey,
-        agent_mode: '1',
+        agent_mode: String(agentMode),
         reasoning_effort: String(effort),
         provider_id: '',
       },
@@ -226,8 +229,8 @@ export function buildPayload(text, opts = {}) {
     user_context: [],
     ext: {
       general_task_param: JSON.stringify(gtpExt),
-      use_deep_think: '10001',
-      agent_mode: '1',
+      use_deep_think: String(deepThink),
+      agent_mode: String(agentMode),
       ...(withWorkInit ? { conversation_init_option: JSON.stringify(initOption) } : {}),
       ...(create ? { sub_conv_firstmet_type: '1' } : {}),
       collection_id: '',

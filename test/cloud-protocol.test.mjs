@@ -161,12 +161,15 @@ test('cookies: 解析三种输入形态', () => {
   assert.throws(() => normalizeCookieInput(123), /unsupported/);
 });
 
-test('model-specific cloud extra params: Doubao 2.1 Lite uses 256k profile', async () => {
+test('cloud payload takes model-specific extra params from dynamic catalog entry', async () => {
   const { modelExtraParamsFor } = await import('../src/cloud/model-profiles.mjs');
   const { buildPayload } = await import('../src/cloud/protocol.mjs');
-  assert.deepEqual(modelExtraParamsFor('person-deepseek-v4-1-flash-261017'), { memory_profile: '300k_230', total_window_size: '300000' });
-  assert.deepEqual(modelExtraParamsFor('seed-lite-7b'), { memory_profile: '256k', total_window_size: '256000' });
-  const p = buildPayload('hi', { modelItemKey: 'seed-lite-7b', workTask: false });
+  const liteExtra = { memory_profile: '256k', total_window_size: '256000' };
+  assert.deepEqual(modelExtraParamsFor('seed-lite-7b', liteExtra), liteExtra);
+  const p = buildPayload('hi', { modelItemKey: 'seed-lite-7b', modelExtraParams: liteExtra, modeId: '3', agentMode: 1, deepThink: 10001, workTask: false });
   assert.equal(p.option.model_config.model_item_key, 'seed-lite-7b');
-  assert.deepEqual(p.option.model_config.model_extra_params, { memory_profile: '256k', total_window_size: '256000' });
+  assert.deepEqual(p.option.model_config.model_extra_params, liteExtra);
+  assert.equal(p.option.aggregate_params.mode_id, '3');
+  assert.equal(p.option.aggregate_params.agent_mode, '1');
+  assert.equal(p.option.need_deep_think, 10001);
 });

@@ -1,13 +1,15 @@
 import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../cloud/index.mjs';
-import { modelDisplayNameFor } from '../cloud/model-profiles.mjs';
+import { workModeModels, modelContextWindow } from '../cloud/model-catalog.mjs';
 
 export function gatewayConfig(env = process.env) {
-  const defaultModel = env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || 'person-deepseek-v4-1-flash-261017';
+  // DOUBAO_GATEWAY_MODEL 只指定默认模型；完整模型清单从豆包官方模型目录动态读取。
+  // 兼容旧版逗号分隔值：只取第一项作为默认值，其余不再作为静态白名单。
+  const configuredModel = String(env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || '').split(',')[0].trim();
   const timeoutSec = Math.max(1, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '600', 10) || 600);
   return {
     host: env.HOST || '127.0.0.1',
     port: Number.parseInt(env.PORT || '18787', 10),
-    defaultModel,
+    defaultModel: configuredModel,
     profile: env.DOUBAO_GATEWAY_PROFILE || env.DCD_CLIENT_PROFILE || 'auto',
     fallbackProfiles: env.DCD_FALLBACK_PROFILES || undefined,
     timeoutSec,
@@ -18,47 +20,59 @@ export function gatewayConfig(env = process.env) {
   };
 }
 
-export function gatewayModelIds(cfg) {
-  const ids = String(cfg.defaultModel || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return [...new Set(ids)];
+export async function loadGatewayCatalog(catalogClient, { forceRefresh = false } = {}) {
+  const catalog = await catalogClient.getCatalog({ forceRefresh });
+  return {
+    ...catalog,
+    models: workModeModels(catalog),
+  };
 }
 
-export function listGatewayModels(cfg) {
-  return gatewayModelIds(cfg).map((id) => ({
-    id,
-    display_name: modelDisplayNameFor(id),
-    object: 'model',
-    created: 0,
-    owned_by: 'doubao-cloud-dispatch',
-  }));
+export function listGatewayModels(catalog) {
+  const models = Array.isArray(catalog) ? catalog : catalog?.models || [];
+  return models.map((m) => {
+    const contextWindow = modelContextWindow(m);
+    return {
+      id: m.id,
+      display_name: m.name || m.id,
+      object: 'model',
+      created: 0,
+      owned_by: 'doubao-cloud-dispatch',
+      ...(contextWindow ? { context_window: contextWindow } : {}),
+    };
+  });
 }
 
-export function resolveGatewayModel(cfg, requestedModel) {
-  const available = gatewayModelIds(cfg);
+export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
+  const available = catalogModels.map((m) => m.id);
   const requested = requestedModel == null ? '' : String(requestedModel).trim();
-  if (!requested) {
-    if (!available[0]) return { ok: false, requested: '', available };
-    return { ok: true, requested: '', model: available[0], available };
-  }
-  if (available.includes(requested)) {
-    return { ok: true, requested, model: requested, available };
-  }
-  return { ok: false, requested, available };
+  const model = requested || String(cfg.defaultModel || '').trim() || available[0] || '';
+  if (!model) return { ok: false, requested, available };
+  const entry = catalogModels.find((m) => m.id === model);
+  if (!entry) return { ok: false, requested, available };
+  return { ok: true, requested, model, available, entry };
 }
 
 /**
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, cfg = gatewayConfig(), env = process.env } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
-  const modelItemKey = String(model || gatewayModelIds(cfg)[0] || '').trim();
+  const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
   const target = resolveTarget({
     selectedDeviceId: cfg.deviceId,
     selectedAppId: cfg.appId,
     modelItemKey,
   }, env);
+  const payloadOptions = {
+    modelItemKey: target.modelItemKey,
+    ...(modelEntry?.extra && typeof modelEntry.extra === 'object' ? { modelExtraParams: modelEntry.extra } : {}),
+    ...(modelEntry?.modeId != null ? { modeId: modelEntry.modeId } : {}),
+    ...(modelEntry?.agentMode != null ? { agentMode: modelEntry.agentMode } : {}),
+    ...(modelEntry?.deepThink != null ? { deepThink: modelEntry.deepThink } : {}),
+  };
   const startedAt = Date.now();
   try {
     const res = await dispatchWithFallback({
@@ -67,6 +81,7 @@ export async function cloudChat({ text, model, cfg = gatewayConfig(), env = proc
       selectedDeviceId: target.selectedDeviceId,
       selectedAppId: target.selectedAppId,
       modelItemKey: target.modelItemKey,
+      payloadOptions,
       clientProfile: cfg.profile,
       fallbackProfiles: cfg.fallbackProfiles,
       timeoutSec: cfg.timeoutSec,

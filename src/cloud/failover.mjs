@@ -576,7 +576,7 @@ export async function dispatchWithFallback(options = {}) {
     bridgeTimeoutMs,
     ...dispatchArgs
   } = options;
-  const { text, conversationId } = dispatchArgs;
+  const { text, conversationId, payloadOptions } = dispatchArgs;
   if (!text || !String(text).trim()) throw new Error('dispatchWithFallback: text is required');
   const { explicit, chain } = resolveProfileChain({ clientProfile, fallbackProfiles, env });
   const attempts = [];
@@ -617,7 +617,7 @@ export async function dispatchWithFallback(options = {}) {
     try {
       const res = await offlineImpl(profile, {
         text, workspace, timeoutSec, conversationId: undefined, timeoutMs: timeoutSec ? timeoutSec * 1000 : undefined,
-        file: offlineFile, env,
+        payloadOptions, file: offlineFile, env,
       }, { env });
       clearProfileBlock(profile, { file: rateLimitFile });
       return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };

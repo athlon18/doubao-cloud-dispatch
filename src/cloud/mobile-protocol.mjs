@@ -171,10 +171,13 @@ export function buildAndroidPayload(text, opts = {}) {
   const nowMs = Date.now();
   const modelKey = opts.modelItemKey || 'person-deepseek-v4-1-flash-261017';
   const effort = String(opts.reasoningEffort ?? 5);
+  const modeId = opts.modeId != null ? String(opts.modeId) : '3';
+  const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
+  const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
   const uid = identityValue(opts.mobileIdentity, 'uid', 'DCD_MOBILE_UID');
   const taskInputJson = JSON.stringify({ local_connectors: opts.localConnectors || DEFAULT_ANDROID_CONNECTORS });
   const gtp = androidGeneralTaskParam(taskInputJson, msgUuid);
-  const agg = { computer_status: 'online', computer_type: 'cloud', conversation_mode: 'office', mode_id: '3', model_item_key: modelKey, provider_id: '', reasoning_effort: effort };
+  const agg = { computer_status: 'online', computer_type: 'cloud', conversation_mode: 'office', mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: effort };
   const botId = opts.mobileBotId || MOBILE_BOT_ID;
   return {
     client_meta: {
@@ -196,7 +199,7 @@ export function buildAndroidPayload(text, opts = {}) {
       section_id: '',
     },
     ext: {
-      agent_mode: '1',
+      agent_mode: String(agentMode),
       answer_with_suggest: '1',
       client_system_permission: '{"notification":"1","microphone":"0"}',
       commerce_credit_config_enable: '0',
@@ -210,7 +213,7 @@ export function buildAndroidPayload(text, opts = {}) {
       lark_appid: 'cli_a92bdaf158381bdf',
       media_player_business_scene: '',
       media_search_type: '1',
-      need_deep_think: '10001',
+      need_deep_think: String(deepThink),
       previous_page_trace: '',
       record_status: '1',
       search_engine_type: '4',
@@ -237,7 +240,7 @@ export function buildAndroidPayload(text, opts = {}) {
     }],
     option: {
       ab_launch_only: false,
-      agent_mode: 1,
+      agent_mode: agentMode,
       aggregate_params: agg,
       answer_with_suggest: true,
       append_system_prompts: [],
@@ -248,7 +251,7 @@ export function buildAndroidPayload(text, opts = {}) {
       connector_info_list: [],
       conversation_init_ext: {
         agent_task_param: JSON.stringify({ runtime_type: 1, folder_name: null, device_name: null, workspace: null, local_device_id: null, local_app_id: null, cloud_host_id: null, cloud_host_os_type: null, selected_device_id: null, selected_app_id: null }),
-        mode_id: '3',
+        mode_id: modeId,
         model_item_key: modelKey,
         reasoning_effort: effort,
       },
@@ -268,9 +271,9 @@ export function buildAndroidPayload(text, opts = {}) {
       lark_mention: false,
       message_from: 0,
       moa_model_name: '',
-      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey), model_item_key: modelKey, reasoning_effort: Number(effort) },
+      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), model_item_key: modelKey, reasoning_effort: Number(effort) },
       need_create_conversation: opts.needCreateConversation ?? false,
-      need_deep_think: 10001,
+      need_deep_think: deepThink,
       no_replace_for_regen: false,
       permission_interact: 0,
       prompt_modification: '',
@@ -299,6 +302,9 @@ export function buildIosPayload(text, opts = {}) {
   const nowMs = Date.now();
   const modelKey = opts.modelItemKey || 'person-deepseek-v4-1-flash-261017';
   const effort = String(opts.reasoningEffort ?? 5);
+  const modeId = opts.modeId != null ? String(opts.modeId) : '3';
+  const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
+  const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
   const uid = identityValue(opts.mobileIdentity, 'uid', 'DCD_MOBILE_UID');
   const taskInputJson = JSON.stringify({ local_connectors: opts.localConnectors || DEFAULT_IOS_CONNECTORS });
   const botId = opts.mobileBotId || MOBILE_BOT_ID;
@@ -337,7 +343,7 @@ export function buildIosPayload(text, opts = {}) {
       support_lazy_fetch_stream: true,
       user_ug_source_info: {},
       history_messages: [],
-      aggregate_params: { agent_mode: '1', computer_status: 'online', reasoning_effort: effort, mode_id: '3', computer_type: 'cloud', model_item_key: modelKey },
+      aggregate_params: { agent_mode: String(agentMode), computer_status: 'online', reasoning_effort: effort, mode_id: modeId, computer_type: 'cloud', model_item_key: modelKey },
       edit_query_id: [],
       conversation_init_option: { need_ack_conversation: true, independent_sites: [] },
       is_audio: false,
@@ -357,11 +363,11 @@ export function buildIosPayload(text, opts = {}) {
       no_replace_for_regen: false,
       prompt_modification: '',
       answer_with_suggest: true,
-      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey), reasoning_effort: Number(effort), model_item_key: modelKey },
+      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), reasoning_effort: Number(effort), model_item_key: modelKey },
       append_system_prompts: [],
-      agent_mode: 1,
+      agent_mode: agentMode,
       disable_sse_cache: false,
-      need_deep_think: 10001,
+      need_deep_think: deepThink,
       resend_for_regen: false,
       start_seq: 0,
       shared_app_name: '',
@@ -388,9 +394,9 @@ export function buildIosPayload(text, opts = {}) {
       is_app_background: '0',
       wiki: '2',
       create_time_ms: String(nowMs),
-      agent_mode: '1',
+      agent_mode: String(agentMode),
       media_player_business_scene: '',
-      need_deep_think: '10001',
+      need_deep_think: String(deepThink),
       need_net_search: '0',
       media_search_type: '1',
       is_luna_installed: '1',

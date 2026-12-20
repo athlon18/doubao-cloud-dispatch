@@ -8,10 +8,22 @@ import {
   buildOutputItems,
   streamCompletedResponse,
 } from '../src/gateway/responses.mjs';
-import { gatewayConfig, gatewayModelIds, listGatewayModels, resolveGatewayModel } from '../src/gateway/cloud.mjs';
+import { gatewayConfig, listGatewayModels, resolveGatewayModel, loadGatewayCatalog } from '../src/gateway/cloud.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
 
 const applyPatchGrammar = 'start: "*** Begin Patch" patch "*** End Patch"\npatch: /(.|\\n)+/';
+
+function catalogModel(id, opts = {}) {
+  const { extra = { memory_profile: '300k_230', total_window_size: '300000' }, ...rest } = opts;
+  return { id, name: id, modeId: '3', agentMode: 1, modeName: '工作', deepThink: 10001, extra, ...rest };
+}
+function staticCatalog(models) {
+  const entries = models.map((m) => (typeof m === 'string' ? catalogModel(m) : m));
+  return {
+    calls: 0,
+    async getCatalog() { this.calls += 1; return { botId: 'test-bot', models: entries, fetchedAt: Date.now() }; },
+  };
+}
 
 const tools = [
   {
@@ -287,31 +299,46 @@ test('streamCompletedResponse emits custom_tool_call items and custom input even
   assert.equal(completed.output[0].input, patch);
 });
 
-test('gateway model list deduplicates configured ids and selects first as default', () => {
-  const cfg = { defaultModel: ' model-a,model-b,model-a , ' };
-  assert.deepEqual(gatewayModelIds(cfg), ['model-a', 'model-b']);
-  assert.deepEqual(listGatewayModels(cfg).map((m) => m.id), ['model-a', 'model-b']);
+test('gateway model list is loaded dynamically from official catalog', async () => {
+  const models = [
+    catalogModel('model-b', { name: 'Model B', extra: { memory_profile: '256k', total_window_size: '256000' } }),
+    catalogModel('model-a', { name: 'Model A' }),
+  ];
+  const catalog = await loadGatewayCatalog(staticCatalog(models));
+  assert.deepEqual(listGatewayModels(catalog).map((m) => m.id), ['model-b', 'model-a']);
+  assert.deepEqual(listGatewayModels(catalog).map((m) => m.display_name), ['Model B', 'Model A']);
+  assert.equal(listGatewayModels(catalog)[0].context_window, 256000);
+  assert.equal(listGatewayModels(catalog)[1].context_window, 300000);
 });
 
-test('resolveGatewayModel accepts configured models only and never aliases unknown names', () => {
-  const cfg = gatewayConfig({ DOUBAO_GATEWAY_MODEL: 'model-a' });
+test('resolveGatewayModel accepts dynamic catalog models only and uses configured model only as default', () => {
+  const cfg = gatewayConfig({ DOUBAO_GATEWAY_MODEL: 'model-b,model-a' });
+  const models = [catalogModel('model-a'), catalogModel('model-b')];
+  assert.equal(cfg.defaultModel, 'model-b');
   assert.equal('modelAliases' in cfg, false);
-  assert.deepEqual(resolveGatewayModel(cfg, 'model-a'), { ok: true, requested: 'model-a', model: 'model-a', available: ['model-a'] });
-  assert.deepEqual(resolveGatewayModel(cfg, ''), { ok: true, requested: '', model: 'model-a', available: ['model-a'] });
-  assert.equal(resolveGatewayModel(cfg, 'gpt-6.3-astra').ok, false);
+  const a = resolveGatewayModel(cfg, 'model-a', models);
+  assert.equal(a.ok, true);
+  assert.equal(a.model, 'model-a');
+  assert.equal(a.entry.id, 'model-a');
+  assert.deepEqual(a.available, ['model-a', 'model-b']);
+  const byDefault = resolveGatewayModel(cfg, '', models);
+  assert.equal(byDefault.ok, true);
+  assert.equal(byDefault.model, 'model-b');
+  assert.equal(resolveGatewayModel(cfg, 'gpt-6.3-astra', models).ok, false);
 });
 
-test('gateway rejects unconfigured models instead of silently passing them to cloud', async () => {
-  const cfg = { defaultModel: 'model-a,model-b', apiKey: 'test-key', host: '127.0.0.1', port: 0, profile: 'auto', timeoutSec: 5 };
+test('gateway rejects models missing from dynamic catalog instead of silently passing them to cloud', async () => {
+  const cfg = { defaultModel: 'model-a', apiKey: 'test-key', host: '127.0.0.1', port: 0, profile: 'auto', timeoutSec: 5 };
   const logger = { log() {}, error() {} };
-  const { server } = createGatewayServer({ cfg, logger });
+  const { server } = createGatewayServer({ cfg, logger, catalogClient: staticCatalog(['model-a', 'model-b']) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
   try {
     const health = await fetch(`${base}/health`).then((r) => r.json());
     assert.equal(health.model, 'model-a');
-    assert.deepEqual(health.models, ['model-a', 'model-b']);
+    assert.equal(health.catalog, 'dynamic');
+    assert.equal('models' in health, false);
     assert.equal('aliases' in health, false);
 
     const unauthorized = await fetch(`${base}/v1/models`);
@@ -319,6 +346,7 @@ test('gateway rejects unconfigured models instead of silently passing them to cl
 
     const models = await fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer test-key' } }).then((r) => r.json());
     assert.deepEqual(models.data.map((m) => m.id), ['model-a', 'model-b']);
+    assert.equal(models.data[0].context_window, 300000);
 
     const bad = await fetch(`${base}/v1/responses`, {
       method: 'POST',
@@ -338,8 +366,8 @@ test('gateway rejects unconfigured models instead of silently passing them to cl
 test('gateway end-to-end bridges function and freeform apply_patch calls over HTTP and SSE', async () => {
   const cfg = { defaultModel: 'model-a', apiKey: 'test-key', host: '127.0.0.1', port: 0, profile: 'fake', timeoutSec: 5 };
   const captured = [];
-  const chat = async ({ text, model, cfg: seenCfg }) => {
-    captured.push({ text, model, profile: seenCfg.profile });
+  const chat = async ({ text, model, modelEntry, cfg: seenCfg }) => {
+    captured.push({ text, model, modelEntry, profile: seenCfg.profile });
     return {
       text: JSON.stringify({
         tool_calls: [
@@ -351,7 +379,7 @@ test('gateway end-to-end bridges function and freeform apply_patch calls over HT
     };
   };
   const logger = { log() {}, error() {} };
-  const { server } = createGatewayServer({ cfg, logger, chat });
+  const { server } = createGatewayServer({ cfg, logger, chat, catalogClient: staticCatalog(['model-a']) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
@@ -379,6 +407,10 @@ test('gateway end-to-end bridges function and freeform apply_patch calls over HT
     assert.equal(body.output[1].name, 'apply_patch');
     assert.equal(body.output[1].input, patch);
     assert.equal(captured[0].model, 'model-a');
+    assert.equal(captured[0].modelEntry.id, 'model-a');
+    assert.equal(captured[0].modelEntry.modeId, '3');
+    assert.equal(captured[0].modelEntry.deepThink, 10001);
+    assert.deepEqual(captured[0].modelEntry.extra, { memory_profile: '300k_230', total_window_size: '300000' });
     assert.match(captured[0].text, /\[ASSISTANT TOOL CALL\]\ncall_id: call_prev\nname: apply_patch\ninput: \*\*\* Begin Patch/);
     assert.match(captured[0].text, /\[TOOL RESULT\]\ncall_id: call_prev\nSuccess\. Updated hello\.txt/);
 

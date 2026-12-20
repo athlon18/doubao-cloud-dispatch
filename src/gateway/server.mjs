@@ -9,8 +9,8 @@ import {
   anthropicRequestToCanonical, validateAnthropicRequest, buildAnthropicMessage,
   streamAnthropicMessage, writeAnthropicStreamError,
 } from './anthropic.mjs';
-import { cloudChat, gatewayConfig, gatewayModelIds, listGatewayModels, resolveGatewayModel } from './cloud.mjs';
-import { modelDisplayNameFor } from '../cloud/model-profiles.mjs';
+import { cloudChat, gatewayConfig, listGatewayModels, loadGatewayCatalog, resolveGatewayModel } from './cloud.mjs';
+import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 
 const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
 
@@ -104,10 +104,13 @@ function writeKeepAlive(res, ms = 15000) {
   return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, ms);
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat } = {}) {
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = createModelCatalogClient() } = {}) {
   const apiKey = loadApiKey(cfg);
-  const modelIds = gatewayModelIds(cfg);
-  const defaultModel = modelIds[0] || '';
+  const defaultModel = String(cfg.defaultModel || '').trim();
+  async function catalogModels(forceRefresh = false) {
+    const catalog = await loadGatewayCatalog(catalogClient, { forceRefresh });
+    return catalog.models;
+  }
 
   const server = http.createServer(async (req, res) => {
     const startedAt = Date.now();
@@ -124,7 +127,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     try {
       if (req.method === 'GET' && (path === '/health' || path === '/v1/health')) {
         return sendJson(res, 200, {
-          ok: true, service: 'doubao-cloud-gateway', model: defaultModel, models: modelIds,
+          ok: true, service: 'doubao-cloud-gateway', model: defaultModel || null, catalog: 'dynamic',
           protocols: SUPPORTED_PROTOCOLS, profile: cfg.profile, uptimeSec: Math.round(process.uptime()),
         });
       }
@@ -135,9 +138,10 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       }
 
       if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
+        const models = await catalogModels(url.searchParams.get('refresh') === '1');
         if (req.headers['anthropic-version']) {
-          const data = modelIds.map((id) => ({
-            type: 'model', id, display_name: modelDisplayNameFor(id), created_at: '1970-01-01T00:00:00Z',
+          const data = models.map((m) => ({
+            type: 'model', id: m.id, display_name: m.name || m.id, created_at: '1970-01-01T00:00:00Z',
           }));
           return sendJson(res, 200, {
             data,
@@ -146,14 +150,14 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             last_id: data[data.length - 1]?.id || null,
           });
         }
-        return sendJson(res, 200, { object: 'list', data: listGatewayModels(cfg) });
+        return sendJson(res, 200, { object: 'list', data: listGatewayModels(models) });
       }
 
       if (req.method === 'POST' && isResponses) {
         const raw = await readBody(req);
         const body = parseJsonBody(raw, 'openai', res);
         if (!body) return;
-        const route = resolveGatewayModel(cfg, body.model);
+        const route = resolveGatewayModel(cfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 400, 'openai', {
@@ -177,7 +181,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           writeSseEvent(res, 'response.created', { type: 'response.created', response: { id, model, status: 'in_progress' } });
           const keepalive = writeKeepAlive(res);
           try {
-            const result = await chat({ text: prompt, model, cfg });
+            const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
             clearInterval(keepalive);
             if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
             const parsed = parseModelReply(result.text, allowed);
@@ -196,7 +200,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await chat({ text: prompt, model, cfg });
+        const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const response = buildResponseObject(id, model, output);
@@ -211,7 +215,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (!Array.isArray(body.messages) || body.messages.length === 0) {
           return sendProtocolError(res, 400, 'openai', { message: 'messages: field required and must be a non-empty array', type: 'invalid_request_error' });
         }
-        const route = resolveGatewayModel(cfg, body.model);
+        const route = resolveGatewayModel(cfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 400, 'openai', {
@@ -235,7 +239,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res);
           try {
-            const result = await chat({ text: prompt, model, cfg });
+            const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
             clearInterval(keepalive);
             if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
             const parsed = parseModelReply(result.text, allowed);
@@ -254,7 +258,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await chat({ text: prompt, model, cfg });
+        const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
         const parsed = parseModelReply(result.text, allowed);
         const completion = buildChatCompletion({ id, model, parsed, created });
         logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
@@ -269,7 +273,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (validationError) {
           return sendProtocolError(res, 400, 'anthropic', { message: validationError, type: 'invalid_request_error' });
         }
-        const route = resolveGatewayModel(cfg, body.model);
+        const route = resolveGatewayModel(cfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 404, 'anthropic', {
@@ -292,7 +296,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res);
           try {
-            const result = await chat({ text: prompt, model, cfg });
+            const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
             clearInterval(keepalive);
             if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result.text).slice(0, 4000));
             const parsed = parseModelReply(result.text, allowed);
@@ -308,7 +312,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await chat({ text: prompt, model, cfg });
+        const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
         logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
@@ -338,6 +342,6 @@ export async function startGateway({ cfg = gatewayConfig(), logger = console } =
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
-  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (model=${gatewayModelIds(cfg)[0] || '(none)'}, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
+  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (defaultModel=${cfg.defaultModel || '(catalog first)'}, catalog=dynamic, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
   return server;
 }
