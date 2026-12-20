@@ -1,10 +1,13 @@
 {
   "name": "doubao-cloud-dispatch",
-  "version": "0.1.0",
-  "description": "Drive Doubao Work cloud conversations from plain Node.js: signed /chat/completion client (a_bogus via bdms-sdk) that can dispatch localTool tasks to a selected device",
+  "version": "0.2.0",
+  "description": "Independent Doubao cloud runtime: signed /chat/completion client, cloud work-task dispatch, and OpenAI Responses API gateway for Codex",
   "type": "module",
   "bin": {
-    "dcd": "bin/dcd.mjs"
+    "doubao-cloud-gateway": "bin/doubao-cloud-gateway.mjs",
+    "doubao-ext": "bin/doubao-ext.mjs",
+    "dcd": "bin/dcd.mjs",
+    "doubao-local-ext": "bin/doubao-local-ext"
   },
   "files": [
     "bin",
@@ -14,7 +17,9 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "start": "node bin/doubao-cloud-gateway.mjs",
+    "gateway": "node bin/doubao-cloud-gateway.mjs",
+    "test": "node --test test/cloud-*.test.mjs",
     "test:live": "DCD_LIVE=1 node --test test/live.test.mjs",
     "fetch-sdk": "node scripts/fetch-sdk.mjs"
   },
@@ -30,7 +35,10 @@
     "a_bogus",
     "bdms",
     "localTool",
-    "cloud-session"
+    "cloud-session",
+    "openai",
+    "responses-api",
+    "codex"
   ],
   "license": "MIT"
 }

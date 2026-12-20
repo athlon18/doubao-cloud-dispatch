@@ -1,0 +1,396 @@
+// Android / iOS「脱机协议」通道：不驱动 App UI、不用 OCR、不依赖在线设备；
+// 直接按原生客户端的 query/body/header 形态向 /chat/completion 发请求并读 SSE。
+//
+// 凭据来自一次性导出的移动会话包（600 权限，不进仓库）：
+//   ~/.config/doubao-cloud-dispatch/mobile-ios.json
+//   ~/.config/doubao-cloud-dispatch/mobile-android.json
+// 会话包结构（version=1）：
+//   {
+//     profile: "ios" | "android",
+//     endpoint: "https://api-normal.doubao.com/chat/completion",  // 可选，默认值见 DEFAULT_MOBILE_ENDPOINT
+//     url: "https://.../chat/completion?...",                     // 可选：保留真机 query 顺序/重复键
+//     queryEntries: [["k","v"], ...],                              // 可选：没有 url 时用
+//     identity: { uid, deviceId, iid, klinkEgdi, flowProcessId, ... },
+//     headers: { Cookie: "...", ... },                             // 原生头快照（600 权限保存）
+//     ticketGuard: { hmacKeyB64, tsSignRee },                     // iOS REE 动态签名材料（32B HMAC key + ticket 签名）
+//     conversationId: ""                                           // 可选：续聊会话
+//   }
+// iOS 16.2.1 REE 的 bd-ticket-guard-client-data 已可本地按原生算法动态重算：
+//   req_sign_ree = HMAC-SHA256(ree_ecdh_hmac, "ticket=<x-Tt-Token>&path=<path>&timestamp=<秒>")
+//   req_content 固定为占位符 "ticket,path,timestamp"，tt-request-time 同步刷新。
+// Android 仍需要有效的导出会话包头快照；缺材料会结构化失败，不伪造或拿桌面 Cookie 顶替。
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { buildMobilePayload, buildMobileHeaders, buildMobileQueryEntries, signIosTicketGuardHeaders } from './mobile-protocol.mjs';
+import { SseParser, ReplyAccumulator } from './sse.mjs';
+import { DcdHttpError, DcdTimeoutError } from './dispatch.mjs';
+import { redactSensitiveText } from './redact.mjs';
+
+export const DEFAULT_MOBILE_ENDPOINT = 'https://api-normal.doubao.com/chat/completion';
+
+export function parseBundleDateMs(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') return Number.isFinite(value) ? (value < 1e11 ? value * 1000 : value) : null;
+  const text = String(value).trim();
+  if (!text) return null;
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const n = Number(text);
+    if (!Number.isFinite(n)) return null;
+    return n < 1e11 ? n * 1000 : n;
+  }
+  const parsed = Date.parse(text);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+export function mobileBundleLifecycle(bundle, { now = Date.now() } = {}) {
+  const capturedAtMs = parseBundleDateMs(bundle?.capturedAt);
+  const expiresAtMs = parseBundleDateMs(bundle?.expiresAt);
+  const ageMs = capturedAtMs === null ? null : Math.max(0, now - capturedAtMs);
+  return {
+    capturedAt: bundle?.capturedAt ?? null,
+    expiresAt: bundle?.expiresAt ?? null,
+    capturedAtMs,
+    expiresAtMs,
+    ageMs,
+    ageDays: ageMs === null ? null : Math.round((ageMs / 86400000) * 100) / 100,
+    expired: expiresAtMs !== null ? expiresAtMs <= now : false,
+  };
+}
+
+export class MobileOfflineError extends Error {
+  constructor(message, { code = null, status = null, body = null, details = null } = {}) {
+    super(message);
+    this.name = 'MobileOfflineError';
+    this.code = code;
+    this.status = status;
+    this.body = body;
+    this.details = details || undefined;
+  }
+}
+
+export function defaultMobileOfflineFile(profile, env = process.env) {
+  const key = `DCD_${String(profile).toUpperCase()}_OFFLINE_PROFILE`;
+  if (env[key]) return env[key];
+  if (env.DCD_MOBILE_OFFLINE_PROFILE) return env.DCD_MOBILE_OFFLINE_PROFILE;
+  return path.join(env.HOME || os.homedir(), '.config', 'doubao-cloud-dispatch', `mobile-${profile}.json`);
+}
+
+function normalizeQueryEntries(profile, bundle, opts = {}) {
+  if (Array.isArray(bundle.queryEntries) && bundle.queryEntries.length) {
+    return bundle.queryEntries.map(([k, v]) => [String(k), String(v ?? '')]);
+  }
+  return buildMobileQueryEntries(profile, {
+    ...(opts.queryOptions || {}),
+    mobileIdentity: bundle.identity || {},
+  }).map(([k, v]) => [String(k), String(v ?? '')]);
+}
+
+export function resolveMobileOfflineUrl(profile, bundle, opts = {}) {
+  if (bundle.url) return String(bundle.url);
+  const endpoint = String(bundle.endpoint || opts.endpoint || DEFAULT_MOBILE_ENDPOINT);
+  const entries = normalizeQueryEntries(profile, bundle, opts);
+  const qs = new URLSearchParams(entries).toString();
+  if (!qs) return endpoint;
+  return endpoint + (endpoint.includes('?') ? '&' : '?') + qs;
+}
+
+function mobileEndpointBase(bundle, endpoint) {
+  if (bundle?.endpoint) return String(bundle.endpoint);
+  if (endpoint) return String(endpoint);
+  try {
+    const u = new URL(String(bundle?.url || ''));
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return DEFAULT_MOBILE_ENDPOINT;
+  }
+}
+
+function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
+  text = '只回复 OK',
+  conversationId,
+  payloadOptions,
+  nowMs = Date.now(),
+} = {}) {
+  const payloadOpts = {
+    ...(payloadOptions || {}),
+    mobileIdentity: bundle.identity || {},
+    ...(conversationId ? { conversationId } : (bundle.conversationId ? { conversationId: bundle.conversationId } : {})),
+  };
+  if (payloadOpts.lastSectionId === undefined && bundle.lastSectionId) payloadOpts.lastSectionId = bundle.lastSectionId;
+  if (payloadOpts.lastMessageIndex === undefined && bundle.lastMessageIndex !== undefined) payloadOpts.lastMessageIndex = bundle.lastMessageIndex;
+  if (payloadOpts.needCreateConversation === undefined && bundle.needCreateConversation !== undefined) payloadOpts.needCreateConversation = bundle.needCreateConversation;
+  const payload = buildMobilePayload(profile, String(text || '只回复 OK'), payloadOpts);
+  let headers = buildMobileHeaders(profile, { mobileHeaders: bundle.headers });
+  if (profile === 'ios') {
+    const requestPath = (() => { try { return new URL(targetUrl).pathname || '/chat/completion'; } catch { return '/chat/completion'; } })();
+    headers = signIosTicketGuardHeaders(headers, {
+      requestPath,
+      nowMs,
+      hmacKeyB64: bundle.ticketGuard?.hmacKeyB64,
+      tsSignRee: bundle.ticketGuard?.tsSignRee,
+      ticket: bundle.ticketGuard?.ticket || undefined,
+    });
+  }
+  headers['accept-encoding'] = headers['accept-encoding'] || 'identity';
+  if (!Object.keys(headers).some((k) => k.toLowerCase() === 'accept')) headers['accept'] = 'application/json';
+  return { url: targetUrl, headers, payload, body: JSON.stringify(payload) };
+}
+
+function buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint } = {}) {
+  const baseEndpoint = mobileEndpointBase(bundle, endpoint);
+  const entries = buildMobileQueryEntries(profile, {
+    ...(queryOptions || {}),
+    mobileIdentity: bundle.identity || {},
+  }).map(([k, v]) => [String(k), String(v ?? '')]);
+  const qs = new URLSearchParams(entries).toString();
+  return qs ? baseEndpoint + (baseEndpoint.includes('?') ? '&' : '?') + qs : baseEndpoint;
+}
+
+/**
+ * 用与 dispatchMobileOffline 相同的本地构造逻辑生成请求预览，不发网络请求。
+ * rebuildQuery=true 时强制使用 buildMobileQueryEntries 重建 query（用于与真机抓包对比）；
+ * 默认 false 与 dispatch 运行时一致（优先使用 bundle.url / queryEntries）。
+ * 返回对象包含敏感 header 值，调用方只能用于本机 diff，禁止直接打印。
+ */
+export function buildMobileOfflineRequestPreview(profile, bundle, {
+  text = '只回复 OK',
+  conversationId,
+  payloadOptions,
+  queryOptions,
+  endpoint,
+  nowMs = Date.now(),
+  rebuildQuery = false,
+} = {}) {
+  if (profile !== 'ios' && profile !== 'android') throw new Error(`mobile offline profile must be ios/android, got: ${profile}`);
+  if (!bundle || typeof bundle !== 'object') throw new Error('buildMobileOfflineRequestPreview: bundle is required');
+  const targetUrl = rebuildQuery
+    ? buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint })
+    : resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
+  return buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, { text, conversationId, payloadOptions, nowMs });
+}
+
+export function validateMobileOfflineBundle(profile, parsed, { file = '' } = {}) {
+  if (profile !== 'ios' && profile !== 'android') throw new Error(`mobile offline profile must be ios/android, got: ${profile}`);
+  const where = file ? `：${file}` : '';
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new MobileOfflineError(`${profile} 脱机会话包不是 JSON 对象${where}`, { code: 'MOBILE_OFFLINE_PROFILE_INVALID', details: { profile, file: file || undefined } });
+  }
+  if (parsed.profile && parsed.profile !== profile) {
+    throw new MobileOfflineError(`${profile} 脱机会话包 profile 不匹配：${parsed.profile}`, { code: 'MOBILE_OFFLINE_PROFILE_MISMATCH', details: { profile, file: file || undefined } });
+  }
+  if (!parsed.headers || typeof parsed.headers !== 'object' || Array.isArray(parsed.headers) || !Object.keys(parsed.headers).length) {
+    throw new MobileOfflineError(`${profile} 脱机会话包缺少 headers 快照${where}`, { code: 'MOBILE_OFFLINE_PROFILE_INVALID', details: { profile, file: file || undefined } });
+  }
+  const headerNames = Object.keys(parsed.headers);
+  const cookieName = headerNames.find((k) => k.toLowerCase() === 'cookie');
+  if (!cookieName || !String(parsed.headers[cookieName] ?? '').trim()) {
+    throw new MobileOfflineError(`${profile} 脱机会话包缺少 Cookie 登录态${where}`, { code: 'MOBILE_OFFLINE_COOKIE_MISSING', details: { profile, file: file || undefined } });
+  }
+  if (profile === 'ios') {
+    const tg = parsed.ticketGuard;
+    if (!tg || typeof tg !== 'object' || !tg.hmacKeyB64 || !tg.tsSignRee) {
+      throw new MobileOfflineError(`ios 脱机会话包缺少 ticketGuard 签名材料（hmacKeyB64/tsSignRee）${where}`, { code: 'MOBILE_OFFLINE_TICKET_GUARD_MISSING', details: { profile, file: file || undefined } });
+    }
+    let key;
+    try { key = Buffer.from(String(tg.hmacKeyB64), 'base64'); } catch { key = null; }
+    if (!key || key.length !== 32) {
+      throw new MobileOfflineError(`ios 脱机会话包 ticketGuard.hmacKeyB64 不是 32 字节 base64 key${where}`, { code: 'MOBILE_OFFLINE_TICKET_GUARD_INVALID', details: { profile, file: file || undefined } });
+    }
+  }
+  for (const field of ['capturedAt', 'expiresAt']) {
+    if (parsed[field] !== undefined && parsed[field] !== null && parsed[field] !== '') {
+      if (parseBundleDateMs(parsed[field]) === null) {
+        throw new MobileOfflineError(`${profile} 脱机会话包 ${field} 不是有效时间（需 ISO8601 或 epoch）${where}`, { code: 'MOBILE_OFFLINE_PROFILE_INVALID', details: { profile, file: file || undefined, field } });
+      }
+    }
+  }
+  const capturedMs = parseBundleDateMs(parsed.capturedAt);
+  const expiresMs = parseBundleDateMs(parsed.expiresAt);
+  if (capturedMs !== null && expiresMs !== null && expiresMs <= capturedMs) {
+    throw new MobileOfflineError(`${profile} 脱机会话包 expiresAt 必须晚于 capturedAt${where}`, { code: 'MOBILE_OFFLINE_PROFILE_INVALID', details: { profile, file: file || undefined } });
+  }
+  return { ...parsed, profile, ...(file ? { file } : {}) };
+}
+
+export function loadMobileOfflineBundle(profile, { file, env = process.env, now = Date.now(), allowExpired = false } = {}) {
+  if (profile !== 'ios' && profile !== 'android') throw new Error(`mobile offline profile must be ios/android, got: ${profile}`);
+  const target = file || defaultMobileOfflineFile(profile, env);
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
+  } catch (e) {
+    if (e?.code === 'ENOENT') {
+      throw new MobileOfflineError(`缺少 ${profile} 脱机会话包：${target}（可用 DCD_${profile.toUpperCase()}_OFFLINE_PROFILE 指定）`, { code: 'MOBILE_OFFLINE_PROFILE_MISSING', details: { profile, file: target } });
+    }
+    throw new MobileOfflineError(`${profile} 脱机会话包读取失败：${target}：${e.message}`, { code: 'MOBILE_OFFLINE_PROFILE_INVALID', details: { profile, file: target } });
+  }
+  const bundle = validateMobileOfflineBundle(profile, parsed, { file: target });
+  const lifecycle = mobileBundleLifecycle(bundle, { now });
+  if (lifecycle.expired && !allowExpired) {
+    throw new MobileOfflineError(
+      `${profile} 脱机会话包已过期（expiresAt=${bundle.expiresAt}）：${target}`,
+      { code: 'MOBILE_OFFLINE_PROFILE_EXPIRED', details: { profile, file: target, capturedAt: bundle.capturedAt || null, expiresAt: bundle.expiresAt || null } },
+    );
+  }
+  return bundle;
+}
+
+export function saveMobileOfflineBundle(bundle, { file, env = process.env } = {}) {
+  const profile = bundle?.profile;
+  if (profile !== 'ios' && profile !== 'android') throw new Error('saveMobileOfflineBundle: profile must be ios/android');
+  const target = file || defaultMobileOfflineFile(profile, env);
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(bundle, null, 2) + '\n', { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, target);
+  return target;
+}
+
+function findStreamError(raw) {
+  // STREAM_ERROR 的 data 是 JSON：{"error_code":710022002,"error_msg":"..."}
+  const re = /"error_code"\s*:\s*(\d+)[^}]*?"error_msg"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+  let m; let last = null;
+  while ((m = re.exec(raw))) {
+    let msg = m[2];
+    try { msg = JSON.parse('"' + msg + '"'); } catch { /* 保留原文 */ }
+    last = { code: Number(m[1]), message: msg };
+  }
+  if (last) return last;
+  const m2 = raw.match(/"error_code"\s*:\s*(\d+)/);
+  return m2 ? { code: Number(m2[1]), message: raw.slice(Math.max(0, m2.index - 40), m2.index + 160) } : null;
+}
+
+/**
+ * 用脱机会话包发一次原生 /chat/completion 请求。
+ * @param {'ios'|'android'} profile
+ * @param {{text:string, conversationId?:string, timeoutMs?:number, fetchImpl?:Function, env?:object, file?:string, payloadOptions?:object, queryOptions?:object, endpoint?:string, onEvent?:Function}} args
+ */
+export async function dispatchMobileOffline(profile, {
+  text,
+  conversationId,
+  timeoutMs = 180000,
+  fetchImpl = globalThis.fetch,
+  env = process.env,
+  file,
+  payloadOptions,
+  queryOptions,
+  endpoint,
+  onEvent,
+  captureRaw = false,
+  persistState = true,
+  now = Date.now(),
+} = {}) {
+  if (!text || !String(text).trim()) throw new Error('dispatchMobileOffline: text is required');
+  const bundle = loadMobileOfflineBundle(profile, { file, env, now });
+  const targetUrl = resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
+  const { headers, body } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
+    text: String(text), conversationId, payloadOptions, nowMs: Date.now(),
+  });
+
+  const startedAt = Date.now();
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error('mobile-offline-timeout')), timeoutMs);
+  const acc = new ReplyAccumulator();
+  let raw = '';
+  let status = 0;
+  try {
+    const resp = await fetchImpl(targetUrl, {
+      method: 'POST',
+      headers,
+      body,
+      signal: ac.signal,
+    });
+    status = resp.status;
+    if (!resp.ok) {
+      const errBody = await resp.text().catch(() => '');
+      throw new DcdHttpError(status, errBody, targetUrl, resp.headers);
+    }
+    const parser = new SseParser((ev) => {
+      acc.consume(ev);
+      if (typeof onEvent === 'function') { try { onEvent({ ...ev, state: acc.state }); } catch { /* ignore */ } }
+    });
+    const decoder = new TextDecoder('utf-8');
+    if (resp.body && typeof resp.body.getReader === 'function') {
+      const reader = resp.body.getReader();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const chunk = decoder.decode(value, { stream: true });
+          raw += chunk;
+          parser.push(chunk);
+        }
+      } catch (e) {
+        if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, acc.state);
+        throw e;
+      } finally {
+        try { reader.releaseLock?.(); } catch { /* ignore */ }
+      }
+      const tail = decoder.decode();
+      if (tail) { raw += tail; parser.push(tail); }
+    } else {
+      raw = await resp.text();
+      parser.push(raw);
+    }
+    parser.end();
+
+    const st = acc.state;
+    if (!st.events.SSE_ACK) {
+      const streamErr = findStreamError(raw);
+      if (streamErr) {
+        throw new MobileOfflineError(
+          `mobile-offline ${profile}: ${streamErr.code} ${redactSensitiveText(streamErr.message)}`,
+          { code: streamErr.code, status, body: redactSensitiveText(raw), details: { profile, error_code: streamErr.code, error_msg: redactSensitiveText(streamErr.message) } },
+        );
+      }
+      throw new MobileOfflineError(
+        `mobile-offline ${profile}: response had no SSE_ACK; status=${status} body=${redactSensitiveText(String(raw).slice(0, 300))}`,
+        { code: 'MOBILE_OFFLINE_NO_ACK', status, body: redactSensitiveText(raw), details: { profile } },
+      );
+    }
+    if (persistState && bundle.file) {
+      let changed = false;
+      const next = { ...bundle };
+      delete next.file;
+      if (st.conversationId && next.conversationId !== st.conversationId) { next.conversationId = st.conversationId; changed = true; }
+      if (st.sectionId && next.lastSectionId !== st.sectionId) { next.lastSectionId = st.sectionId; changed = true; }
+      if (st.lastMessageIndex !== null && st.lastMessageIndex !== undefined && next.lastMessageIndex !== st.lastMessageIndex) {
+        next.lastMessageIndex = st.lastMessageIndex; changed = true;
+      }
+      if (next.needCreateConversation !== false) { next.needCreateConversation = false; changed = true; }
+      if (changed) {
+        try { saveMobileOfflineBundle(next, { file: bundle.file }); } catch { /* 状态回写失败不影响本次回复，但下次会沿用旧游标 */ }
+      }
+    }
+    return {
+      ok: true,
+      status,
+      durationMs: Date.now() - startedAt,
+      profile,
+      profileKind: 'mobile-offline',
+      conversationId: st.conversationId,
+      sectionId: st.sectionId,
+      questionId: st.questionId,
+      localMessageId: st.localMessageId,
+      messageId: st.messageId,
+      messageIndex: st.messageIndex,
+      assistantMessageIndex: st.assistantMessageIndex,
+      lastMessageIndex: st.lastMessageIndex,
+      text: st.text.trim(),
+      brief: st.brief,
+      toolCalls: st.toolCalls,
+      finishReason: st.finishReason,
+      done: st.done,
+      events: st.events,
+      ...(captureRaw ? { raw } : {}),
+    };
+  } catch (e) {
+    if (e instanceof MobileOfflineError || e instanceof DcdHttpError || e instanceof DcdTimeoutError) throw e;
+    if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, acc.state);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadState, saveState, rememberDispatch, resolveSession, listSessions } from '../src/sessions.mjs';
+import { loadState, saveState, rememberDispatch, resolveSession, listSessions } from '../src/cloud/sessions.mjs';
 
 function tmpFile() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-sessions-'));

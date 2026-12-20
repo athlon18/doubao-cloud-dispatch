@@ -1,0 +1,40 @@
+#!/bin/bash
+# CLI compatibility shim: exposes this repo's cloud runtime using the argument
+# shape expected by doubao-local-api / Claude-style one-shot CLI wrappers.
+# It is not used by bin/doubao-cloud-gateway.mjs; the gateway calls the cloud
+# core in-process.
+set -euo pipefail
+SELF="${BASH_SOURCE[0]}"
+# Resolve symlinks so /usr/local/bin/doubao-local-ext still finds the repo root.
+if command -v readlink >/dev/null 2>&1; then SELF="$(readlink -f "$SELF" 2>/dev/null || printf '%s' "$SELF")"; fi
+ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
+NODE_BIN="${NODE_BIN:-node}"
+format="json"; model=""; effort=""; session=""; prompt=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -C) shift 2 ;;
+    --output-format) format="${2:-json}"; shift 2 ;;
+    --model) model="${2:-}"; shift 2 ;;
+    --effort) effort="${2:-}"; shift 2 ;;
+    --permission-mode) shift 2 ;;
+    --resume) session="${2:-}"; shift 2 ;;
+    -p)
+      shift
+      if [ "${1:-}" = "-" ]; then prompt="$(cat)"; shift || true; else prompt="${1:-}"; shift || true; fi
+      ;;
+    *) shift ;;
+  esac
+done
+args=(--runtime cloud --chat --json)
+if [ -n "$session" ]; then args+=(--resume "$session"); else args+=(--new); fi
+[ -n "$model" ] && args+=(--model "$model")
+[ -n "$effort" ] && args+=(--effort "$effort")
+out=$("$NODE_BIN" "$ROOT/bin/doubao-ext.mjs" "${args[@]}" "$prompt" 2>&1)
+printf '%s' "$out" | "$NODE_BIN" -e '
+let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
+  const i=s.indexOf("{"); const j=s.lastIndexOf("}");
+  let d=null; try { d=JSON.parse(s.slice(i,j+1)); } catch(e) { console.error(s.slice(-800)); process.exit(1); }
+  if (d.status!=="completed" || !d.reply) { console.error(JSON.stringify(d).slice(0,1000)); process.exit(1); }
+  const text = d.reply.text || "";
+  console.log(JSON.stringify({type:"result",subtype:"success",is_error:false,result:{type:"text",content:[{type:"text",text}]},session_id:d.conversationId||"",profile:d.profile||"",attempts:d.attempts||[]}));
+});'

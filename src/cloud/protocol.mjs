@@ -1,3 +1,4 @@
+import { normalizeClientProfile, isMobileProfile, buildMobilePayload, buildMobileQuery, buildMobileQueryEntries, buildMobileHeaders } from './mobile-protocol.mjs';
 // 豆包工作桌面端 /chat/completion 请求构造（新工作任务，工作模式）
 // 结构按 2026-12-19 在豆包工作客户端「新工作任务」页面抓到的真实请求复刻：
 //   - option.conversation_mode = 2 + aggregate_params.conversation_mode = "2"
@@ -23,6 +24,10 @@ export const DEFAULTS = {
   pcVersion: '2.40.20',
   chromiumVersion: '147.0.7727.149',
   runtimeVersion: '3.50.3',
+  // 豆包 2 macOS（Chromium / Worklet Web Runtime）：runtime_version 3.49.14，
+  // channel 取 /Applications/Doubao 2.app 的本机渠道名；fp=verify_<device_id> 标识桌面端风控豁免来源。
+  desktopMacRuntimeVersion: '3.49.14',
+  desktopMacChannel: 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos',
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
   reasoningEffort: 5,
@@ -35,6 +40,7 @@ export function resolveTarget(opts = {}, env = process.env) {
     selectedAppId: Number(opts.selectedAppId || env.DCD_APP_ID || DEFAULTS.selectedAppId),
     clientAppId: Number(opts.clientAppId || env.DCD_CLIENT_APP_ID || DEFAULTS.clientAppId),
     clientDeviceId: String(opts.clientDeviceId || env.DCD_CLIENT_DEVICE_ID || DEFAULTS.clientDeviceId),
+    clientIid: String(opts.clientIid || env.DCD_CLIENT_IID || ''),
     deviceName: opts.deviceName || env.DCD_DEVICE_NAME || DEFAULTS.deviceName,
     botId: opts.botId || env.DCD_BOT_ID || DEFAULTS.botId,
     modelItemKey: opts.modelItemKey || env.DCD_MODEL_KEY || DEFAULTS.modelItemKey,
@@ -49,6 +55,8 @@ export function resolveTarget(opts = {}, env = process.env) {
  * @param {object} opts {conversationId, lastSectionId, lastMessageIndex, selectedDeviceId, selectedAppId, clientDeviceId, clientAppId, deviceName, botId, modelItemKey, workspace, agentWorkspace, reasoningEffort, workTask, localConnectors}
  */
 export function buildPayload(text, opts = {}) {
+  const clientProfile = opts.clientProfile ? normalizeClientProfile(opts.clientProfile) : 'desktop';
+  if (isMobileProfile(clientProfile)) return buildMobilePayload(clientProfile, text, opts);
   if (typeof text !== 'string' || !text.trim()) throw new Error('buildPayload: text must be a non-empty string');
   const t = resolveTarget(opts);
   const msgUuid = opts.localMessageId || uuid();
@@ -229,9 +237,45 @@ export function buildPayload(text, opts = {}) {
   };
 }
 
-/** 构造 /chat/completion 的 query 参数（桌面端 Windows 客户端形态） */
+/** 构造 /chat/completion 的 query 参数（默认桌面端 Windows；clientProfile=mac 走豆包 2 macOS Worklet 形态） */
 export function buildQuery(opts = {}) {
+  const clientProfile = opts.clientProfile ? normalizeClientProfile(opts.clientProfile) : 'desktop';
+  if (isMobileProfile(clientProfile)) return buildMobileQuery(clientProfile, opts);
   const t = resolveTarget(opts);
+  if (clientProfile === 'mac') {
+    // 以 2026-12-19 macOS Doubao 2.app Worklet SDK（LaunchService.init）为准：
+    // params: aid/real_aid/device_id/version_code/language/device_platform/doubao_device_platform/
+    // runtime/runtime_version/pc_version/doubao_pc_version/chromium_version/channel/client_platform/
+    // iid/tea_uuid/fp/region/sys_region/samantha_web/use-olympus-account/pkg_type/web_platform
+    const q = {
+      aid: String(t.clientAppId),
+      real_aid: String(t.clientAppId),
+      device_id: t.clientDeviceId,
+      version_code: DEFAULTS.versionCode,
+      language: 'zh',
+      device_platform: 'web',
+      doubao_device_platform: 'desktop',
+      runtime: 'web',
+      runtime_version: opts.runtimeVersion || process.env.DCD_DESKTOP_RUNTIME_VERSION || DEFAULTS.desktopMacRuntimeVersion,
+      pc_version: opts.pcVersion || DEFAULTS.pcVersion,
+      doubao_pc_version: opts.pcVersion || DEFAULTS.pcVersion,
+      chromium_version: opts.chromiumVersion || DEFAULTS.chromiumVersion,
+      channel: opts.channel || process.env.DCD_DESKTOP_CHANNEL || DEFAULTS.desktopMacChannel,
+      client_platform: 'pc_client',
+      ...(t.clientIid ? { iid: t.clientIid } : {}),
+      tea_uuid: t.clientDeviceId,
+      fp: 'verify_' + t.clientDeviceId,
+      region: 'CN',
+      sys_region: 'CN',
+      samantha_web: '1',
+      'use-olympus-account': '1',
+      pkg_type: 'release_version',
+      web_platform: 'desktop',
+    };
+    if (opts.webId) q.web_id = opts.webId;
+    if (opts.msToken) q.msToken = opts.msToken;
+    return q;
+  }
   const q = {
     aid: String(t.clientAppId),
     channel: 'win',
@@ -263,3 +307,9 @@ export function buildQuery(opts = {}) {
   if (opts.msToken) q.msToken = opts.msToken;
   return q;
 }
+export function buildQueryEntries(opts = {}) {
+  const clientProfile = opts.clientProfile ? normalizeClientProfile(opts.clientProfile) : 'desktop';
+  if (isMobileProfile(clientProfile)) return buildMobileQueryEntries(clientProfile, opts);
+  return Object.entries(buildQuery(opts));
+}
+export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };

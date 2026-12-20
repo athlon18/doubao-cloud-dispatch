@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { SseParser, ReplyAccumulator, parseSseText } from '../src/sse.mjs';
+import { SseParser, ReplyAccumulator, parseSseText } from '../src/cloud/sse.mjs';
 
 const fixture = fs.readFileSync(new URL('./fixtures/sample.sse.txt', import.meta.url), 'utf8');
 

@@ -4,6 +4,7 @@ import { createSigner, DEFAULT_UA } from './signer.mjs';
 import { loadCookies, normalizeCookieInput } from './cookies.mjs';
 import { buildPayload, buildQuery } from './protocol.mjs';
 import { SseParser, ReplyAccumulator } from './sse.mjs';
+import { redactSensitiveText } from './redact.mjs';
 
 export const BASE_URL = 'https://www.doubao.com';
 
@@ -13,12 +14,15 @@ function absoluteUrl(signedUrl, baseUrl) {
 }
 
 export class DcdHttpError extends Error {
-  constructor(status, body, url) {
+  constructor(status, body, url, headers) {
     super(`doubao /chat/completion HTTP ${status}`);
     this.name = 'DcdHttpError';
     this.status = status;
-    this.body = body;
-    this.url = url;
+    this.body = redactSensitiveText(body);
+    this.url = redactSensitiveText(url);
+    this.headers = headers || null;
+    this.retryAfter = headers && typeof headers.get === 'function' ? headers.get('retry-after') : null;
+    this.rateLimitReset = headers && typeof headers.get === 'function' ? headers.get('x-ratelimit-reset') : null;
   }
 }
 
@@ -62,8 +66,8 @@ export async function listDevices({ cookies, signer, queryOptions, fetchImpl = g
       signal: AbortSignal.timeout(timeoutMs),
     });
     const body = await resp.text();
-    if (!resp.ok) throw new DcdHttpError(resp.status, body, targetUrl);
-    try { return JSON.parse(body); } catch { throw new Error('listDevices: response is not JSON: ' + body.slice(0, 200)); }
+    if (!resp.ok) throw new DcdHttpError(resp.status, body, targetUrl, resp.headers);
+    try { return JSON.parse(body); } catch { throw new Error('listDevices: response is not JSON: ' + redactSensitiveText(body.slice(0, 200))); }
   } finally {
     if (ownSigner) signer.close?.();
   }
@@ -101,9 +105,13 @@ export async function dispatch({
     ...(conversationId ? { conversationId } : {}),
     ...(payloadOptions || {}),
   };
+  const macProfile = ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase());
   const cookieHeader = cookieHeaderOf(cookies, process.env);
   let ownSigner = false;
-  if (!signer) { signer = await createSigner(); ownSigner = true; }
+  if (!signer || (macProfile && signer.platform !== 'mac')) {
+    signer = await createSigner(macProfile ? { platform: 'mac' } : {});
+    ownSigner = true;
+  }
 
   const startedAt = Date.now();
   const ac = new AbortController();
@@ -133,24 +141,31 @@ export async function dispatch({
     if (!/[?&]a_bogus=/.test(signedUrl)) throw new Error('dispatch: signer did not append a_bogus');
 
     const targetUrl = absoluteUrl(signedUrl, baseUrl);
+    const requestHeaders = macProfile ? {
+      'content-type': 'application/json; encoding=utf-8',
+      'agw-js-conv': 'str',
+      'user-agent': signer.ua || DEFAULT_UA,
+      cookie: cookieHeader,
+      accept: 'text/event-stream',
+    } : {
+      'content-type': 'application/json',
+      'agw-js-conv': 'str, str',
+      'user-agent': signer.ua || DEFAULT_UA,
+      cookie: cookieHeader,
+      referer: 'chrome://doubao-chat/',
+      'x-flow-trace': crypto.randomUUID(),
+      accept: 'text/event-stream',
+    };
     const resp = await fetchImpl(targetUrl, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'agw-js-conv': 'str, str',
-        'user-agent': signer.ua || DEFAULT_UA,
-        cookie: cookieHeader,
-        referer: 'chrome://doubao-chat/',
-        'x-flow-trace': crypto.randomUUID(),
-        accept: 'text/event-stream',
-      },
+      headers: requestHeaders,
       body,
       signal: ac.signal,
     });
     status = resp.status;
     if (!resp.ok) {
       const errBody = await resp.text().catch(() => '');
-      throw new DcdHttpError(status, errBody, targetUrl);
+      throw new DcdHttpError(status, errBody, targetUrl, resp.headers);
     }
 
     const parser = new SseParser((ev) => {
@@ -185,7 +200,7 @@ export async function dispatch({
     parser.end();
 
     if (!state.events.SSE_ACK) {
-      throw new Error('dispatch: response had no SSE_ACK (not a valid completion stream); status=' + status + ' body=' + String(raw).slice(0, 500));
+      throw new Error('dispatch: response had no SSE_ACK (not a valid completion stream); status=' + status + ' body=' + redactSensitiveText(String(raw).slice(0, 500)));
     }
 
     return {

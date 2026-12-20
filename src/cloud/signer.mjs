@@ -7,6 +7,8 @@ import { ensureBdmsSdk } from './sdk.mjs';
 
 export const DEFAULT_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.40.20';
+export const MAC_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.40.20';
 
 // 和 chat.js 里调用 window.bdms.init 的参数保持一致（pageId/paths/ic/ddrt 是页面里的真实值）
 export const BDMS_INIT = {
@@ -43,7 +45,9 @@ function extractVyeBody(code) {
  * @returns {Promise<{sign: (pathAndQuery: string, init?: {method?: string, headers?: Record<string,string>, body?: string}) => Promise<{url: string, method: string, headers: Record<string,string>, body: string|undefined}>, close: () => void, window: any, ua: string}>}
  */
 export async function createSigner(options = {}) {
-  const ua = options.ua || DEFAULT_UA;
+  const platform = String(options.platform || process.env.DCD_DESKTOP_PLATFORM || 'windows').toLowerCase();
+  const isMac = platform === 'mac' || platform === 'macos';
+  const ua = options.ua || (isMac ? MAC_UA : DEFAULT_UA);
   const sdkPath = await ensureBdmsSdk(options);
   const sdkCode = fs.readFileSync(sdkPath, 'utf8');
 
@@ -63,7 +67,7 @@ export async function createSigner(options = {}) {
   w.TextDecoder = globalThis.TextDecoder;
 
   def(w.navigator, 'userAgent', ua);
-  def(w.navigator, 'platform', 'Win32');
+  def(w.navigator, 'platform', isMac ? 'MacIntel' : 'Win32');
   def(w.navigator, 'language', 'zh-CN');
   def(w.navigator, 'languages', ['zh-CN', 'zh']);
   def(w.navigator, 'hardwareConcurrency', 8);
@@ -71,7 +75,7 @@ export async function createSigner(options = {}) {
   def(w.navigator, 'maxTouchPoints', 0);
   def(w.navigator, 'webdriver', false);
   def(w.navigator, 'vendor', 'Google Inc.');
-  def(w.navigator, 'userAgentData', { brands: [{ brand: 'Chromium', version: '147' }, { brand: 'Google Chrome', version: '147' }], mobile: false, platform: 'Windows', getHighEntropyValues: async () => ({}) });
+  def(w.navigator, 'userAgentData', { brands: [{ brand: 'Chromium', version: '147' }, { brand: 'Google Chrome', version: '147' }], mobile: false, platform: isMac ? 'macOS' : 'Windows', getHighEntropyValues: async () => ({}) });
   def(w.navigator, 'connection', { effectiveType: '4g', rtt: 50, downlink: 10, saveData: false, type: 'wifi' });
   def(w, 'chrome', { runtime: {}, loadTimes() {}, csi() {} });
   def(w, 'isSecureContext', true);
@@ -123,5 +127,5 @@ export async function createSigner(options = {}) {
     };
   }
 
-  return { sign, window: w, ua, close: () => { try { w.close(); } catch { /* ignore */ } } };
+  return { sign, window: w, ua, platform: isMac ? 'mac' : 'windows', close: () => { try { w.close(); } catch { /* ignore */ } } };
 }

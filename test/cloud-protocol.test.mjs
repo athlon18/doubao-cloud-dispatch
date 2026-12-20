@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPayload, buildQuery, resolveTarget } from '../src/protocol.mjs';
-import { parseCookieText, normalizeCookieInput } from '../src/cookies.mjs';
+import { buildPayload, buildQuery, resolveTarget } from '../src/cloud/protocol.mjs';
+import { parseCookieText, normalizeCookieInput } from '../src/cloud/cookies.mjs';
 
 test('buildPayload: 新工作任务（工作模式）结构与目标设备字段', () => {
   const p = buildPayload('跑一下 hostname', {});
@@ -124,6 +124,31 @@ test('buildQuery: 桌面端 query 参数', () => {
   const q2 = buildQuery({ msToken: 'abc', webTabId: 'tab-1' });
   assert.equal(q2.msToken, 'abc');
   assert.equal(q2.web_tab_id, 'tab-1');
+});
+
+test('buildQuery: 豆包 2 macOS Worklet profile 参数', () => {
+  const q = buildQuery({
+    clientProfile: 'mac',
+    clientDeviceId: '2861383456918528',
+    clientIid: '982284124832488',
+  });
+  assert.equal(q.aid, '582478');
+  assert.equal(q.real_aid, '582478');
+  assert.equal(q.device_id, '2861383456918528');
+  assert.equal(q.iid, '982284124832488');
+  assert.equal(q.channel, 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos');
+  assert.equal(q.runtime, 'web');
+  assert.equal(q.runtime_version, '3.49.14');
+  assert.equal(q.pc_version, '2.40.20');
+  assert.equal(q.doubao_pc_version, '2.40.20');
+  assert.equal(q.chromium_version, '147.0.7727.149');
+  assert.equal(q.device_platform, 'web');
+  assert.equal(q.doubao_device_platform, 'desktop');
+  assert.equal(q.web_platform, 'desktop');
+  assert.equal(q.client_platform, 'pc_client');
+  assert.equal(q.fp, 'verify_2861383456918528');
+  assert.equal('os' in q, false);
+  assert.equal('web_tab_id' in q, false);
 });
 
 test('cookies: 解析三种输入形态', () => {

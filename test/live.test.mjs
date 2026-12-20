@@ -1,7 +1,7 @@
 // 真实网络测试：默认跳过。需要已配置 cookie 时运行：DCD_LIVE=1 node --test test/live.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dispatch, createSigner } from '../src/index.mjs';
+import { dispatch, createSigner } from '../src/cloud/index.mjs';
 
 const live = process.env.DCD_LIVE === '1';
 

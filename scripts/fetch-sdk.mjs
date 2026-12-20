@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 预拉取并校验 bdms-sdk.js 到缓存目录（~/.cache/doubao-cloud-dispatch）
-import { ensureBdmsSdk, BDMS_SDK_URL, BDMS_SDK_SHA256 } from '../src/sdk.mjs';
+import { ensureBdmsSdk, BDMS_SDK_URL, BDMS_SDK_SHA256 } from '../src/cloud/sdk.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
