@@ -494,7 +494,7 @@ export function createQrLoginManager({
         session.expiresAt = Math.min(session.expiresAt, upstreamExpire * 1000);
       }
       session.status = 'waiting_scan';
-      session.message = '请使用豆包 App 扫码登录';
+      session.message = '请使用豆包或飞书 App 扫码登录';
       logInfo(`start ok id=${shortId(session.id)} expiresIn=${Math.max(0, Math.round((session.expiresAt - now()) / 1000))}s imageBytes=${b64.length}`);
       return publicView(session);
     } catch (err) {
@@ -565,7 +565,7 @@ export function createQrLoginManager({
         const status = rawStatus;
         if (status === 'new') {
           session.status = 'waiting_scan';
-          session.message = '请使用豆包 App 扫码登录';
+          session.message = '请使用豆包或飞书 App 扫码登录';
         } else if (status === 'scanned') {
           session.status = 'scanned';
           session.message = '已扫码，请在手机上确认登录';
