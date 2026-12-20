@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { createSigner, DEFAULT_UA } from './signer.mjs';
 import { loadCookies, normalizeCookieInput } from './cookies.mjs';
 import { buildPayload, buildQuery } from './protocol.mjs';
-import { SseParser, ReplyAccumulator } from './sse.mjs';
+import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
 import { redactSensitiveText } from './redact.mjs';
 
 export const BASE_URL = 'https://www.doubao.com';
@@ -200,6 +200,13 @@ export async function dispatch({
     parser.end();
 
     if (!state.events.SSE_ACK) {
+      const streamErr = findStreamError(raw);
+      if (streamErr) {
+        const err = new Error(`dispatch: stream error ${streamErr.code}: ${redactSensitiveText(streamErr.message)}; status=${status} body=${redactSensitiveText(String(raw).slice(0, 500))}`);
+        err.code = streamErr.code;
+        err.status = status;
+        throw err;
+      }
       throw new Error('dispatch: response had no SSE_ACK (not a valid completion stream); status=' + status + ' body=' + redactSensitiveText(String(raw).slice(0, 500)));
     }
 

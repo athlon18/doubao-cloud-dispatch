@@ -23,7 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildMobilePayload, buildMobileHeaders, buildMobileQueryEntries, signIosTicketGuardHeaders } from './mobile-protocol.mjs';
-import { SseParser, ReplyAccumulator } from './sse.mjs';
+import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
 import { DcdHttpError, DcdTimeoutError } from './dispatch.mjs';
 import { redactSensitiveText } from './redact.mjs';
 
@@ -248,19 +248,6 @@ export function saveMobileOfflineBundle(bundle, { file, env = process.env } = {}
   return target;
 }
 
-function findStreamError(raw) {
-  // STREAM_ERROR 的 data 是 JSON：{"error_code":710022002,"error_msg":"..."}
-  const re = /"error_code"\s*:\s*(\d+)[^}]*?"error_msg"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
-  let m; let last = null;
-  while ((m = re.exec(raw))) {
-    let msg = m[2];
-    try { msg = JSON.parse('"' + msg + '"'); } catch { /* 保留原文 */ }
-    last = { code: Number(m[1]), message: msg };
-  }
-  if (last) return last;
-  const m2 = raw.match(/"error_code"\s*:\s*(\d+)/);
-  return m2 ? { code: Number(m2[1]), message: raw.slice(Math.max(0, m2.index - 40), m2.index + 160) } : null;
-}
 
 /**
  * 用脱机会话包发一次原生 /chat/completion 请求。
