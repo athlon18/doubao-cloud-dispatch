@@ -1,12 +1,11 @@
 {
   "name": "doubao-cloud-dispatch",
-  "version": "0.3.0",
-  "description": "Independent Doubao cloud runtime with OpenAI Responses API gateway and unified official CLI multi-account governance",
+  "version": "0.4.0",
+  "description": "Independent Doubao cloud runtime with OpenAI Responses API gateway and unified DCD official CLI multi-account governance",
   "type": "module",
   "bin": {
     "doubao-cloud-gateway": "bin/doubao-cloud-gateway.mjs",
     "doubao-ext": "bin/doubao-ext.mjs",
-    "doubao-official": "bin/doubao-official.mjs",
     "dcd": "bin/dcd.mjs",
     "doubao-local-ext": "bin/doubao-local-ext"
   },

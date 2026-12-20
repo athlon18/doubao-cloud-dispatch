@@ -1,4 +1,4 @@
-// 官方豆包 CLI 多账号治理命令行：status / check / update / restart / guard。
+// DCD 官方豆包 CLI 多账号治理能力：dcd official status/check/update/restart/guard。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,19 +12,18 @@ import { runGuard } from './guard.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_JSON = path.resolve(__dirname, '../../package.json');
 
-export const HELP = `doubao-official — 官方豆包 CLI 多账号治理（独立模块）
+export const HELP = `dcd official — 官方豆包 CLI 多账号治理（DCD 子命令）
 
 Usage:
-  doubao-official status [--account <name>] [--json] [--no-latest] [--no-online]
-  doubao-official check [--account <name>] [--json]
-  doubao-official update [--account <name> | --all] [--dry-run] [--auto]
-                         [--wait-idle <sec>] [--json]
-  doubao-official restart [--account <name> | --all] [--json]
-  doubao-official guard <account>
+  dcd official status [--account <name>] [--json] [--no-latest] [--no-online]
+  dcd official check [--account <name>] [--json]
+  dcd official update [--account <name> | --all] [--dry-run] [--auto]
+                      [--wait-idle <sec>] [--json]
+  dcd official restart [--account <name> | --all] [--json]
+  dcd official guard <account>
 
 Options:
-  --config <path>       账号配置文件（默认 /etc/doubao-cloud-dispatch/official-cli.json，
-                        或 ~/.config/doubao-cloud-dispatch/official-cli.json）
+  --config <path>       账号配置文件（默认仓库内 config/official-cli.json）
   --account <name>      只操作指定账号
   --all                 操作全部账号
   --json                JSON 输出
@@ -37,12 +36,12 @@ Options:
   --version             显示版本
 
 Guard:
-  由 systemd 调用：doubao-official guard <account>
-  根据账号配置守护官方 CLI 服务并检测在线心跳；有任务时避免强杀。
+  由 systemd 调用：dcd official guard <account>
+  根据账号配置守护官方 CLI 服务并检测在线状态；有任务时避免强杀。
 
 Environment:
   DCD_OFFICIAL_CONFIG       账号配置文件路径
-  DCD_OFFICIAL_LOCK_FILE    升级互斥锁（默认 /run/lock/doubao-official-update.lock）
+  DCD_OFFICIAL_LOCK_FILE    升级互斥锁（默认仓库内 var/run/official-cli-update.lock）
 `;
 
 export function parseOfficialArgs(argv) {
@@ -114,13 +113,13 @@ export async function runOfficialCli(argv, deps = {}) {
   const err = deps.stderr || console.error;
 
   if (opts.help) { out(HELP.trimEnd()); return 0; }
-  if (opts.version) { out(`doubao-official ${packageVersion()}`); return 0; }
+  if (opts.version) { out(`dcd official ${packageVersion()}`); return 0; }
 
   const config = loadOfficialConfig({ file: opts.configFile });
 
   if (opts.command === 'guard') {
     const accountName = opts.account || opts.accountPositional;
-    if (!accountName) throw new Error('guard requires an account name: doubao-official guard <account>');
+    if (!accountName) throw new Error('guard requires an account name: dcd official guard <account>');
     const [account] = selectAccounts(config, { account: accountName });
     if (deps.runGuard) return await deps.runGuard(account, config, opts);
     const controller = new AbortController();
@@ -158,11 +157,12 @@ export async function runOfficialCli(argv, deps = {}) {
           action: latest ? (needsUpdate(versions, latest) ? 'update-available' : 'current') : 'unknown',
         });
       } else {
-        rows.push(accountStatus(account, config, {
+        rows.push(await accountStatus(account, config, {
           latest: latest || undefined,
           includeOnline,
           includeLatest: false,
           run: deps.run,
+          fetchImpl: deps.fetchImpl,
         }));
         if (!latest && latestError && rows[rows.length - 1]) rows[rows.length - 1].latestError = latestError;
       }

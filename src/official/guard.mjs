@@ -147,7 +147,7 @@ export async function runGuard(account, config, {
     const rows = getProcessTable({ run });
     service = queryService(account, config, { run, rows });
     const busy = findBusyTasks(account, rows);
-    const online = checkOnline(account, config, { rows, run, now: new Date(nowFn()) });
+    const online = await checkOnline(account, config, { rows, run, now: new Date(nowFn()) });
     const decision = evaluateGuard(account, {
       service,
       online,

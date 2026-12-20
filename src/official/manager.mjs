@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { compareVersions, isNewerVersion, normalizeVersion } from './version.mjs';
+import { DEFAULT_LOCK_FILE } from './config.mjs';
+import { checkHeadlessDeviceOnline } from './online.mjs';
 
 export function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -350,29 +352,22 @@ export function heartbeatOnline(account, {
   };
 }
 
-export function checkOnline(account, config, {
+export async function checkOnline(account, config, {
   rows,
   now = new Date(),
   run,
   readTail = readFileTail,
+  fetchImpl,
 } = {}) {
   const check = account.onlineCheck || { type: 'none' };
   if (check.type === 'none') return { status: 'SKIPPED', detail: 'online check disabled' };
   if (check.type === 'log-heartbeat') return heartbeatOnline(account, { rows, now, readTail });
-
-  if (check.type === 'command') {
-    const command = [...check.command];
-    if (command[0] === 'node') command[0] = resolveNodeBinary(config);
-    const result = execCommand(command[0], command.slice(1), {
-      timeoutMs: check.timeoutMs || 25000,
-      run,
-    });
-    const line = `${result.stdout}\n${result.stderr}`.split(/\r?\n/u).map((x) => x.trim()).find(Boolean) || '';
-    if (line.includes(check.passOutput || 'ONLINE')) {
-      return { status: 'ONLINE', detail: line.slice(0, 240), code: result.code };
+  if (check.type === 'headless-device') {
+    try {
+      return await checkHeadlessDeviceOnline(account, { fetchImpl, nowMs: now.getTime() });
+    } catch (error) {
+      return { status: 'UNKNOWN', detail: `headless online check failed: ${String(error?.message || error).slice(0, 220)}` };
     }
-    if (/OFFLINE/u.test(line)) return { status: 'OFFLINE', detail: line.slice(0, 240), code: result.code };
-    return { status: 'UNKNOWN', detail: (line || `command exited ${result.code}`).slice(0, 240), code: result.code };
   }
   return { status: 'UNKNOWN', detail: `unsupported online check: ${check.type}` };
 }
@@ -418,12 +413,13 @@ export function acquireUpdateLock(file, { timeoutMs = 0, staleMs = 60 * 60 * 100
   }
 }
 
-export function accountStatus(account, config, {
+export async function accountStatus(account, config, {
   latest,
   includeOnline = true,
   includeLatest = true,
   run,
   now = new Date(),
+  fetchImpl,
 } = {}) {
   const versions = readAccountVersions(account);
   let latestVersion = latest || null;
@@ -435,7 +431,7 @@ export function accountStatus(account, config, {
   const service = queryService(account, config, { run });
   const busyTasks = findBusyTasks(account, service.rows);
   const online = includeOnline
-    ? checkOnline(account, config, { rows: service.rows, now, run })
+    ? await checkOnline(account, config, { rows: service.rows, now, run, fetchImpl })
     : { status: 'SKIPPED', detail: 'disabled by flag' };
   let action = 'unknown';
   if (latestVersion) action = needsUpdate(versions, latestVersion) ? 'update-available' : 'current';
@@ -559,7 +555,7 @@ export function updateAccount(account, config, {
     return { account: account.name, status: 'would-update', before, latest };
   }
 
-  const effectiveLock = lockFile || process.env.DCD_OFFICIAL_LOCK_FILE || '/run/lock/doubao-official-update.lock';
+  const effectiveLock = lockFile || process.env.DCD_OFFICIAL_LOCK_FILE || DEFAULT_LOCK_FILE;
   const release = acquireUpdateLock(effectiveLock, { timeoutMs: 0 });
   let stopError = null;
   let serviceWasStopped = false;

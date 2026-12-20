@@ -10,12 +10,11 @@
       "home": "/root",
       "cli": "/usr/local/bin/doubao",
       "service": "doubao-work.service",
-      "logFile": "/var/log/doubao-official-account1.log",
       "onlineCheck": {
-        "type": "command",
-        "command": ["node", "/path/to/device-online-check.mjs"],
-        "passOutput": "ONLINE",
-        "timeoutMs": 25000
+        "type": "headless-device",
+        "sessionFile": "/root/.config/doubao-cli/headless/session.json",
+        "deviceId": "device-id",
+        "deviceName": "device-name"
       },
       "checkIntervalSec": 30,
       "restartCooldownSec": 60,
@@ -24,11 +23,10 @@
     },
     {
       "name": "account2",
-      "user": "db2",
-      "home": "/data/doubao_acct2",
-      "cli": "/data/doubao_acct2/.local/bin/doubao",
+      "user": "doubao2",
+      "home": "/home/doubao2",
+      "cli": "/home/doubao2/.local/bin/doubao",
       "service": "doubao-work2.service",
-      "logFile": "/var/log/doubao-official-account2.log",
       "onlineCheck": {
         "type": "log-heartbeat",
         "event": "cli_dispatch_authorization",

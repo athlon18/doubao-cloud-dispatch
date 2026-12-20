@@ -1,23 +1,27 @@
 // 官方豆包 CLI 多账号治理配置：路径推导、账号校验与配置加载。
-// 机器相关的账号定义放在 /etc/doubao-cloud-dispatch/official-cli.json 或 DCD_OFFICIAL_CONFIG，
-// 仓库只提交脱敏示例，避免把本地账号信息带进公开代码。
+// 本机配置默认放在仓库内 config/official-cli.json（已 gitignore），
+// 可用 --config 或 DCD_OFFICIAL_CONFIG 覆盖；仓库只提交脱敏示例。
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const OFFICIAL_DIR = path.dirname(fileURLToPath(import.meta.url));
+export const REPO_ROOT = path.resolve(OFFICIAL_DIR, '../..');
+export const LOCAL_CONFIG_FILE = path.join(REPO_ROOT, 'config', 'official-cli.json');
+export const LOCAL_VAR_DIR = path.join(REPO_ROOT, 'var');
+export const DEFAULT_LOCK_FILE = path.join(LOCAL_VAR_DIR, 'run', 'official-cli-update.lock');
 
 export const DEFAULT_PACKAGE = '@bytedance/doubao-cli';
 export const DEFAULT_REGISTRY = 'https://registry.npmjs.org/';
-export const SYSTEM_CONFIG_FILE = '/etc/doubao-cloud-dispatch/official-cli.json';
 
-export function userConfigFile(home = os.homedir()) {
-  return path.join(home, '.config', 'doubao-cloud-dispatch', 'official-cli.json');
+export function defaultLogFile(accountName) {
+  return path.join(LOCAL_VAR_DIR, 'log', `official-cli-${accountName}.log`);
 }
 
 export function resolveConfigPath({ file, env = process.env } = {}) {
   if (file) return path.resolve(file);
   if (env.DCD_OFFICIAL_CONFIG) return path.resolve(env.DCD_OFFICIAL_CONFIG);
-  if (fs.existsSync(SYSTEM_CONFIG_FILE)) return SYSTEM_CONFIG_FILE;
-  return userConfigFile();
+  return LOCAL_CONFIG_FILE;
 }
 
 export function resolveRealPath(file) {
@@ -55,25 +59,32 @@ export function deriveNpmPrefix(packageDir) {
   return path.dirname(libDir);
 }
 
-function normalizeOnlineCheck(raw, name) {
+function normalizeOnlineCheck(raw, name, { configHome, dataRoot }) {
   if (!raw) return { type: 'none' };
   const type = String(raw.type || 'none');
   if (type === 'none') return { type };
-  if (type === 'command') {
-    if (!Array.isArray(raw.command) || !raw.command.length) {
-      throw new Error(`official-cli account "${name}": onlineCheck.command must be a non-empty array`);
+  if (type === 'headless-device') {
+    const sessionFile = raw.sessionFile
+      ? path.resolve(String(raw.sessionFile))
+      : path.join(configHome, 'doubao-cli', 'headless', 'session.json');
+    const deviceId = raw.deviceId === undefined || raw.deviceId === null ? '' : String(raw.deviceId).trim();
+    const deviceName = raw.deviceName ? String(raw.deviceName).trim() : '';
+    if (!deviceId && !deviceName) {
+      throw new Error(`official-cli account "${name}": onlineCheck.headless-device requires deviceId or deviceName`);
     }
     return {
       type,
-      command: raw.command.map((part) => String(part)),
-      passOutput: String(raw.passOutput || 'ONLINE'),
-      timeoutMs: Number(raw.timeoutMs ?? 25000),
+      sessionFile,
+      deviceId,
+      deviceName,
+      aid: String(raw.aid || '1044603'),
+      timeoutMs: Number(raw.timeoutMs ?? 20000),
     };
   }
   if (type === 'log-heartbeat') {
     return {
       type,
-      logPattern: String(raw.logPattern || ''),
+      logPattern: String(raw.logPattern || path.join(dataRoot, 'logs', 'native', 'doubao-YYYYMMDD.log')),
       event: String(raw.event || 'cli_dispatch_authorization'),
       status: Number(raw.status ?? 200),
       maxAgeSec: Number(raw.maxAgeSec ?? 60),
@@ -106,10 +117,7 @@ export function normalizeAccount(raw, { index = 0 } = {}) {
   const configHome = raw.configHome ? path.resolve(String(raw.configHome)) : path.join(home, '.config');
   const dataRoot = path.join(dataHome, 'doubao_cli');
   const runtimeDir = path.join(dataRoot, 'app');
-  const onlineCheck = normalizeOnlineCheck(raw.onlineCheck, name);
-  if (onlineCheck.type === 'log-heartbeat' && !onlineCheck.logPattern) {
-    onlineCheck.logPattern = path.join(dataRoot, 'logs', 'native', 'doubao-YYYYMMDD.log');
-  }
+  const onlineCheck = normalizeOnlineCheck(raw.onlineCheck, name, { configHome, dataRoot });
 
   return {
     name,
@@ -125,7 +133,7 @@ export function normalizeAccount(raw, { index = 0 } = {}) {
     runtimeBinary: path.join(runtimeDir, 'current', 'doubao'),
     runtimeManifest: path.join(runtimeDir, 'current', 'manifest.json'),
     service: raw.service ? String(raw.service) : null,
-    logFile: raw.logFile ? path.resolve(String(raw.logFile)) : null,
+    logFile: raw.logFile ? path.resolve(String(raw.logFile)) : defaultLogFile(name),
     onlineCheck,
     checkIntervalSec: Number(raw.checkIntervalSec ?? 30),
     restartCooldownSec: Number(raw.restartCooldownSec ?? 60),
@@ -138,7 +146,7 @@ export function loadOfficialConfig({ file, env = process.env } = {}) {
   const configFile = resolveConfigPath({ file, env });
   if (!fs.existsSync(configFile)) {
     throw new Error(`official-cli config not found: ${configFile}\n` +
-      '请从 config/official-cli.example.json 复制一份，按本机账号修改路径，或用 --config / DCD_OFFICIAL_CONFIG 指定。');
+      '请从 config/official-cli.example.json 复制一份到仓库内 config/official-cli.json，按本机账号修改路径。');
   }
   let raw;
   try {
