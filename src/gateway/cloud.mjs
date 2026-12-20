@@ -1,5 +1,24 @@
 import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../cloud/index.mjs';
 
+export function parseModelAliases(spec = '') {
+  const aliases = {};
+  for (const raw of String(spec || '').split(',')) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    const eq = entry.indexOf('=');
+    if (eq <= 0 || eq === entry.length - 1) {
+      throw new Error(`invalid model alias entry: ${entry} (expected alias=model)`);
+    }
+    const alias = entry.slice(0, eq).trim();
+    const target = entry.slice(eq + 1).trim();
+    if (!alias || !target) {
+      throw new Error(`invalid model alias entry: ${entry} (expected alias=model)`);
+    }
+    aliases[alias] = target;
+  }
+  return aliases;
+}
+
 export function gatewayConfig(env = process.env) {
   const defaultModel = env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || 'person-deepseek-v4-1-flash-261017';
   const timeoutSec = Math.max(1, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '600', 10) || 600);
@@ -7,6 +26,7 @@ export function gatewayConfig(env = process.env) {
     host: env.HOST || '127.0.0.1',
     port: Number.parseInt(env.PORT || '18787', 10),
     defaultModel,
+    modelAliases: parseModelAliases(env.DOUBAO_GATEWAY_MODEL_ALIASES || ''),
     profile: env.DOUBAO_GATEWAY_PROFILE || env.DCD_CLIENT_PROFILE || 'auto',
     fallbackProfiles: env.DCD_FALLBACK_PROFILES || undefined,
     timeoutSec,
@@ -29,6 +49,24 @@ export function listGatewayModels(cfg) {
     created: 0,
     owned_by: 'doubao-cloud-dispatch',
   }));
+}
+
+export function resolveGatewayModel(cfg, requestedModel) {
+  const available = gatewayModelIds(cfg);
+  const requested = requestedModel == null ? '' : String(requestedModel).trim();
+  const aliases = cfg.modelAliases || {};
+  if (!requested) {
+    if (!available[0]) return { ok: false, requested: '', available, aliases };
+    return { ok: true, requested: '', model: available[0], alias: false, available, aliases };
+  }
+  if (available.includes(requested)) {
+    return { ok: true, requested, model: requested, alias: false, available, aliases };
+  }
+  const mapped = aliases[requested];
+  if (mapped && available.includes(mapped)) {
+    return { ok: true, requested, model: mapped, alias: true, available, aliases };
+  }
+  return { ok: false, requested, available, aliases };
 }
 
 /**

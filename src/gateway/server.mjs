@@ -4,7 +4,7 @@ import {
   buildGatewayPrompt, parseModelReply, newId, streamCompletedResponse,
   writeSseEvent, buildResponseObject, buildOutputItems,
 } from './responses.mjs';
-import { cloudChat, gatewayConfig, gatewayModelIds, listGatewayModels } from './cloud.mjs';
+import { cloudChat, gatewayConfig, gatewayModelIds, listGatewayModels, resolveGatewayModel } from './cloud.mjs';
 
 function loadApiKey(cfg) {
   if (cfg.apiKey) return cfg.apiKey;
@@ -50,6 +50,12 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console } 
   const apiKey = loadApiKey(cfg);
   const modelIds = gatewayModelIds(cfg);
   const defaultModel = modelIds[0] || '';
+  const modelAliases = cfg.modelAliases || {};
+  for (const [alias, target] of Object.entries(modelAliases)) {
+    if (!modelIds.includes(target)) {
+      throw new Error(`gateway model alias '${alias}' points to unconfigured model '${target}'`);
+    }
+  }
 
   const server = http.createServer(async (req, res) => {
     const startedAt = Date.now();
@@ -61,8 +67,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console } 
     try {
       if (req.method === 'GET' && (path === '/health' || path === '/v1/health')) {
         return sendJson(res, 200, {
-          ok: true, service: 'doubao-cloud-gateway', model: defaultModel, models: modelIds, profile: cfg.profile,
-          uptimeSec: Math.round(process.uptime()),
+          ok: true, service: 'doubao-cloud-gateway', model: defaultModel, models: modelIds,
+          aliases: modelAliases, profile: cfg.profile, uptimeSec: Math.round(process.uptime()),
         });
       }
 
@@ -81,17 +87,19 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console } 
         let body;
         try { body = JSON.parse(raw); } catch { return sendJson(res, 400, { error: { message: 'invalid JSON body', type: 'invalid_request_error' } }); }
         if (!body || typeof body !== 'object') return sendJson(res, 400, { error: { message: 'body must be a JSON object', type: 'invalid_request_error' } });
-        const requestedModel = body.model == null ? '' : String(body.model).trim();
-        const model = requestedModel || defaultModel;
-        if (!modelIds.includes(model)) {
+        const route = resolveGatewayModel(cfg, body.model);
+        if (!route.ok) {
+          logger.log(`[gateway] ${reqId} POST /v1/responses rejected model=${route.requested || '(empty)'}: not configured`);
           return sendJson(res, 400, {
             error: {
-              message: `model '${model}' is not available on this gateway; available models: ${modelIds.join(', ') || '(none configured)'}`,
+              message: `model '${route.requested}' is not available on this gateway; available models: ${route.available.join(', ') || '(none configured)'}`,
               type: 'invalid_request_error',
               code: 'model_not_found',
             },
           });
         }
+        const model = route.model;
+        if (route.alias) logger.log(`[gateway] ${reqId} model alias ${route.requested} -> ${model}`);
         const id = newId('resp');
         const stream = body.stream === true;
         if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
@@ -156,6 +164,6 @@ export async function startGateway({ cfg = gatewayConfig(), logger = console } =
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
-  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (model=${gatewayModelIds(cfg)[0] || '(none)'}, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'})`);
+  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (model=${gatewayModelIds(cfg)[0] || '(none)'}, aliases=${Object.keys(cfg.modelAliases || {}).join(',') || '-'}, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'})`);
   return server;
 }

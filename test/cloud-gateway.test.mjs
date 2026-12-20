@@ -7,7 +7,7 @@ import {
   buildOutputItems,
   streamCompletedResponse,
 } from '../src/gateway/responses.mjs';
-import { gatewayModelIds, listGatewayModels } from '../src/gateway/cloud.mjs';
+import { gatewayConfig, gatewayModelIds, listGatewayModels, parseModelAliases, resolveGatewayModel } from '../src/gateway/cloud.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
 
 const tools = [
@@ -153,4 +153,31 @@ test('gateway rejects unconfigured models instead of silently passing them to cl
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+
+test('gateway model aliases resolve explicitly and must target configured models', () => {
+  const cfg = gatewayConfig({
+    DOUBAO_GATEWAY_MODEL: 'model-a',
+    DOUBAO_GATEWAY_MODEL_ALIASES: 'gpt-6.3-astra=model-a, codex-alias = model-a',
+  });
+  assert.deepEqual(cfg.modelAliases, { 'gpt-6.3-astra': 'model-a', 'codex-alias': 'model-a' });
+
+  const aliased = resolveGatewayModel(cfg, 'gpt-6.3-astra');
+  assert.equal(aliased.ok, true);
+  assert.equal(aliased.alias, true);
+  assert.equal(aliased.requested, 'gpt-6.3-astra');
+  assert.equal(aliased.model, 'model-a');
+
+  const direct = resolveGatewayModel(cfg, 'model-a');
+  assert.equal(direct.ok, true);
+  assert.equal(direct.alias, false);
+  assert.equal(direct.model, 'model-a');
+
+  assert.equal(resolveGatewayModel(cfg, 'unknown-model').ok, false);
+  assert.throws(() => parseModelAliases('bad-entry'), /invalid model alias/);
+  assert.throws(() => createGatewayServer({
+    cfg: { defaultModel: 'model-a', modelAliases: { alias: 'model-b' }, apiKey: 'k' },
+    logger: { log() {}, error() {} },
+  }), /unconfigured model 'model-b'/);
 });
