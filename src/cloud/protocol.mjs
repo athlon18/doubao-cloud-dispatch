@@ -1,32 +1,31 @@
 import { normalizeClientProfile, isMobileProfile, buildMobilePayload, buildMobileQuery, buildMobileQueryEntries, buildMobileHeaders } from './mobile-protocol.mjs';
 import { modelExtraParamsFor } from './model-profiles.mjs';
 // 豆包工作桌面端 /chat/completion 请求构造（新工作任务，工作模式）
-// 结构按 2026-12-19 在豆包工作客户端「新工作任务」页面抓到的真实请求复刻：
+// 结构按豆包工作客户端「新工作任务」请求样本复刻：
 //   - option.conversation_mode = 2 + aggregate_params.conversation_mode = "2"
 //   - option.conversation_init_option / conversation_init_ext
 //   - ext.conversation_init_option（字符串）+ ext.general_task_param（deferred sandbox 版本）
-// 所有可变项都走 opts / 环境变量覆盖。
+// 设备、客户端身份与路径全部通过 opts / 环境变量提供，仓库不内置任何实例信息。
 import crypto from 'node:crypto';
 
 const uuid = () => crypto.randomUUID();
+const DEFAULT_WORKSPACE = 'C:\\Users\\User\\Doubao\\chats\\default';
+const DEFAULT_AGENT_WORKSPACE = 'C:\\Users\\User\\AppData\\Local\\Doubao\\User Data\\Profile 1\\.doubao\\agent_mode\\workspace';
+const DEFAULT_SKILL_PATHS = 'C:\\Users\\User\\Doubao\\skills';
 
 export const DEFAULTS = {
-  // 要派单的目标设备（贾维斯 .11）
-  selectedDeviceId: '2108185145512795',
-  selectedAppId: 1072024,
-  // 本地客户端身份（会话归属的客户端；device_class=2）
+  selectedDeviceId: '',
+  selectedAppId: 0,
   clientAppId: 582478,
-  clientDeviceId: '3854264040480409',
-  deviceName: '3080',
-  botId: '7338286299411103781',
+  clientDeviceId: 'client-device-id',
+  deviceName: 'desktop',
+  botId: '',
   os: 'Windows',
-  homeDir: 'C:\\Users\\Administrator',
+  homeDir: 'C:\\Users\\User',
   pwshVersion: '7.6.4',
   pcVersion: '2.40.20',
   chromiumVersion: '147.0.7727.149',
   runtimeVersion: '3.50.3',
-  // 豆包 2 macOS（Chromium / Worklet Web Runtime）：runtime_version 3.49.14，
-  // channel 取 /Applications/Doubao 2.app 的本机渠道名；fp=verify_<device_id> 标识桌面端风控豁免来源。
   desktopMacRuntimeVersion: '3.49.14',
   desktopMacChannel: 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos',
   versionCode: '20800',
@@ -34,6 +33,12 @@ export const DEFAULTS = {
   reasoningEffort: 5,
   conversationMode: 2,
 };
+
+function resolveSkillPaths(opts, env) {
+  if (Array.isArray(opts.localSkillPaths)) return opts.localSkillPaths;
+  const raw = env.DCD_SKILL_PATHS || DEFAULT_SKILL_PATHS;
+  return raw.split(',').map((x) => x.trim()).filter(Boolean);
+}
 
 export function resolveTarget(opts = {}, env = process.env) {
   return {
@@ -66,16 +71,19 @@ export function buildPayload(text, opts = {}) {
   const nowSec = Math.floor(nowMs / 1000);
   const create = !opts.conversationId;
   const workTask = opts.workTask !== false;
+  const env = opts.env || process.env;
   const localDeviceId = t.clientDeviceId;
   const localAppId = t.clientAppId;
-  const workspace = opts.workspace || 'C:\\Users\\Administrator\\Doubao\\chats\\2026-12-19\\new-chat-4';
-  const agentWorkspace = opts.agentWorkspace || 'C:\\Users\\Administrator\\AppData\\Local\\Doubao\\User Data\\Profile 1\\.doubao\\agent_mode\\workspace';
+  const workspace = opts.workspace || env.DCD_WORKSPACE || DEFAULT_WORKSPACE;
+  const agentWorkspace = opts.agentWorkspace || env.DCD_AGENT_WORKSPACE || DEFAULT_AGENT_WORKSPACE;
+  const homeDir = opts.homeDir || env.DCD_HOME_DIR || DEFAULTS.homeDir;
+  const localSkillPaths = resolveSkillPaths(opts, env);
   const deviceClass = opts.deviceClass ?? 2;
   const taskInputJson = JSON.stringify({
     schema_version: 1,
     selected_device: { app_id: t.selectedAppId, device_id: String(t.selectedDeviceId), device_class: deviceClass },
     agents_md: { files: [], state: 2 },
-    home_dir: DEFAULTS.homeDir,
+    home_dir: homeDir,
     project_context: {},
     pwsh_version: DEFAULTS.pwshVersion,
     localConnectors: opts.localConnectors || [],
@@ -102,7 +110,7 @@ export function buildPayload(text, opts = {}) {
       enable_sandbox: true,
       os: DEFAULTS.os,
       shared_folder_path: [workspace, agentWorkspace],
-      agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: ['C:\\Users\\Administrator\\Doubao\\skills'] },
+      agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: localSkillPaths },
       client_env_id: clientEnvId,
       sandbox_id: 'sandbox-' + uuid(),
       workspace,
@@ -122,7 +130,7 @@ export function buildPayload(text, opts = {}) {
       enable_sandbox: true,
       os: DEFAULTS.os,
       shared_folder_path: [workspace],
-      agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: ['C:\\Users\\Administrator\\Doubao\\skills'] },
+      agent_workspace: { agent_workspace: agentWorkspace, local_skill_paths: localSkillPaths },
       client_env_id: clientEnvId,
       sandbox_id: 'deferred-sandbox-' + uuid(),
       workspace,

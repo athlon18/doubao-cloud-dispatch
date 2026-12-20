@@ -208,6 +208,8 @@ test('clearProfileCooldowns：按通道或全部清空冷却台账', () => {
   assert.throws(() => clearProfileCooldowns({ target: 'bogus', file }), /invalid cooldown target/u);
   assert.deepEqual(resolveProfileChain({ clientProfile: 'auto', env: { DCD_FALLBACK_PROFILES: 'mac,ios' } }).chain, ['mac', 'ios']);
   assert.deepEqual(resolveProfileChain({ clientProfile: 'desktop', fallbackProfiles: ['mac', 'ios'] }).chain, ['desktop', 'mac', 'ios']);
+  assert.deepEqual(resolveProfileChain({ clientProfile: 'auto', fallbackProfiles: [], env: {} }).chain, ['desktop', 'mac', 'ios', 'android']);
+  assert.deepEqual(resolveProfileChain({ clientProfile: 'auto', fallbackProfiles: [], env: { DCD_FALLBACK_PROFILES: 'desktop,ios' } }).chain, ['desktop', 'ios']);
 });
 
 test('dispatchWithFallback：桌面 710022004 → 自动切 iOS 设备桥并写入桌面冷却', async () => {

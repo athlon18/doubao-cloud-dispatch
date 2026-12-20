@@ -28,7 +28,7 @@ test('SSE 整体解析：ACK、增量文本(含 CHUNK_DELTA)、工具块、结�
   assert.equal(tools.length, 2);
   assert.equal(tools[0].type, 'generic_tool');
   assert.equal(tools[0].tool_name, 'manage_environment');
-  assert.equal(tools[0].title, '已切换到设备 · 贾维斯');
+  assert.equal(tools[0].title, '已切换到设备 · Demo Device');
   assert.equal(tools[0].is_finish, true);
   assert.equal(tools[1].type, 'file_operation');
   assert.equal(tools[1].title, '运行 hostname 命令');

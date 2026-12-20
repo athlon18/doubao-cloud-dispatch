@@ -24,7 +24,7 @@ data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_typ
 
 id: 5
 event: STREAM_CHUNK
-data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10024,"block_id":"dddddddd-0000-4000-8000-000000000004","content":{"generic_tool_block":{"status":4,"tool_name":"manage_environment","title":"已切换到设备 · 贾维斯"}},"is_finish":true,"patch_type":2},{"block_type":10019,"block_id":"eeeeeeee-0000-4000-8000-000000000005","content":{"file_operation_block":{"operation_type":1,"file_type":"shell","file_content_type":"shell","header":{"summary":"运行 hostname 命令"},"file_content":"export const command = \"hostname\";"}},"is_finish":true,"patch_type":1}]}}]}
+data: {"message_id":"66666666666666666","patch_op":[{"patch_object":1,"patch_type":1,"patch_value":{"content_block":[{"block_type":10024,"block_id":"dddddddd-0000-4000-8000-000000000004","content":{"generic_tool_block":{"status":4,"tool_name":"manage_environment","title":"已切换到设备 · Demo Device"}},"is_finish":true,"patch_type":2},{"block_type":10019,"block_id":"eeeeeeee-0000-4000-8000-000000000005","content":{"file_operation_block":{"operation_type":1,"file_type":"shell","file_content_type":"shell","header":{"summary":"运行 hostname 命令"},"file_content":"export const command = \"hostname\";"}},"is_finish":true,"patch_type":1}]}}]}
 
 id: 6
 event: STREAM_CHUNK

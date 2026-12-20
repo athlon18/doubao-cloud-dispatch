@@ -20,8 +20,8 @@ export function gatewayConfig(env = process.env) {
   };
 }
 
-export async function loadGatewayCatalog(catalogClient, { forceRefresh = false } = {}) {
-  const catalog = await catalogClient.getCatalog({ forceRefresh });
+export async function loadGatewayCatalog(catalogClient, { forceRefresh = false, cookies } = {}) {
+  const catalog = await catalogClient.getCatalog({ forceRefresh, ...(cookies ? { cookies } : {}) });
   return {
     ...catalog,
     models: workModeModels(catalog),
@@ -57,7 +57,7 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -87,6 +87,8 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       timeoutSec: cfg.timeoutSec,
       timeoutMs: cfg.timeoutSec * 1000,
       env,
+      ...(cookies ? { cookies } : {}),
+      ...(accountId ? { accountId } : {}),
       ...(typeof onEvent === 'function' ? { onEvent } : {}),
     });
     if (res?.ok === false) {
@@ -96,6 +98,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       text: String(res?.text ?? res?.brief ?? ''),
       meta: {
         profile: res?.profile || '',
+        accountId: res?.accountId || accountId || '',
         conversationId: res?.conversationId || null,
         durationMs: res?.durationMs ?? (Date.now() - startedAt),
         finishReason: res?.finishReason || '',

@@ -6,15 +6,15 @@
   "accounts": [
     {
       "name": "account1",
-      "user": "root",
-      "home": "/root",
+      "user": "doubao",
+      "home": "/home/doubao",
       "cli": "/usr/local/bin/doubao",
       "service": "doubao-work.service",
       "onlineCheck": {
         "type": "headless-device",
-        "sessionFile": "/root/.config/doubao-cli/headless/session.json",
-        "deviceId": "device-id",
-        "deviceName": "device-name"
+        "sessionFile": "/home/doubao/.config/doubao-cli/headless/session.json",
+        "deviceId": "<device-id>",
+        "deviceName": "<device-name>"
       },
       "checkIntervalSec": 30,
       "restartCooldownSec": 60,

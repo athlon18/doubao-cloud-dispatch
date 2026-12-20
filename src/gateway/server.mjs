@@ -10,6 +10,8 @@ import {
 import { cloudChat, gatewayConfig, listGatewayModels, loadGatewayCatalog, resolveGatewayModel } from './cloud.mjs';
 import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 import { streamGatewayChat } from './streaming.mjs';
+import { createAdminHandler } from '../admin/http.mjs';
+import { createAccountPoolChat, createAccountStats } from './account-pool.mjs';
 
 const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
 
@@ -46,11 +48,16 @@ function sendJson(res, status, obj) {
   res.end(body);
 }
 
-function authorized(req, apiKey) {
-  if (!apiKey) return true;
+function requestToken(req) {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : (req.headers['x-api-key'] || '');
-  return token === apiKey;
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : String(req.headers['x-api-key'] || '').trim();
+}
+
+function authorized(req, apiKeys) {
+  const keys = (apiKeys || []).filter(Boolean);
+  if (!keys.length) return false;
+  const token = requestToken(req);
+  return Boolean(token) && keys.includes(token);
 }
 
 function anthropicErrorType(status, type) {
@@ -103,13 +110,62 @@ function writeKeepAlive(res, ms = 15000) {
   return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, ms);
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = createModelCatalogClient() } = {}) {
-  const apiKey = loadApiKey(cfg);
-  const defaultModel = String(cfg.defaultModel || '').trim();
-  async function catalogModels(forceRefresh = false) {
-    const catalog = await loadGatewayCatalog(catalogClient, { forceRefresh });
-    return catalog.models;
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = createModelCatalogClient(), adminStore = null, accountStats = null } = {}) {
+  const legacyApiKey = loadApiKey(cfg);
+  const boundCfg = { host: cfg.host, port: cfg.port };
+  const stats = accountStats || createAccountStats();
+  const effectiveChat = adminStore
+    ? createAccountPoolChat({ baseChat: chat, store: adminStore, stats, logger })
+    : chat;
+
+  function getLiveConfig() {
+    if (!adminStore) return cfg;
+    const saved = adminStore.getGatewayConfig();
+    return { ...cfg, ...saved };
   }
+
+  function apiKeys() {
+    const list = [legacyApiKey];
+    if (adminStore) list.push(...adminStore.enabledApiKeys());
+    return [...new Set(list.filter(Boolean))];
+  }
+
+  function authConfigured() {
+    if (apiKeys().length) return true;
+    // Once keys exist in the console, disabling the last one must not silently open the gateway.
+    return Boolean(adminStore && adminStore.listKeys().keys.length);
+  }
+
+  async function catalogModels(forceRefresh = false) {
+    const accounts = adminStore ? adminStore.getEnabledAccounts() : [];
+    if (!accounts.length) {
+      const catalog = await loadGatewayCatalog(catalogClient, { forceRefresh });
+      return catalog.models;
+    }
+    let lastError = null;
+    for (const account of accounts) {
+      try {
+        const catalog = await loadGatewayCatalog(catalogClient, { forceRefresh, cookies: account.cookieHeader });
+        return catalog.models;
+      } catch (err) {
+        lastError = err;
+        logger.error?.(`[gateway] catalog account=${account.id} failed: ${err?.message || err}`);
+      }
+    }
+    throw lastError || new Error('no usable account for model catalog');
+  }
+
+  const adminHandler = adminStore ? createAdminHandler({
+    store: adminStore,
+    getLiveConfig,
+    getBoundConfig: () => boundCfg,
+    getModels: (forceRefresh) => catalogModels(forceRefresh),
+    getChat: () => effectiveChat,
+    getStats: () => stats,
+    getLegacyKeyConfigured: () => Boolean(legacyApiKey),
+    getCatalogForAccount: (cookies) => catalogClient.getCatalog({ forceRefresh: true, cookies }),
+    logger,
+  }) : null;
 
   const server = http.createServer(async (req, res) => {
     const startedAt = Date.now();
@@ -124,15 +180,28 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     const family = isMessages ? 'anthropic' : 'openai';
 
     try {
+      if (adminHandler && path === '/' && req.method === 'GET') {
+        res.writeHead(302, { location: '/admin' });
+        res.end();
+        return;
+      }
+      if (adminHandler && (path === '/admin' || path.startsWith('/api/admin'))) {
+        const handled = await adminHandler({ req, res, url, path });
+        if (handled) return;
+      }
+
+      const liveCfg = getLiveConfig();
+      server.requestTimeout = Math.max(60000, Number(liveCfg.timeoutSec || cfg.timeoutSec || 600) * 1000 + 30000);
       if (req.method === 'GET' && (path === '/health' || path === '/v1/health')) {
         return sendJson(res, 200, {
-          ok: true, service: 'doubao-cloud-gateway', model: defaultModel || null, catalog: 'dynamic',
-          protocols: SUPPORTED_PROTOCOLS, profile: cfg.profile, uptimeSec: Math.round(process.uptime()),
+          ok: true, service: 'doubao-cloud-gateway', model: liveCfg.defaultModel || null, catalog: 'dynamic',
+          protocols: SUPPORTED_PROTOCOLS, profile: liveCfg.profile, uptimeSec: Math.round(process.uptime()),
+          admin: Boolean(adminStore), accounts: adminStore ? adminStore.listAccounts().length : 0,
         });
       }
 
       const needsAuth = path.startsWith('/v1/') || ['/models', '/responses', '/chat/completions', '/messages', '/health'].includes(path);
-      if (needsAuth && !authorized(req, apiKey)) {
+      if (needsAuth && authConfigured() && !authorized(req, apiKeys())) {
         return sendProtocolError(res, 401, family, { message: 'invalid api key', type: 'authentication_error' });
       }
 
@@ -156,7 +225,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const raw = await readBody(req);
         const body = parseJsonBody(raw, 'openai', res);
         if (!body) return;
-        const route = resolveGatewayModel(cfg, body.model, await catalogModels());
+        const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 400, 'openai', {
@@ -180,8 +249,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           const keepalive = writeKeepAlive(res);
           try {
             await streamGatewayChat({
-              family: 'openai-responses', res, id, model, allowedTools: allowed, chat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg },
+              family: 'openai-responses', res, id, model, allowedTools: allowed, chat: effectiveChat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg },
               logger, reqId, path, startedAt,
             });
           } finally {
@@ -191,7 +260,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
+        const result = await effectiveChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const response = buildResponseObject(id, model, output);
@@ -206,7 +275,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (!Array.isArray(body.messages) || body.messages.length === 0) {
           return sendProtocolError(res, 400, 'openai', { message: 'messages: field required and must be a non-empty array', type: 'invalid_request_error' });
         }
-        const route = resolveGatewayModel(cfg, body.model, await catalogModels());
+        const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 400, 'openai', {
@@ -233,8 +302,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             await streamGatewayChat({
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true,
-              allowedTools: allowed, chat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg },
+              allowedTools: allowed, chat: effectiveChat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg },
               logger, reqId, path, startedAt,
             });
           } finally {
@@ -244,7 +313,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
+        const result = await effectiveChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg });
         const parsed = parseModelReply(result.text, allowed);
         const completion = buildChatCompletion({ id, model, parsed, created });
         logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
@@ -259,7 +328,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (validationError) {
           return sendProtocolError(res, 400, 'anthropic', { message: validationError, type: 'invalid_request_error' });
         }
-        const route = resolveGatewayModel(cfg, body.model, await catalogModels());
+        const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 404, 'anthropic', {
@@ -283,8 +352,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           const keepalive = writeKeepAlive(res);
           try {
             await streamGatewayChat({
-              family: 'anthropic', res, id, model, allowedTools: allowed, chat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg },
+              family: 'anthropic', res, id, model, allowedTools: allowed, chat: effectiveChat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg },
               logger, reqId, path, startedAt,
             });
           } finally {
@@ -294,7 +363,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await chat({ text: prompt, model, modelEntry: route.entry, cfg });
+        const result = await effectiveChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
         logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
@@ -312,18 +381,18 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     }
   });
 
-  server.requestTimeout = Math.max(60000, cfg.timeoutSec * 1000 + 30000);
+  server.requestTimeout = Math.max(60000, Number(getLiveConfig().timeoutSec || cfg.timeoutSec) * 1000 + 30000);
   server.headersTimeout = 30000;
   server.keepAliveTimeout = 65000;
-  return { server, apiKey };
+  return { server, apiKey: legacyApiKey };
 }
 
-export async function startGateway({ cfg = gatewayConfig(), logger = console } = {}) {
-  const { server, apiKey } = createGatewayServer({ cfg, logger });
+export async function startGateway({ cfg = gatewayConfig(), logger = console, adminStore = null, chat = cloudChat, catalogClient = createModelCatalogClient(), accountStats = null } = {}) {
+  const { server, apiKey } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
-  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (defaultModel=${cfg.defaultModel || '(catalog first)'}, catalog=dynamic, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
+  logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (defaultModel=${cfg.defaultModel || '(catalog first)'}, catalog=dynamic, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, admin=${adminStore ? '/admin' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
   return server;
 }

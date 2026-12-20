@@ -18,13 +18,13 @@ test('syncQoder updates only matching gateway provider models from dynamic list'
     providers: {
       other: { baseUrl: 'http://127.0.0.1:8686/v1', models: [] },
       custom: {
-        baseUrl: 'http://192.168.0.11:18787/v1', protocol: 'anthropic', apiKey: 'secret-value',
+        baseUrl: 'http://127.0.0.1:18787/v1', protocol: 'anthropic', apiKey: 'secret-value',
         model: 'old-model',
         models: [{ model: 'old-model', displayName: 'Old', contextWindow: 100000, maxOutputTokens: 4096, capabilities: { vision: false, thinking: { modes: [], supportsEffort: false, supportedEffortLevels: [] } } }],
       },
     },
   }));
-  const out = syncQoder({ models, gateway: 'http://192.168.0.11:18787', args: { settings: file } });
+  const out = syncQoder({ models, gateway: 'http://127.0.0.1:18787', args: { settings: file } });
   assert.equal(out.providerId, 'custom');
   assert.equal(out.count, 2);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));

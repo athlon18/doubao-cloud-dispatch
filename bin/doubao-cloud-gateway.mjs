@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { startGateway } from '../src/gateway/server.mjs';
 import { gatewayConfig } from '../src/gateway/cloud.mjs';
+import { createAdminStore } from '../src/admin/store.mjs';
 
 const argv = process.argv.slice(2);
 if (argv.includes('--help') || argv.includes('-h')) {
@@ -10,26 +11,22 @@ if (argv.includes('--help') || argv.includes('-h')) {
 Usage:
   doubao-cloud-gateway [--help] [--version]
 
-Endpoints (default http://127.0.0.1:18787/v1):
+Endpoints (default http://127.0.0.1:18787):
   GET  /health
+  GET  /admin                    built-in admin console (accounts, keys, config, status, test)
   GET  /v1/models
-  POST /v1/responses      OpenAI Responses API (stream or non-stream)
+  POST /v1/responses             OpenAI Responses API (stream or non-stream)
+  POST /v1/chat/completions      OpenAI Chat Completions API (stream or non-stream)
+  POST /v1/messages              Anthropic Messages API (stream or non-stream)
 
-Environment:
-  HOST, PORT                     listen address (default 127.0.0.1:18787)
-  DOUBAO_GATEWAY_API_KEY         bearer / x-api-key value; empty disables auth (localhost only)
-  DOUBAO_GATEWAY_API_KEY_FILE    read the API key from a file instead
-  DOUBAO_GATEWAY_MODEL / DCD_MODEL_KEY
-                                 cloud model_item_key (default person-deepseek-v4-1-flash-261017)
-  DOUBAO_GATEWAY_PROFILE         auto|desktop|mac|ios|android (default auto)
-  DCD_FALLBACK_PROFILES          comma list used by auto profile
-  DOUBAO_GATEWAY_TIMEOUT_SEC     upstream timeout seconds (default 600)
-  DCD_COOKIE_FILE / DCD_COOKIE   cloud credentials (shared with dcd)
-  DCD_STATE_FILE                 session state file (shared with dcd)
-  DCD_DEVICE_ID / DCD_APP_ID     default work-task target device (not used for normal chat)
-  DOUBAO_GATEWAY_DEBUG=1         log raw cloud replies
-  DOUBAO_GATEWAY_DUMP_REQUEST=<path>
-                                 dump the last incoming /v1/responses body (debug only)`);
+First run:
+  dcd setup                      generate local config, admin token and optional files
+
+Configuration:
+  ~/.config/doubao-cloud-dispatch/config.json    gateway + admin settings (or DCD_CONFIG_DIR)
+  ~/.config/doubao-cloud-dispatch/accounts.json  Doubao account cookie pool
+  ~/.config/doubao-cloud-dispatch/keys.json      gateway API keys
+  Legacy DOUBAO_GATEWAY_* / DCD_* environment variables remain supported as fallbacks.`);
   process.exit(0);
 }
 if (argv.includes('--version') || argv.includes('-v')) {
@@ -38,10 +35,14 @@ if (argv.includes('--version') || argv.includes('-v')) {
   process.exit(0);
 }
 
-const cfg = gatewayConfig(process.env);
+const adminStore = createAdminStore({ env: process.env });
+const envCfg = gatewayConfig(process.env);
+const cfg = adminStore.hasStoredConfig()
+  ? { ...envCfg, ...adminStore.getGatewayConfig() }
+  : envCfg;
 let server;
 try {
-  server = await startGateway({ cfg });
+  server = await startGateway({ cfg, adminStore });
 } catch (err) {
   console.error(`doubao-cloud-gateway: ${err?.message || err}`);
   process.exit(1);

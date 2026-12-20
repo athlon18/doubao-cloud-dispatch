@@ -219,24 +219,25 @@ test('evaluateGuard respects busy defer, offline threshold and restart cooldown'
 });
 
 test('buildAccountCommand sets account env and wraps tty with script', () => {
-  const account = { name: 'root', user: 'root', home: '/root', dataHome: '/root/.local/share', configHome: '/root/.config' };
-  const config = { nodeBin: '/data/opt/node/bin' };
+  const me = os.userInfo().username;
+  const account = { name: 'demo', user: me, home: '/home/demo', dataHome: '/home/demo/.local/share', configHome: '/home/demo/.config' };
+  const config = { nodeBin: '/opt/node/bin' };
   const cmd = buildAccountCommand(account, config, '/usr/local/bin/doubao', ['--service-status']);
   assert.equal(cmd.command, 'env');
-  assert.ok(cmd.args.includes('HOME=/root'));
-  assert.ok(cmd.args.includes('XDG_DATA_HOME=/root/.local/share'));
-  assert.ok(cmd.args.some((arg) => arg.startsWith('PATH=/data/opt/node/bin:')));
+  assert.ok(cmd.args.includes('HOME=/home/demo'));
+  assert.ok(cmd.args.includes('XDG_DATA_HOME=/home/demo/.local/share'));
+  assert.ok(cmd.args.some((arg) => arg.startsWith('PATH=/opt/node/bin:')));
   assert.equal(cmd.args.at(-2), '/usr/local/bin/doubao');
   assert.equal(cmd.args.at(-1), '--service-status');
   const tty = buildAccountCommand(account, config, '/usr/local/bin/doubao', ['update', '--yes'], { tty: true });
   assert.equal(tty.command, 'script');
   assert.equal(tty.args[0], '-qefc');
   assert.deepEqual(tty.args.slice(2), ['/dev/null']);
-  if (process.getuid?.() === 0 && os.userInfo().username === 'root') {
-    const other = { ...account, name: 'db2', user: 'db2', home: '/data/acct2' };
-    const dbCmd = buildAccountCommand(other, config, '/data/acct2/.local/bin/doubao', ['--service-status']);
-    assert.equal(dbCmd.command, 'runuser');
-    assert.deepEqual(dbCmd.args.slice(0, 3), ['-u', 'db2', '--']);
+  if (process.getuid?.() === 0) {
+    const other = { ...account, name: 'account2', user: 'account2', home: '/home/account2' };
+    const otherCmd = buildAccountCommand(other, config, '/home/account2/.local/bin/doubao', ['--service-status']);
+    assert.equal(otherCmd.command, 'runuser');
+    assert.deepEqual(otherCmd.args.slice(0, 3), ['-u', 'account2', '--']);
   }
 });
 

@@ -23,15 +23,15 @@ Usage:
 Runtime:
   local (default)           run prompt through local "doubao acp serve"
   cloud                     create/continue a Doubao Work cloud task and dispatch localTool
-                            to the selected device (e.g. 贾维斯 .11), with CLI-managed session state
+                            to the selected device, with CLI-managed session state
 
 Options:
   --runtime <local|cloud>   execution backend (default: local)
   --new                     start a new conversation
   --resume, -r <id>         continue an existing conversation
   -C, --workspace, --cwd    requested workspace directory (local runtime)
-  --device <id>             cloud target device id (default env DCD_DEVICE_ID or 贾维斯)
-  --app <id>                cloud target app id (default env DCD_APP_ID or 1072024)
+  --device <id>             cloud target device id (default: env DCD_DEVICE_ID)
+  --app <id>                cloud target app id (default: env DCD_APP_ID)
   --chat                    cloud runtime: use normal chat mode instead of work task (debug)
   --client-profile <p>      cloud runtime: auto|desktop|mac|ios|android (default auto; auto = desktop → mac → Android/iOS offline protocol; mac = Doubao 2 macOS Worklet profile)
   --fallback-profiles <csv> cloud runtime: comma list used by auto (default desktop,mac,ios,android; or env DCD_FALLBACK_PROFILES)

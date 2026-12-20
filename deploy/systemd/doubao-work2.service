@@ -1,14 +1,14 @@
 [Unit]
-Description=Doubao official CLI work service (account db2, keep device online)
+Description=Doubao official CLI work service (account2, keep device online)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Environment=HOME=/root
-Environment=PATH=/data/opt/node-v24.24.0-linux-x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-User=root
+Environment=HOME=/home/doubao
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+User=doubao
 Type=simple
-ExecStart=/data/opt/node-v24.24.0-linux-x64/bin/node /data/opt/doubao-cloud-dispatch/bin/dcd.mjs official guard db2
+ExecStart=/usr/bin/node /opt/doubao-cloud-dispatch/bin/dcd.mjs official guard db2
 Restart=always
 RestartSec=5
 

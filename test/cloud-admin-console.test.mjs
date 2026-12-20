@@ -1,0 +1,252 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createAdminStore } from '../src/admin/store.mjs';
+import { runAdminCli } from '../src/admin/cli.mjs';
+import { createGatewayServer } from '../src/gateway/server.mjs';
+
+const logger = { log() {}, error() {} };
+const COOKIE = 'sessionid=secret-cookie-value; sid_guard=xyz';
+
+function tempDir(prefix = 'dcd-admin-') {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function catalogRecorder() {
+  const calls = [];
+  const models = [{ id: 'model-a', name: 'Model A', modeId: '3', agentMode: 1, modeName: '工作', deepThink: 10001, extra: { total_window_size: '300000' } }];
+  return {
+    calls,
+    async getCatalog(args = {}) {
+      calls.push(args);
+      return { botId: 'test-bot', models: models.map((m) => ({ ...m })), fetchedAt: Date.now() };
+    },
+  };
+}
+
+test('admin store：配置文件 0600、管理员令牌只存哈希、账号/密钥 CRUD 不泄漏 Cookie', () => {
+  const dir = tempDir();
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  assert.equal(store.hasStoredConfig(), false);
+  assert.equal(store.adminConfigured(), false);
+  const token = store.setAdminToken('test-admin-token-123456');
+  assert.equal(store.adminConfigured(), true);
+  assert.equal(store.verifyAdmin('wrong'), false);
+  assert.equal(store.verifyAdmin(token), true);
+  assert.equal(fs.statSync(path.join(dir, 'config.json')).mode & 0o777, 0o600);
+  const rawConfig = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
+  assert.ok(!rawConfig.includes(token));
+  assert.ok(rawConfig.includes('scrypt$'));
+
+  const session = store.createSessionToken(3600);
+  assert.equal(store.verifySessionToken(session), true);
+  assert.equal(store.verifySessionToken('v1.1.x.bad'), false);
+
+  const acc = store.addAccount({ label: '主账号', cookie: COOKIE, primary: true });
+  assert.equal(acc.hasSession, true);
+  assert.equal(acc.cookieCount, 2);
+  assert.ok(!JSON.stringify(acc).includes('secret-cookie-value'));
+  const rawAccount = store.getAccount(acc.id);
+  assert.equal(rawAccount.cookieHeader, 'sessionid=secret-cookie-value; sid_guard=xyz');
+  assert.equal(fs.statSync(path.join(dir, 'accounts.json')).mode & 0o777, 0o600);
+  assert.throws(() => store.addAccount({ label: 'bad', cookie: 'foo=bar' }), /sessionid/);
+  const updated = store.updateAccount(acc.id, { cookie: 'sessionid=new-secret; a=b', label: '主号' });
+  assert.equal(updated.label, '主号');
+  assert.equal(updated.hasSession, true);
+  assert.ok(!JSON.stringify(updated).includes('new-secret'));
+  assert.equal(store.getAccount(acc.id).cookieHeader, 'sessionid=new-secret; a=b');
+
+  const key = store.addKey({ label: 'codex' });
+  assert.match(key.key, /^dcd_[A-Za-z0-9_-]{20,}$/);
+  assert.equal(store.enabledApiKeys().includes(key.key), true);
+  assert.equal(store.updateKey(key.id, { enabled: false }).key.enabled, false);
+  assert.equal(store.enabledApiKeys().includes(key.key), false);
+  assert.equal(store.removeKey(key.id), true);
+  assert.equal(store.removeAccount(acc.id), true);
+});
+
+test('dcd CLI：setup 一键生成配置/令牌/密钥并导入旧 Cookie，doctor --offline 通过', async () => {
+  const home = tempDir('dcd-cli-home-');
+  const configDir = path.join(home, '.config', 'doubao-cloud-dispatch');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'cookies.json'), JSON.stringify({ sessionid: 'legacy-secret-cookie', extra: '1' }), { mode: 0o600 });
+  const env = { ...process.env, HOME: home, DCD_CONFIG_DIR: configDir };
+  delete env.DOUBAO_GATEWAY_API_KEY;
+  delete env.DOUBAO_GATEWAY_API_KEY_FILE;
+  const out = [];
+  const err = [];
+  const code = await runAdminCli(['setup', '--host', '127.0.0.1', '--port', '19999', '--timeout', '77'], { env, stdout: (l) => out.push(String(l)), stderr: (l) => err.push(String(l)) });
+  assert.equal(code, 0);
+  const text = out.join('\n');
+  assert.match(text, /dcd_admin_[A-Za-z0-9_-]+/);
+  assert.match(text, /dcd_[A-Za-z0-9_-]{20,}/);
+  assert.match(text, /已导入豆包账号/);
+  assert.ok(!text.includes('legacy-secret-cookie'));
+  assert.equal(fs.existsSync(path.join(configDir, 'config.json')), true);
+  assert.equal(fs.existsSync(path.join(configDir, 'accounts.json')), true);
+  assert.equal(fs.existsSync(path.join(configDir, 'keys.json')), true);
+  const store = createAdminStore({ configDir, env });
+  assert.equal(store.getGatewayConfig().port, 19999);
+  assert.equal(store.getGatewayConfig().timeoutSec, 77);
+  assert.equal(store.listAccounts().length, 1);
+  assert.equal(store.listKeys().keys.length, 1);
+  const adminToken = text.match(/dcd_admin_[A-Za-z0-9_-]+/)[0];
+  assert.equal(store.verifyAdmin(adminToken), true);
+
+  const out2 = [];
+  const code2 = await runAdminCli(['setup'], { env, stdout: (l) => out2.push(String(l)), stderr: () => {} });
+  assert.equal(code2, 0);
+  const text2 = out2.join('\n');
+  assert.match(text2, /管理员令牌已存在/);
+  assert.match(text2, /已有 1 个网关 API 密钥/);
+  assert.equal(store.listKeys().keys.length, 1);
+  assert.equal(store.listAccounts().length, 1);
+
+  const out3 = [];
+  const code3 = await runAdminCli(['accounts', 'add', '--label', '备用', '--cookie', 'sessionid=backup-cookie'], { env, stdout: (l) => out3.push(String(l)), stderr: () => {} });
+  assert.equal(code3, 0);
+  assert.equal(store.listAccounts().length, 2);
+  assert.ok(!out3.join('\n').includes('backup-cookie'));
+  const out4 = [];
+  const code4 = await runAdminCli(['accounts', 'list'], { env, stdout: (l) => out4.push(String(l)), stderr: () => {} });
+  assert.equal(code4, 0);
+  assert.ok(!out4.join('\n').includes('backup-cookie'));
+  assert.ok(!out4.join('\n').includes('legacy-secret-cookie'));
+
+  const out5 = [];
+  const code5 = await runAdminCli(['keys', 'add', '--label', 'ci'], { env, stdout: (l) => out5.push(String(l)), stderr: () => {} });
+  assert.equal(code5, 0);
+  assert.match(out5.join('\n'), /dcd_[A-Za-z0-9_-]{20,}/);
+  assert.equal(store.listKeys().keys.length, 2);
+  const out6 = [];
+  const code6 = await runAdminCli(['config', 'set', '--default-model', 'model-x', '--profile', 'desktop', '--fallback-profiles', 'desktop,mac', '--timeout', '90'], { env, stdout: (l) => out6.push(String(l)), stderr: () => {} });
+  assert.equal(code6, 0);
+  assert.equal(store.getGatewayConfig().defaultModel, 'model-x');
+  assert.deepEqual(store.getGatewayConfig().fallbackProfiles, ['desktop', 'mac']);
+  assert.equal(store.getGatewayConfig().timeoutSec, 90);
+
+  const out7 = [];
+  const code7 = await runAdminCli(['doctor', '--offline'], { env, stdout: (l) => out7.push(String(l)), stderr: () => {} });
+  assert.equal(code7, 0);
+  assert.match(out7.join('\n'), /诊断完成：全部正常/);
+});
+
+test('管理后台 HTTP：登录会话、账号池、密钥鉴权、配置、状态与快速测试', async () => {
+  const dir = tempDir('dcd-http-');
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const adminToken = store.setAdminToken('test-admin-token-123456');
+  store.saveGatewayConfig({ defaultModel: 'model-a', timeoutSec: 5, profile: 'desktop' });
+  const catalog = catalogRecorder();
+  const chatCalls = [];
+  const chat = async (args) => {
+    chatCalls.push(args);
+    return { text: 'pong', meta: { profile: 'fake', accountLabel: args.accountId || '' } };
+  };
+  const cfg = { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '', profile: 'desktop', timeoutSec: 5 };
+  const { server } = createGatewayServer({ cfg, logger, chat, catalogClient: catalog, adminStore: store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  async function api(p, { method = 'GET', body, auth = true } = {}) {
+    const headers = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (auth && cookie) headers.cookie = cookie;
+    const res = await fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = text; }
+    return { res, data, text };
+  }
+  try {
+    const page = await api('/admin', { auth: false });
+    assert.equal(page.res.status, 200);
+    assert.match(page.text, /Doubao Cloud Dispatch/);
+    const root = await fetch(base + '/', { redirect: 'manual' });
+    assert.equal(root.status, 302);
+    assert.equal(root.headers.get('location'), '/admin');
+
+    assert.equal((await api('/api/admin/overview', { auth: false })).res.status, 401);
+    assert.equal((await api('/api/admin/session', { auth: false })).data.authenticated, false);
+    assert.equal((await api('/api/admin/login', { method: 'POST', body: { token: 'wrong' }, auth: false })).res.status, 401);
+    const login = await api('/api/admin/login', { method: 'POST', body: { token: adminToken }, auth: false });
+    assert.equal(login.res.status, 200);
+    cookie = String(login.res.headers.get('set-cookie') || '').split(';')[0];
+    assert.match(cookie, /^dcd_admin=/);
+    assert.equal((await api('/api/admin/session')).data.authenticated, true);
+
+    const overview = await api('/api/admin/overview');
+    assert.equal(overview.res.status, 200);
+    assert.equal(overview.data.counts.accounts, 0);
+    assert.equal(overview.data.gateway.defaultModel, 'model-a');
+    assert.ok(!JSON.stringify(overview.data).includes(adminToken));
+
+    // 未配置密钥前沿用旧行为：本机无鉴权。
+    const modelsOpen = await api('/v1/models', { auth: false });
+    assert.equal(modelsOpen.res.status, 200);
+    assert.equal(modelsOpen.data.data[0].id, 'model-a');
+
+    const added = await api('/api/admin/accounts', { method: 'POST', body: { label: '主账号', cookie: COOKIE } });
+    assert.equal(added.res.status, 201);
+    const accId = added.data.account.id;
+    assert.ok(!added.text.includes('secret-cookie-value'));
+    const list = await api('/api/admin/accounts');
+    assert.equal(list.data.accounts.length, 1);
+    assert.ok(!list.text.includes('secret-cookie-value'));
+
+    const testAcc = await api(`/api/admin/accounts/${accId}/test`, { method: 'POST' });
+    assert.equal(testAcc.data.ok, true);
+    assert.equal(testAcc.data.modelCount, 1);
+    assert.ok(catalog.calls.at(-1).cookies.includes('secret-cookie-value'));
+
+    const modelsAcct = await api('/api/admin/models');
+    assert.equal(modelsAcct.res.status, 200);
+    assert.equal(modelsAcct.data.models[0].id, 'model-a');
+    assert.ok(catalog.calls.at(-1).cookies.includes('secret-cookie-value'));
+
+    const keyAdded = await api('/api/admin/keys', { method: 'POST', body: { label: 'codex' } });
+    assert.equal(keyAdded.res.status, 201);
+    const apiKey = keyAdded.data.key.key;
+    assert.equal((await api('/v1/models', { auth: false })).res.status, 401);
+    const authed = await fetch(base + '/v1/models', { headers: { authorization: `Bearer ${apiKey}` } });
+    assert.equal(authed.status, 200);
+    const keyId = keyAdded.data.key.id;
+    const disabled = await api(`/api/admin/keys/${keyId}`, { method: 'PATCH', body: { enabled: false } });
+    assert.equal(disabled.data.key.enabled, false);
+    assert.equal((await fetch(base + '/v1/models', { headers: { authorization: `Bearer ${apiKey}` } })).status, 401);
+    await api(`/api/admin/keys/${keyId}`, { method: 'PATCH', body: { enabled: true } });
+    assert.equal((await fetch(base + '/v1/models', { headers: { authorization: `Bearer ${apiKey}` } })).status, 200);
+
+    const cfgGet = await api('/api/admin/config');
+    assert.equal(cfgGet.res.status, 200);
+    assert.equal(cfgGet.data.gateway.timeoutSec, 5);
+    const cfgPut = await api('/api/admin/config', { method: 'PUT', body: { gateway: { defaultModel: 'model-a', profile: 'desktop', timeoutSec: 42, fallbackProfiles: ['desktop'] } } });
+    assert.equal(cfgPut.res.status, 200);
+    assert.equal(cfgPut.data.gateway.timeoutSec, 42);
+    assert.deepEqual(cfgPut.data.gateway.fallbackProfiles, ['desktop']);
+
+    const quick = await api('/api/admin/test', { method: 'POST', body: { model: 'model-a', message: 'hello' } });
+    assert.equal(quick.res.status, 200);
+    assert.equal(quick.data.ok, true);
+    assert.equal(quick.data.text, 'pong');
+    assert.equal(chatCalls.length, 1);
+    assert.equal(chatCalls[0].accountId, accId);
+    assert.ok(chatCalls[0].cookies.includes('secret-cookie-value'));
+    assert.match(chatCalls[0].text, /hello/);
+
+    const status = await api('/api/admin/status');
+    assert.equal(status.res.status, 200);
+    assert.equal(status.data.stats[accId].requests, 1);
+    assert.equal(status.data.stats[accId].successes, 1);
+    assert.equal(status.data.stats[accId].lastError, '');
+
+    const logout = await api('/api/admin/logout', { method: 'POST' });
+    assert.equal(logout.res.status, 200);
+    cookie = String(logout.res.headers.get('set-cookie') || '').split(';')[0];
+    const afterLogout = await api('/api/admin/overview');
+    assert.equal(afterLogout.res.status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

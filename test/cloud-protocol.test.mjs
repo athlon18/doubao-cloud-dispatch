@@ -10,7 +10,7 @@ test('buildPayload: 新工作任务（工作模式）结构与目标设备字段
   assert.equal(meta.conversation_id, '');
   assert.equal(meta.last_section_id, '');
   assert.equal(meta.last_message_index, null);
-  assert.equal(meta.bot_id, '7338286299411103781');
+  assert.equal(meta.bot_id, '');
   assert.equal(p.option.need_create_conversation, true);
   assert.equal(p.ext.sub_conv_firstmet_type, '1');
   // 工作模式（新工作任务）抓包特征：无 ext.fp，带 conversation_mode=2 与 conversation_init_*
@@ -26,15 +26,15 @@ test('buildPayload: 新工作任务（工作模式）结构与目标设备字段
   assert.equal(msg.content_block[0].block_id.length, 36);
 
   const gtp = p.option.general_task_param;
-  assert.equal(gtp.agent_task_param.selected_device_id, '2108185145512795');
-  assert.equal(gtp.agent_task_param.selected_app_id, '1072024');
-  assert.equal(gtp.agent_task_param.local_device_id, '3854264040480409');
+  assert.equal(gtp.agent_task_param.selected_device_id, '');
+  assert.equal(gtp.agent_task_param.selected_app_id, '0');
+  assert.equal(gtp.agent_task_param.local_device_id, 'client-device-id');
   assert.equal(gtp.agent_task_param.local_app_id, '582478');
   assert.deepEqual(gtp.thread_local_message_id, [msg.local_message_id]);
   assert.equal(gtp.project_id, undefined);
   assert.equal(gtp.server_do_compare, true);
   const tip = JSON.parse(gtp.task_input_json);
-  assert.deepEqual(tip.selected_device, { app_id: 1072024, device_id: '2108185145512795', device_class: 2 });
+  assert.deepEqual(tip.selected_device, { app_id: 0, device_id: '', device_class: 2 });
   assert.deepEqual(tip.localConnectors, []);
 
   // option.conversation_init_ext.agent_task_param 与 gtp.agent_task_param 一致
@@ -70,7 +70,7 @@ test('buildPayload: workTask=false 保留普通对话兼容形态', () => {
   assert.equal(p.option.aggregate_params.conversation_mode, '');
   assert.equal(p.option.conversation_init_option, undefined);
   assert.equal(p.option.conversation_init_ext, undefined);
-  assert.equal(p.ext.fp, 'verify_3854264040480409');
+  assert.equal(p.ext.fp, 'verify_client-device-id');
   assert.equal(p.ext.general_task_param, JSON.stringify(p.option.general_task_param));
 });
 
@@ -81,9 +81,9 @@ test('buildPayload: 每次调用生成唯一 ID，且自定义目标生效', () 
   assert.notEqual(a.messages[0].content_block[0].block_id, b.messages[0].content_block[0].block_id);
   assert.notEqual(a.option.unique_key, b.option.unique_key);
   assert.notEqual(a.option.general_task_param.client_option.sandbox_id, b.option.general_task_param.client_option.sandbox_id);
-  const c = buildPayload('a', { selectedDeviceId: '850389825762144', selectedAppId: 582478 });
-  assert.equal(c.option.general_task_param.agent_task_param.selected_device_id, '850389825762144');
-  assert.equal(JSON.parse(c.option.general_task_param.task_input_json).selected_device.app_id, 582478);
+  const c = buildPayload('a', { selectedDeviceId: 'device-demo', selectedAppId: 100000 });
+  assert.equal(c.option.general_task_param.agent_task_param.selected_device_id, 'device-demo');
+  assert.equal(JSON.parse(c.option.general_task_param.task_input_json).selected_device.app_id, 100000);
 });
 
 test('buildPayload: 续聊参数（conversationId/lastSectionId/lastMessageIndex）', () => {
@@ -102,10 +102,10 @@ test('buildPayload: 空文本报错', () => {
 });
 
 test('resolveTarget: 环境变量覆盖默认目标', () => {
-  const t = resolveTarget({}, { DCD_DEVICE_ID: '123', DCD_APP_ID: '456' });
+  const t = resolveTarget({}, { DCD_DEVICE_ID: '123', DCD_APP_ID: '456', DCD_CLIENT_DEVICE_ID: 'client-123' });
   assert.equal(t.selectedDeviceId, '123');
   assert.equal(t.selectedAppId, 456);
-  assert.equal(t.clientDeviceId, '3854264040480409');
+  assert.equal(t.clientDeviceId, 'client-123');
 });
 
 test('buildQuery: 桌面端 query 参数', () => {
@@ -114,8 +114,8 @@ test('buildQuery: 桌面端 query 参数', () => {
   assert.equal(q.channel, 'win');
   assert.equal(q.device_platform, 'web');
   assert.equal(q.doubao_device_platform, 'desktop');
-  assert.equal(q.device_id, '3854264040480409');
-  assert.equal(q.fp, 'verify_3854264040480409');
+  assert.equal(q.device_id, 'client-device-id');
+  assert.equal(q.fp, 'verify_client-device-id');
   assert.equal(q.pc_version, '2.40.20');
   assert.equal(q.version_code, '20800');
   assert.equal(q.tz_name, 'Asia/Shanghai');
@@ -129,13 +129,13 @@ test('buildQuery: 桌面端 query 参数', () => {
 test('buildQuery: 豆包 2 macOS Worklet profile 参数', () => {
   const q = buildQuery({
     clientProfile: 'mac',
-    clientDeviceId: '2861383456918528',
-    clientIid: '982284124832488',
+    clientDeviceId: 'mac-device-id',
+    clientIid: 'client-iid-demo',
   });
   assert.equal(q.aid, '582478');
   assert.equal(q.real_aid, '582478');
-  assert.equal(q.device_id, '2861383456918528');
-  assert.equal(q.iid, '982284124832488');
+  assert.equal(q.device_id, 'mac-device-id');
+  assert.equal(q.iid, 'client-iid-demo');
   assert.equal(q.channel, 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos');
   assert.equal(q.runtime, 'web');
   assert.equal(q.runtime_version, '3.49.14');
@@ -146,7 +146,7 @@ test('buildQuery: 豆包 2 macOS Worklet profile 参数', () => {
   assert.equal(q.doubao_device_platform, 'desktop');
   assert.equal(q.web_platform, 'desktop');
   assert.equal(q.client_platform, 'pc_client');
-  assert.equal(q.fp, 'verify_2861383456918528');
+  assert.equal(q.fp, 'verify_mac-device-id');
   assert.equal('os' in q, false);
   assert.equal('web_tab_id' in q, false);
 });

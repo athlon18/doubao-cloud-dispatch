@@ -6,8 +6,8 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 TimeoutStartSec=15min
-Environment=HOME=/root
-Environment=PATH=/data/opt/node-v24.24.0-linux-x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ExecStart=/data/opt/node-v24.24.0-linux-x64/bin/node /data/opt/doubao-cloud-dispatch/bin/dcd.mjs official update --all --auto
+Environment=HOME=/home/doubao
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/node /opt/doubao-cloud-dispatch/bin/dcd.mjs official update --all --auto
 StandardOutput=journal
 StandardError=journal

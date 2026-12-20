@@ -151,32 +151,50 @@ export function saveRateLimitState(state, file = defaultRateLimitFile()) {
   return file;
 }
 
-export function isProfileBlocked(profile, { file, now = Date.now() } = {}) {
-  const rec = loadRateLimitState(file).profiles[profile];
+function rateLimitKey(profile, accountId = '') {
+  return accountId ? `${accountId}:${profile}` : profile;
+}
+
+export function isProfileBlocked(profile, { file, now = Date.now(), accountId = '' } = {}) {
+  const rec = loadRateLimitState(file).profiles[rateLimitKey(profile, accountId)];
   if (!rec) return null;
   const until = Number(rec.blockedUntil) || 0;
   return until > now ? { ...rec, blockedUntil: until, remainingMs: until - now } : null;
 }
 
-export function markProfileRateLimited(profile, info, { file, now = Date.now(), cooldownMs } = {}) {
+export function markProfileRateLimited(profile, info, { file, now = Date.now(), cooldownMs, accountId = '' } = {}) {
   const cd = Number.isFinite(cooldownMs) && cooldownMs > 0 ? cooldownMs : 1800000;
   return updateRateLimitState(file, (state) => {
-    state.profiles[profile] = {
+    state.profiles[rateLimitKey(profile, accountId)] = {
       blockedUntil: now + cd,
       code: info?.code ?? null,
       kind: info?.kind || 'rate_limit',
       reason: safeErrorSnippet(info?.message || '', 300),
       markedAt: now,
     };
-    return state.profiles[profile];
+    return state.profiles[rateLimitKey(profile, accountId)];
   });
 }
 
-export function clearProfileBlock(profile, { file } = {}) {
+export function clearProfileBlock(profile, { file, accountId = '' } = {}) {
   return withRateLimitLock(file, () => {
     const state = loadRateLimitState(file);
-    if (!(profile in state.profiles)) return false;
-    delete state.profiles[profile];
+    const key = rateLimitKey(profile, accountId);
+    if (!(key in state.profiles)) return false;
+    delete state.profiles[key];
+    saveRateLimitState(state, file);
+    return true;
+  });
+}
+
+/** 清除任意一条冷却记录（账号池使用 `<accountId>:<profile>` 作为 key）。 */
+export function clearCooldownEntry(key, { file = defaultRateLimitFile() } = {}) {
+  const target = String(key || '').trim();
+  if (!target) throw new Error('cooldown key is required');
+  return withRateLimitLock(file, () => {
+    const state = loadRateLimitState(file);
+    if (!(target in state.profiles)) return false;
+    delete state.profiles[target];
     saveRateLimitState(state, file);
     return true;
   });
@@ -260,7 +278,16 @@ export function resolveProfileChain({ clientProfile, fallbackProfiles, env = pro
   let chain;
   if (fallbackProfiles !== undefined && fallbackProfiles !== null) {
     const list = parseProfileList(fallbackProfiles, env);
-    chain = explicit === 'auto' ? list : [explicit, ...list.filter((p) => p !== explicit)];
+    if (explicit === 'auto') {
+      if (list.length) {
+        chain = list;
+      } else {
+        const fromEnv = env.DCD_FALLBACK_PROFILES ? parseProfileList(env.DCD_FALLBACK_PROFILES, env) : [];
+        chain = fromEnv.length ? fromEnv : [...DEFAULT_FALLBACK_PROFILES];
+      }
+    } else {
+      chain = [explicit, ...list.filter((p) => p !== explicit)];
+    }
   } else if (explicit === 'auto') {
     const fromEnv = env.DCD_FALLBACK_PROFILES ? parseProfileList(env.DCD_FALLBACK_PROFILES, env) : [];
     chain = fromEnv.length ? fromEnv : [...DEFAULT_FALLBACK_PROFILES];
@@ -298,11 +325,11 @@ function checkCloudCookie(env = process.env) {
  * 只读检查当前 cloud 容灾配置，不发起网络请求、不返回 cookie/header 内容。
  * 用于排查“为什么不走某条通道”“是不是还在冷却”。
  */
-export function collectCloudStatus({ clientProfile, fallbackProfiles, env = process.env, rateLimitFile = defaultRateLimitFile(env), now = Date.now() } = {}) {
+export function collectCloudStatus({ clientProfile, fallbackProfiles, env = process.env, rateLimitFile = defaultRateLimitFile(env), now = Date.now(), accountId = '' } = {}) {
   const { explicit, chain } = resolveProfileChain({ clientProfile, fallbackProfiles, env });
   const cookie = checkCloudCookie(env);
   const profiles = chain.map((profile) => {
-    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now });
+    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId });
     const base = {
       profile,
       transport: profile === 'desktop' ? 'desktop-web'
@@ -568,6 +595,7 @@ export async function dispatchWithFallback(options = {}) {
     env = process.env,
     clientProfile,
     fallbackProfiles,
+    accountId = '',
     rateLimitFile = defaultRateLimitFile(env),
     now = Date.now(),
     noCooldown = false,
@@ -585,7 +613,7 @@ export async function dispatchWithFallback(options = {}) {
   let lastError = null;
 
   for (const profile of chain) {
-    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now });
+    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId });
     if (blocked) {
       attempts.push({ profile, status: 'skipped', reason: 'cooldown', code: blocked.code ?? null, kind: blocked.kind, blockedUntil: blocked.blockedUntil, durationMs: 0 });
       continue;
@@ -606,7 +634,7 @@ export async function dispatchWithFallback(options = {}) {
           ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
           clientProfile: profile,
         });
-        clearProfileBlock(profile, { file: rateLimitFile });
+        clearProfileBlock(profile, { file: rateLimitFile, accountId });
         return { ...res, profile, profileKind: profile === 'mac' ? 'desktop-mac' : 'desktop-web', attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
       } catch (err) {
         lastError = err;
@@ -615,7 +643,7 @@ export async function dispatchWithFallback(options = {}) {
         if (cls.rateLimited) {
           sawRateLimit = true;
           lastRateInfo = cls;
-          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env) });
+          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env), accountId });
           if (attemptEmittedText) {
             // 已向客户端转发增量内容后不能再切换通道重发整段回复。
             try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
@@ -637,7 +665,7 @@ export async function dispatchWithFallback(options = {}) {
         payloadOptions, file: offlineFile, env,
         ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
       }, { env });
-      clearProfileBlock(profile, { file: rateLimitFile });
+      clearProfileBlock(profile, { file: rateLimitFile, accountId });
       return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
     } catch (e) {
       err = e;
@@ -647,7 +675,7 @@ export async function dispatchWithFallback(options = {}) {
           const res = await bridgeImpl(profile, {
             text, workspace, timeoutSec, conversationId, bridgeTimeoutMs,
           }, { env, spawnImpl });
-          clearProfileBlock(profile, { file: rateLimitFile });
+          clearProfileBlock(profile, { file: rateLimitFile, accountId });
           return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
         } catch (bridgeErr) {
           err = bridgeErr;
@@ -673,7 +701,7 @@ export async function dispatchWithFallback(options = {}) {
       });
       if (cls.rateLimited) {
         sawRateLimit = true; lastRateInfo = cls;
-        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env) });
+        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env), accountId });
         if (attemptEmittedText) {
           try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
           throw err;

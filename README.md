@@ -1,192 +1,250 @@
 # doubao-cloud-dispatch
 
-独立的**豆包云端执行底座**：云端对话、云工作任务派单、多账号 Cookie/profile、SSE 聚合与 **OpenAI Responses / OpenAI Chat Completions / Anthropic Messages 多协议网关** 全部自研，不依赖 `doubao-local-api` 或 `codex-relay`。`dcd official` 同时是 DCD 内置的**官方豆包 CLI 多账号治理能力**：按账号托管官方工作客户端（如目标设备在线所需的 `doubao-work` 服务）、在线守护和跟随官方 npm 版本自动升级；网关进程本身不调用官方 CLI。
+独立的豆包云端执行底座：云端对话、云工作任务派单、豆包多账号 Cookie/profile 池、SSE 增量转发，以及 **OpenAI Responses / OpenAI Chat Completions / Anthropic Messages 三协议网关**。项目内置网页管理后台与 `dcd` CLI，账号、密钥、网关配置和运行状态都可以通过页面或命令行维护。
 
-> 参考与致谢：本项目的 OpenAI 接口壳子与网页控制台思路参考了 [@xiongmiaozai/doubao-local-api](https://github.com/xiongmiaozai/doubao-local-api)。本仓库是独立实现，不引入、不运行也不依赖该项目；`doubao-cli` fork 已不再维护。
+> 参考与致谢：OpenAI 接口壳子与网页控制台的交互思路参考了 [@xiongmiaozai/doubao-local-api](https://github.com/xiongmiaozai/doubao-local-api)。本项目为独立实现，不引入也不依赖该项目。
 >
-> 仅用于操作**你自己的账号和你自己已授权的设备**。Cookie 是登录凭据，绝不入库。
+> 仅用于操作**你自己的账号和你已授权的设备**。Cookie、管理员令牌与 API 密钥都是敏感凭据，仓库不包含任何真实凭据或实例配置。
+
+## 特性
+
+- **三协议网关**：同一进程提供 Responses、Chat Completions、Anthropic Messages，均支持流式与非流式。
+- **标准流式**：上游 SSE 每推进一步立即转发文本增量或工具调用增量，不等整轮结束合成。
+- **工具调用桥**：支持 `function`、`custom`（freeform）、`namespace` 工具及对应标准事件/历史消息。
+- **动态模型目录**：从豆包账号目录实时读取可用模型及参数，`/v1/models` 动态返回，不在代码里写死模型清单。
+- **多账号池**：多个豆包账号可独立启用、设主账号、轮询分配；未输出文本前失败自动切下一启用账号，并记录每账号统计与按账号隔离的限流冷却。
+- **多 API 密钥**：可生成、停用、重命名、切换多把网关密钥。
+- **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
+- **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
+- **官方 CLI 多账号治理**：`dcd official` 管理官方豆包 CLI 的账号守护与版本跟随（可选，不影响纯网关用法）。
 
 ## 架构
 
 ```
-Qoder / Claude Code / Codex / 任意 OpenAI 或 Anthropic 客户端
+客户端（Codex / Qoder / Anthropic SDK / 任意 OpenAI 客户端）
         │  POST /v1/responses | /v1/chat/completions | /v1/messages
         ▼
-doubao-cloud-gateway (src/gateway/)
-        │  server.mjs 路由与鉴权
-        │  chat.mjs（Chat Completions）/ anthropic.mjs（Anthropic Messages）→ canonical 请求
-        │  responses.mjs 共享提示词协议与工具调用解析；桥接 function / custom(freeform) / namespace 工具
+doubao-cloud-gateway
+        ├─ server.mjs        路由、鉴权、热加载配置、账号池
+        ├─ responses.mjs     Responses 协议与工具桥
+        ├─ chat.mjs          Chat Completions 协议
+        ├─ anthropic.mjs     Anthropic Messages 协议
+        ├─ streaming.mjs     标准流式事件与增量解析
+        ├─ account-pool.mjs  多账号选择、故障切换与统计
+        └─ /admin + /api/admin/*  内置管理后台
         ▼
-src/cloud/  (doubao-ext / dcd 共用内核)
-  ├─ bdms-sdk a_bogus 签名
-  ├─ Cookie / auto profile (desktop → mac → ios/android 离线协议) / 冷却账本
-  ├─ 普通云端对话 /chat/completion (workTask=false)
-  ├─ 新工作任务派单 conversation_mode=2 + localTool 下发
-  └─ SSE 聚合、续聊状态
+src/cloud/
+  ├─ protocol.mjs          桌面端 / 移动端请求构造
+  ├─ model-catalog.mjs     动态模型目录（launch → brief_list）
+  ├─ failover.mjs          profile 回退与 per-account 冷却账本
+  ├─ cookies.mjs / sse.mjs / sessions.mjs / signer.mjs
+  └─ mobile-*.mjs          iOS / Android 离线协议
         ▼
-豆包云端（需要有效账号 Cookie；云派单还要求目标设备上登录同一账号的豆包工作客户端）
-
-DCD 内置旁路：dcd official（src/official/）
-  读取仓库本地 config/official-cli.json 的多账号配置
-  ├─ 官方 CLI 状态 / 版本 / 在线检测（内置 headless-device / log-heartbeat）
-  ├─ 官方 CLI 守护进程（systemd: doubao-work / doubao-work2）
-  └─ 自动跟随官方 @bytedance/doubao-cli npm 版本升级（空闲时安全重启）
+豆包云端（需要有效账号 Cookie）
 ```
 
-- **云端聊天**：`doubao-cloud-gateway` 直接调用 `src/cloud/`，无需本地 `doubao` 进程。
-- **云派单**：`dcd` / `doubao-ext --runtime cloud` 新建「新工作任务」，把 `localTool` 任务下发给指定设备并流式聚合结果。
-- **云端多账号/profile**：全部使用本仓库自己的 `cookies.json`、`sessions.json` 与 profile/cooldown 配置，不共用官方 CLI 的登录态。
-- **官方 CLI 多账号治理**：DCD 子命令 `dcd official` 统一管理各账号的官方 `@bytedance/doubao-cli` 安装、服务守护与升级；在线检测也内置在 `src/official/online.mjs`，不依赖 homelab 脚本或系统配置；只负责目标设备的官方工作客户端在线，不参与云端 chat 请求。
-- **`doubao-local-ext`**：随仓库提供的兼容适配脚本，只模拟旧式 CLI 参数（`-p - --output-format json ...`）；新网关进程**不走**这个脚本，而是进程内直调 core。
+## 环境要求
 
-## 安装
+- Node.js >= 22
+- Linux / macOS / Windows 均可运行网关与 CLI
 
-要求 Node.js >= 22（开发时用 v24.24.0）。
+## 快速开始
 
 ```bash
-git clone https://github.com/athlon18/doubao-cloud-dispatch.git
+git clone <repository-url> doubao-cloud-dispatch
 cd doubao-cloud-dispatch
 npm install
 npm test
-```
 
-首次签名时会从豆包 CDN 下载 `bdms-sdk.js` 到 `~/.cache/doubao-cloud-dispatch/` 并校验 sha256；也可 `npm run fetch-sdk` 预拉。
+# 1. 一键初始化：生成 config.json / accounts.json / keys.json、管理员令牌和默认 API 密钥
+node bin/dcd.mjs setup
 
-## 准备 Cookie
+# 2. 添加豆包账号（也可以启动后在 /admin 页面添加）
+node bin/dcd.mjs accounts add --label main --cookie-file /path/to/cookies.json --primary
+# 或在 TTY 下运行后按提示粘贴/输入 Cookie：
+node bin/dcd.mjs accounts add --label main
 
-二选一：
-
-```bash
-# 方式 A：从本机已登录豆包工作的 Chromium profile 解密导出（Linux 默认 v10）
-node scripts/extract-cookies.mjs /path/to/browser_data/Default/Cookies
-# 默认写到 ~/.config/doubao-cloud-dispatch/cookies.json（权限 600）
-
-# 方式 B：手动文件或 Cookie 头字符串
-export DCD_COOKIE_FILE=/data/homelab/var/doubao-sign/doubao-cookies.json
-# 或 DCD_COOKIE='sessionid=...; sessionid_ss=...; ...'
-```
-
-Cookie 至少需要 `sessionid` 或 `sessionid_ss`。`node bin/dcd.mjs cookies-check` 可自检（不打印内容）。
-
-## 启动多协议网关
-
-```bash
-# 本地鉴权 key（可选；不设则仅监听 127.0.0.1 时关闭鉴权）
-export DOUBAO_GATEWAY_API_KEY="$(cat /root/.codex/doubao-work.key)"
-
-# 默认 127.0.0.1:18787，模型默认 person-deepseek-v4-1-flash-261017
+# 3. 启动网关（默认 http://127.0.0.1:18787）
 node bin/doubao-cloud-gateway.mjs
-# 或 npm start / 全局安装后用 doubao-cloud-gateway
 ```
 
-检查与调用：
+初始化完成后，`dcd setup` 会打印一次**管理员登录令牌**（`dcd_admin_...`）和**默认 API 密钥**（`dcd_...`）。打开 `http://127.0.0.1:18787/admin`，用管理员令牌登录即可管理全部配置。
+
+### 已有旧版 Cookie 文件时
+
+`dcd setup` 会检查默认旧版 Cookie 路径（`~/.config/doubao-cloud-dispatch/cookies.json`）并自动导入为启用中的主账号，不会打印 Cookie 内容。也可以显式指定：
 
 ```bash
-curl http://127.0.0.1:18787/health
-curl -H "Authorization: Bearer $DOUBAO_GATEWAY_API_KEY" http://127.0.0.1:18787/v1/models
-
-curl http://127.0.0.1:18787/v1/responses \
-  -H "Authorization: Bearer $DOUBAO_GATEWAY_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "person-deepseek-v4-1-flash-261017",
-    "stream": false,
-    "input": [{"role":"user","content":[{"type":"input_text","text":"只回复 OK"}]}]
-  }'
+node bin/dcd.mjs setup --cookie-file /path/to/cookies.json --account-label main
 ```
 
-接口：
+Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析细节见 `src/cloud/cookies.mjs`。
+
+## 网页管理后台
+
+- 地址：`http://<网关地址>:<端口>/admin`（访问 `/` 会 302 跳转到 `/admin`）
+- 登录：使用 `dcd setup` 打印的管理员令牌；服务端只保存 token 的 scrypt 哈希和 HMAC 签名会话，浏览器写入 `HttpOnly; SameSite=Strict` 的 `dcd_admin` Cookie，有效期 24 小时
+- 安全建议：默认只监听 `127.0.0.1`；如需对外监听，请配合防火墙/反向代理和 HTTPS，不要直接裸露到公网
+
+页面包含 7 个页签：
+
+| 页签 | 能力 |
+| --- | --- |
+| 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
+| 账号池 | 添加账号 Cookie；启用/停用、设主账号、更新登录态、测试模型目录连通性、删除；展示 Cookie 摘要与冷却状态，不回显 Cookie 原文 |
+| API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
+| 网关配置 | 修改 `host`、`port`、`defaultModel`、`profile`、`fallbackProfiles`、`timeoutSec`；`host/port` 保存后需重启网关，其余热生效 |
+| 模型目录 | 读取当前启用账号的动态模型目录，支持强制刷新（`?refresh=1`） |
+| 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
+| 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却台账，可单条或全部清理 |
+
+管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
+
+## CLI
+
+安装为全局命令后可直接使用 `dcd`，开发环境可用 `node bin/dcd.mjs`。所有管理命令默认使用 `~/.config/doubao-cloud-dispatch`，可用 `DCD_CONFIG_DIR` 覆盖。
+
+```bash
+# 初始化 / 诊断
+dcd setup [--host 127.0.0.1] [--port 18787] [--timeout 600]
+          [--default-model <model-id>] [--profile auto] [--fallback-profiles desktop,mac,ios,android]
+          [--cookie-file <path>] [--account-label main] [--api-key-label default]
+dcd doctor [--offline]            # 本地配置/账号/密钥/冷却检查；联网时顺带拉一次模型目录
+dcd admin status | url | reset-token
+
+# 账号池
+dcd accounts list
+dcd accounts add --label main [--cookie <value> | --cookie-file <path>] [--primary] [--disabled]
+dcd accounts enable|disable|primary|remove|test <id|label>
+
+# API 密钥
+dcd keys list [--show]
+dcd keys add [--label default] [--active]
+dcd keys enable|disable|remove <id|label>
+dcd keys rename <id|label> <new-label>
+
+# 网关配置
+dcd config show [--json]
+dcd config set [--host <host>] [--port <port>] [--default-model <id>]
+               [--profile auto|desktop|mac|ios|android] [--fallback-profiles <csv>] [--timeout <seconds>]
+
+# 限流冷却
+dcd cooldown list
+dcd cooldown clear <key|all>
+```
+
+`dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。
+
+## 网关接口
+
+默认监听 `127.0.0.1:18787`，三协议端点：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/health`、`/v1/health` | 存活检查，不需要鉴权 |
-| GET | `/v1/models`、`/models` | OpenAI 格式模型列表；带 `anthropic-version` 请求头时返回 Anthropic `type: "model"` 格式 |
-| POST | `/v1/responses`、`/responses` | OpenAI Responses API，支持 `stream: true/false`、`function` / `custom`(freeform) / `namespace` 工具、`function_call` / `custom_tool_call` 及对应 output 历史 |
-| POST | `/v1/chat/completions`、`/chat/completions` | OpenAI Chat Completions API，支持 `stream: true/false`、`tools` / `tool_choice` / `tool_calls`、`tool` 角色历史与 `stream_options.include_usage` |
-| POST | `/v1/messages`、`/messages` | Anthropic Messages API，支持 `stream: true/false`、`system`、`tools`(`input_schema`)、`tool_use` / `tool_result` 历史，返回标准 `message` / `message_start`…`message_stop` |
+| GET | `/v1/models`、`/models` | 动态模型列表；带 `anthropic-version` 请求头时返回 Anthropic `type: "model"` 格式；`?refresh=1` 强制刷新 |
+| POST | `/v1/responses`、`/responses` | OpenAI Responses API，支持 `stream`、`function` / `custom` / `namespace` 工具及对应 output 历史 |
+| POST | `/v1/chat/completions`、`/chat/completions` | OpenAI Chat Completions API，支持 `stream`、`tools` / `tool_choice` / `tool_calls`、`tool` 角色历史与 `stream_options.include_usage` |
+| POST | `/v1/messages`、`/messages` | Anthropic Messages API，支持 `stream`、`system`、`tools`(`input_schema`)、`tool_use` / `tool_result` 历史，返回标准 `message` / SSE 事件 |
 
-流式响应按各协议标准事件实时转发：上游 SSE 每推进一步，网关立即写出文本增量或工具调用增量，不再等整轮结束合成；Responses 输出 `response.created`、`response.in_progress`、`response.output_item.added`、`response.output_text.delta`、`response.function_call_arguments.delta/done`、`response.custom_tool_call_input.delta/done`、`response.output_item.done`、`response.completed`，Chat Completions 输出 `chat.completion.chunk` 的正文与 `delta.tool_calls`，Anthropic 输出 `message_start`、`content_block_start/delta/stop`（`text_delta` / `input_json_delta`）、`message_delta`、`message_stop`；上游耗时期间每 15 秒发 keepalive 注释。上游云侧进度标题（如思考/设备切换）暂不映射为 reasoning 事件，避免与客户端工具卡片重复。
+鉴权支持 `Authorization: Bearer <key>`、`x-api-key: <key>`。密钥来源：
 
-### 多协议接口
+1. 管理后台 / `keys.json` 中启用的 API 密钥（推荐）
+2. 旧版 `DOUBAO_GATEWAY_API_KEY` / `DOUBAO_GATEWAY_API_KEY_FILE` 环境变量（兼容）
 
-三种客户端协议在同一个网关进程内原生对外提供，共用同一个云端文本通道与工具调用桥：
+> 只要 `keys.json` 中存在任意密钥（即使全部停用），网关就要求鉴权；停用最后一把密钥不会静默变成无鉴权。只有既没有存储密钥也没有旧版密钥时，才保持本机无鉴权兼容行为。
 
-| 协议 | 端点 | 鉴权 | 标准错误格式 |
-| --- | --- | --- | --- |
-| OpenAI Responses | `/v1/responses`、`/responses` | `Authorization: Bearer` 或 `x-api-key` | `{"error":{"message","type","code"}}` |
-| OpenAI Chat Completions | `/v1/chat/completions`、`/chat/completions` | 同上 | 同上 |
-| Anthropic Messages | `/v1/messages`、`/messages` | 同上（Anthropic SDK 用 `x-api-key`） | `{"type":"error","error":{"type","message"}}` |
+### 流式协议
 
-- **Chat Completions**：请求中的 `system/developer/user/assistant/tool` 消息会转成共享文本协议；响应返回标准 `chat.completion`（`object`、`choices[0].message`、`tool_calls`、`finish_reason`）或 SSE `chat.completion.chunk`，以 `data: [DONE]` 结束；开启 `stream_options.include_usage` 时追加标准 usage 块。
-- **Anthropic Messages**：请求中的 `system`、`tool_use`、`tool_result` 与 `tools[].input_schema` 会转成共享 function 工具协议；非流式返回标准 `message`（`content` 为 `text` / `tool_use`），流式按标准顺序发送 `message_start`、`content_block_start`、`content_block_delta`（`text_delta` / `input_json_delta`）、`content_block_stop`、`message_delta`、`message_stop`。
-- **Responses**：在既有 `function` 之外继续支持 `custom`(freeform) / `namespace` 工具及对应 SSE 事件，服务于 Codex 桌面端/CLI。
-- **共享工具桥**：尽管三条协议的上游都是纯文本云对话，模型输出统一的 `{"tool_calls":[...]}` JSON 后，由各协议适配层还原为对应协议的 `function_call` / `tool_calls` / `tool_use`。
+流式响应按各协议标准事件实时转发：上游 SSE 每推进一步，网关立即写出文本增量或工具调用增量。上游耗时期间每 15 秒发送一次 keepalive 注释。
 
-```bash
-# Chat Completions
-curl http://127.0.0.1:18787/v1/chat/completions \
-  -H "Authorization: Bearer $DOUBAO_GATEWAY_API_KEY" -H 'Content-Type: application/json' \
-  -d '{"model":"person-deepseek-v4-1-flash-261017","messages":[{"role":"user","content":"只回复 OK"}]}'
+- **Responses**：`response.created`、`response.in_progress`、`response.output_item.added`、`response.output_text.delta`、`response.function_call_arguments.delta/done`、`response.custom_tool_call_input.delta/done`、`response.output_item.done`、`response.completed`
+- **Chat Completions**：`chat.completion.chunk`，正文在 `choices[].delta.content`，工具调用在 `delta.tool_calls`，以 `data: [DONE]` 结束；`stream_options.include_usage` 追加标准 usage 块
+- **Anthropic Messages**：`message_start`、`content_block_start/delta/stop`（`text_delta` / `input_json_delta`）、`message_delta`、`message_stop`
 
-# Anthropic Messages
-curl http://127.0.0.1:18787/v1/messages \
-  -H "x-api-key: $DOUBAO_GATEWAY_API_KEY" -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' \
-  -d '{"model":"person-deepseek-v4-1-flash-261017","max_tokens":256,"messages":[{"role":"user","content":"只回复 OK"}]}'
-```
-
-当前能力边界：上游是纯文本云对话，网关不支持协议里的服务端内置工具（Responses 的 `web_search`、Anthropic 的 `web_search_*` 等）；Anthropic 的 `thinking` / `stop_sequences` 与 OpenAI 的 `logprobs` 等纯客户端高级参数不生效；`usage` 字段目前为占位 0（未从云端流式事件拿到分 token 用量）。
+已输出文本后上游失败不会跨账号/通道重试，避免重复或错位；尚未输出任何文本时按账号池和 profile fallback 顺序自动切换。
 
 ### 工具调用桥
 
-云端 `/chat/completion` 只有文本进出，网关按 Responses API 的工具声明做双向桥接：
+云端 `/chat/completion` 只有文本进出，网关按客户端协议的工具声明做双向桥接：
 
-- `type: "function"`：模型输出 `{"tool_calls":[{"name":"exec_command","arguments":{"cmd":"printf hi"}}]}`，网关回写 `function_call` 项。
-- `type: "custom"`（freeform，典型是 Codex 的 `apply_patch`）：网关把工具的自由文本格式/语法写进提示词协议，解析 `input` 后回写 `custom_tool_call` 项和 `response.custom_tool_call_input.delta/done` 事件。
-- `type: "namespace"`：展开其中的 `function` / `custom` 子工具，回写时恢复 `namespace` 字段。
-- `tool_choice` 支持 `auto` / `none` / `required` / 指定工具 / `allowed_tools`；`parallel_tool_calls: false` 时提示模型只发一个调用。
-- 云端网页聊天不支持由网关执行的 `web_search` / `tool_search`，因此不会向模型声明这些内置工具。
+- `function`：模型输出 `{"tool_calls":[{"name":"exec_command","arguments":{"cmd":"printf hi"}}]}`，回写为 `function_call` / `tool_calls` / `tool_use`
+- `custom`（freeform，典型如 Codex `apply_patch`）：把自由文本格式写入提示词协议，解析后回写 `custom_tool_call` 及增量事件
+- `namespace`：展开其中子工具，回写时恢复 `namespace`
+- `tool_choice` 支持 `auto` / `none` / `required` / 指定工具 / `allowed_tools`；`parallel_tool_calls: false` 时提示模型只发一个调用
+- 不向模型声明网关无法执行的 `web_search` / `tool_search` 等内置工具
 
-`custom` 工具协议示例（`input` 是原始自由文本，按 JSON 字符串转义）：
+### 动态模型目录
 
-```json
-{"tool_calls":[{"name":"apply_patch","input":"*** Begin Patch\n*** Add File: hello.txt\n+hello\n*** End Patch"}]}
-```
+网关通过豆包账号接口动态读取模型：先 `POST /alice/user/launch` 取 `assistant_bot_id`，再 `POST /alice/slot/action_bar_v3/brief_list` 解析工作模式模型（模型 ID、显示名、`modeId`、`agentMode`、`deepThink`、`model_extra_params`、上下文窗口等全部来自目录条目）。目录默认缓存 5 分钟，`GET /v1/models?refresh=1` 强制刷新；实现见 `src/cloud/model-catalog.mjs`。
 
-模型若直接输出 `*** Begin Patch ... *** End Patch`（或放在 diff/patch 代码块中），网关也接受为 `apply_patch` 调用。Codex 本机执行工具后，下一轮把 `function_call_output` / `custom_tool_call_output` 发回，网关再拼入提示词继续对话。
+- 网关会遍历启用账号的 Cookie 获取目录；账号 Cookie 只保存在本地 `accounts.json` 或旧版 Cookie 文件，不进入响应。
+- 请求中的 `model` 必须属于当前目录，未知模型返回标准 `404 not_found_error`（Anthropic）或 `400 model_not_found`（OpenAI）。
+- 请求参数按所选目录条目动态下发，不再维护静态模型参数白名单。
+- `DOUBAO_GATEWAY_MODEL` / `defaultModel` 只决定默认模型，不是白名单；留空时取目录第一项。
 
-### 动态模型目录（模型列表不写死）
-
-网关启动/请求时通过豆包官方账号模型目录动态读取可用模型：先 `POST /alice/user/launch` 取 `assistant_bot_id`，再 `POST /alice/slot/action_bar_v3/brief_list` 解析工作模式模型（模型 ID、显示名、`modeId`、`agentMode`、`deepThink`、`model_extra_params` 与上下文窗口全部来自目录条目）。目录默认缓存 5 分钟，`GET /v1/models?refresh=1` 可强制刷新；源码实现见 `src/cloud/model-catalog.mjs`。
-
-- 请求里的 `model` 必须是当前动态目录中的 `model_item_key`，未知模型直接返回标准 404 `not_found_error`（Anthropic）或 400 `model_not_found`（Chat/Responses）。
-- 请求会按选中的目录条目动态下发 `mode_id` / `agent_mode` / `need_deep_think` / `model_extra_params`，不再维护静态模型参数表。
-- `DOUBAO_GATEWAY_MODEL` 只决定默认模型，不再充当模型白名单；留空时取目录第一项。
-
-### 接入 Qoder CN（Anthropic Compatible）
-
-Qoder CN 的 `settings.json` 里，同一个自定义 provider 可以配置 `protocol: "anthropic"`、`authType: "api-key"`、`baseUrl: "http://<网关地址>:18787/v1"`。Qoder 本身不会从网关 `/v1/models` 自动拉取列表，因此用仓库脚本把网关动态目录同步进 `settings.json` 的 `models` 数组（保留 `apiKey`、默认 `model` 等字段并自动备份）：
+### 调用示例
 
 ```bash
-node bin/sync-model-catalog.mjs --target qoder --gateway http://192.168.0.11:18787 --key-file /root/.codex/doubao-work.key
-# Windows 可指定设置路径与 provider：
-node bin/sync-model-catalog.mjs --target qoder --gateway http://192.168.0.11:18787 --key-file C:\Users\Administrator\.codex\doubao-work.key --settings C:\Users\Administrator\.qoder-cn\settings.json --provider-id qoder-custom-...
+export DOUBAO_GATEWAY_API_KEY="<你的网关 API 密钥>"
+export MODEL_ID="<GET /v1/models 返回的模型 id>"
+
+curl http://127.0.0.1:18787/health
+curl -H "Authorization: Bearer $DOUBAO_GATEWAY_API_KEY" http://127.0.0.1:18787/v1/models
+
+# Responses
+curl http://127.0.0.1:18787/v1/responses \
+  -H "Authorization: Bearer $DOUBAO_GATEWAY_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d "{
+    \"model\": \"$MODEL_ID\",
+    \"stream\": false,
+    \"input\": [{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"只回复 OK\"}]}]
+  }"
+
+# Chat Completions
+curl http://127.0.0.1:18787/v1/chat/completions \
+  -H "Authorization: Bearer $DOUBAO_GATEWAY_API_KEY" -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$MODEL_ID\",\"messages\":[{\"role\":\"user\",\"content\":\"只回复 OK\"}]}"
+
+# Anthropic Messages
+curl http://127.0.0.1:18787/v1/messages \
+  -H "x-api-key: $DOUBAO_GATEWAY_API_KEY" \
+  -H 'anthropic-version: 2023-06-01' -H 'Content-Type: application/json' \
+  -d "{\"model\":\"$MODEL_ID\",\"max_tokens\":256,\"messages\":[{\"role\":\"user\",\"content\":\"只回复 OK\"}]}"
 ```
 
-脚本按 `/v1/models` 返回的显示名与 `context_window` 生成所有模型条目（关闭 thinking、纯文本、`maxOutputTokens: 8192`）；修改 `settings.json` 后需完全退出并重启 Qoder CN 让配置重载。
+## 接入客户端
 
-### 接入 Codex CLI / 桌面端（标准模型目录）
+### Qoder CN（Anthropic Compatible）
 
-Codex 侧使用官方 `model_catalog_json` 机制声明自定义模型，不改写/别名冒充内置模型名。用同步脚本从网关 `/v1/models` 动态生成完整模型目录（保留原模板的 `base_instructions`、`apply_patch_tool_type` 等能力字段）：
+Qoder `settings.json` 中新增自定义 provider，配置 `protocol: "anthropic"`、`authType: "api-key"`、`baseUrl: "http://127.0.0.1:18787/v1"`，再用同步脚本把动态模型目录写入 `models` 数组：
 
 ```bash
-node bin/sync-model-catalog.mjs --target codex --gateway http://192.168.0.11:18787 --key-file /root/.codex/doubao-work.key
-# Windows：--models C:\Users\Administrator\.codex\models.json
+export DOUBAO_GATEWAY_API_KEY="<你的网关 API 密钥>"
+node bin/sync-model-catalog.mjs --target qoder \
+  --gateway http://127.0.0.1:18787 \
+  --key "$DOUBAO_GATEWAY_API_KEY"
+# 也可指定 --settings <path/to/settings.json> --provider-id <provider-id>
 ```
 
-仓库内 [`config/codex-models.json`](config/codex-models.json) 只是一份目录快照/`--template` 示例，实际配置以同步生成的 `~/.codex/models.json` 为准。然后在 `~/.codex/config.toml` 设置 `model_catalog_json`，并让 `model` 与 `models.json` 里的 `slug` 完全一致：
+脚本会保留已有 `apiKey`、默认 `model` 等字段并自动备份，按 `/v1/models` 的显示名与上下文窗口生成模型条目。修改后需完全退出并重启 Qoder CN。
+
+### Codex CLI / 桌面端（Responses）
+
+用同步脚本生成标准 `model_catalog_json` 模型目录：
+
+```bash
+node bin/sync-model-catalog.mjs --target codex \
+  --gateway http://127.0.0.1:18787 \
+  --key "$DOUBAO_GATEWAY_API_KEY"
+# 默认写入 ~/.codex/models.json，也可 --models <path> --template <path>
+```
+
+然后在 `~/.codex/config.toml` 中引用生成的目录，并把 `model` 设置为目录中的任意 `slug`：
 
 ```toml
-model = "person-deepseek-v4-1-flash-261017"
+model = "<model-id>"
 model_provider = "doubao_cloud"
 model_catalog_json = "~/.codex/models.json"
 web_search = "disabled"
@@ -198,23 +256,55 @@ wire_api = "responses"
 env_key = "DOUBAO_GATEWAY_API_KEY"
 ```
 
-模型目录中声明了真实能力：`apply_patch_tool_type = "freeform"`、`shell_type = "shell_command"`、纯文本输入、不启用 `web_search`；同时在 `config.toml` 加 `web_search = "disabled"`，让 Codex 不再下发网关无法执行的 `web_search` 服务端工具（其他第三方 Responses 提供商的标准做法）。如需切换模型，把 `model` 改为 `~/.codex/models.json` 中任意一个 `slug`。Codex 修改模型目录后需要完全退出并重启。
+仓库内 `config/codex-models.json` 仅是目录快照/模板示例，实际以同步生成结果为准。模型输出为纯文本，不含服务端搜索与 reasoning 参数，因此模板声明纯文本输入并关闭 `web_search`。修改目录或配置后需重启 Codex。
 
-```bash
-export DOUBAO_GATEWAY_API_KEY="$(cat /root/.codex/doubao-work.key)"
-codex exec --skip-git-repo-check --sandbox read-only "用 shell 执行 printf hello 并原样返回输出"
-```
+## 配置与数据文件
 
-### Systemd 示例
+默认目录 `~/.config/doubao-cloud-dispatch/`（可用 `DCD_CONFIG_DIR` 覆盖），文件均以 `0600` 权限原子写入：
+
+| 文件 | 内容 |
+| --- | --- |
+| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `profile` / `fallbackProfiles` / `timeoutSec`；`admin`: 管理员令牌哈希与签名密钥 |
+| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `createdAt` / `updatedAt` |
+| `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
+| `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
+| `rate-limit.json` | 按 `accountId:profile` 隔离的限流冷却台账 |
+| `sessions.json` | 云派单续聊状态 |
+
+环境变量作为兼容/兜底配置保留，推荐优先使用 `dcd setup`、`dcd config set` 或管理后台页面：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `HOST` / `PORT` | `127.0.0.1` / `18787` | 监听地址与端口 |
+| `DOUBAO_GATEWAY_API_KEY` / `DOUBAO_GATEWAY_API_KEY_FILE` | 空 | 旧版网关鉴权密钥/密钥文件 |
+| `DOUBAO_GATEWAY_MODEL` / `DCD_MODEL_KEY` | 目录第一项 | 默认模型 |
+| `DOUBAO_GATEWAY_PROFILE` | `auto` | `auto\|desktop\|mac\|ios\|android` |
+| `DCD_FALLBACK_PROFILES` | `desktop,mac,ios,android` | auto 模式 profile 顺序 |
+| `DOUBAO_GATEWAY_TIMEOUT_SEC` / `DCD_TIMEOUT_SEC` | `600` | 单次云端请求超时秒数 |
+| `DCD_COOKIE_FILE` / `DCD_COOKIE` | — | 旧版 Cookie 文件/字符串兜底 |
+| `DCD_STATE_FILE` | `~/.config/doubao-cloud-dispatch/sessions.json` | 续聊状态文件 |
+| `DCD_CONFIG_DIR` | `~/.config/doubao-cloud-dispatch` | 管理配置目录 |
+| `DCD_DEVICE_ID` / `DCD_APP_ID` | — | 云派单目标设备/应用 ID |
+| `DCD_CLIENT_APP_ID` / `DCD_CLIENT_DEVICE_ID` / `DCD_DEVICE_NAME` / `DCD_BOT_ID` | 通用占位值 | 云派单本地客户端身份 |
+| `DCD_WORKSPACE` / `DCD_AGENT_WORKSPACE` / `DCD_HOME_DIR` / `DCD_SKILL_PATHS` | 通用占位路径 | 云派单/云对话中本机工作区、主目录与技能路径（技能路径用逗号分隔） |
+| `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` | `~/.config/doubao-cloud-dispatch/mobile-<profile>.json` | 移动端离线会话包 |
+| `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `rate-limit.json` / 默认 30 分钟 | 冷却账本位置与时长 |
+| `DOUBAO_GATEWAY_DEBUG=1` | — | 打印云端原始回复（排障用） |
+| `DOUBAO_GATEWAY_DUMP_REQUEST=<path>` | — | 写出最后一次网关请求体（排障用，含对话内容） |
+
+## Systemd 部署示例
 
 ```ini
 [Unit]
-Description=Doubao Cloud Gateway (OpenAI Responses API)
+Description=Doubao Cloud Gateway
 After=network-online.target
 
 [Service]
-EnvironmentFile=/etc/doubao-gateway.env
-ExecStart=/usr/bin/node /data/opt/doubao-cloud-dispatch/bin/doubao-cloud-gateway.mjs
+User=doubao
+WorkingDirectory=/opt/doubao-cloud-dispatch
+Environment=HOME=/home/doubao
+EnvironmentFile=-/etc/doubao-cloud-gateway.env
+ExecStart=/usr/bin/node /opt/doubao-cloud-dispatch/bin/doubao-cloud-gateway.mjs
 Restart=on-failure
 RestartSec=2
 
@@ -222,83 +312,64 @@ RestartSec=2
 WantedBy=multi-user.target
 ```
 
-### 网关环境变量
-
-| 变量 | 默认 | 说明 |
-| --- | --- | --- |
-| `HOST` | `127.0.0.1` | 监听地址 |
-| `PORT` | `18787` | 监听端口 |
-| `DOUBAO_GATEWAY_API_KEY` / `DOUBAO_GATEWAY_API_KEY_FILE` | 空 | Bearer / `X-API-Key` 鉴权；空则不校验 |
-| `DOUBAO_GATEWAY_MODEL` / `DCD_MODEL_KEY` | 目录第一项 | 仅指定默认模型（兼容旧逗号格式但只取第一段）。可用模型清单始终从豆包官方目录动态读取，`/v1/models` 动态返回，未知模型返回标准错误 |
-| `DOUBAO_GATEWAY_PROFILE` | `auto` | `auto\|desktop\|mac\|ios\|android` |
-| `DCD_FALLBACK_PROFILES` | `desktop,mac,ios,android` | auto 模式 profile 顺序 |
-| `DOUBAO_GATEWAY_TIMEOUT_SEC` / `DCD_TIMEOUT_SEC` | `600` | 单次云端请求超时秒数 |
-| `DCD_COOKIE_FILE` / `DCD_COOKIE` | — | Cookie 文件/字符串 |
-| `DCD_STATE_FILE` | `~/.config/doubao-cloud-dispatch/sessions.json` | 续聊状态 |
-| `DCD_DEVICE_ID` / `DCD_APP_ID` | — | 仅云工作任务派单的默认目标设备 |
-| `DOUBAO_GATEWAY_DEBUG=1` | — | 在日志打印云端原始回复（排障用） |
-| `DOUBAO_GATEWAY_DUMP_REQUEST=<path>` | — | 把最后一次 `/v1/responses`、`/v1/chat/completions` 或 `/v1/messages` 请求体写到文件（排障用，注意含对话内容） |
+配置目录跟随 `HOME`/`XDG_CONFIG_HOME`；如以独立服务账号运行，请先以该账号执行 `dcd setup`，并确保 `accounts.json`、`keys.json`、`config.json` 仅该账号可读（`0600`）。
 
 ## 官方豆包 CLI 多账号治理（dcd official）
 
-官方 `@bytedance/doubao-cli` 在本仓库里作为 **DCD 的内置治理能力**（`dcd official`）管理，不进入 Responses 网关调用链。适合需要云派单且目标设备必须登录豆包工作客户端在线的场景；不需要官方客户端的纯云端对话/Codex 用法可完全忽略这一节。
+`dcd official` 是可选能力，用于需要“目标设备上官方豆包工作客户端保持在线”的云派单场景；纯云端对话/网关用法可以忽略本节。网关进程本身不调用官方 CLI。
 
 ### 账号配置
 
-本机账号配置默认放在**仓库内** `config/official-cli.json`（已 gitignore，权限建议 `600`），也可用 `--config` 或 `DCD_OFFICIAL_CONFIG` 覆盖；仓库只保留脱敏模板 `config/official-cli.example.json`。运行日志和升级锁也默认落在仓库内 `var/log/` 与 `var/run/`，不写 `/etc` 或 homelab 目录。
-
-每账号包含 `name`/`user`/`home`/`cli`/`service`，`packageDir` 和 `npmPrefix` 可从 `cli` 的 npm 全局 symlink 自动推导；`onlineCheck` 支持：
-
-- `headless-device`：DCD 内置检测，读取 headless `session.json` 的 cookies，直接查询 `/alice/dispatch/all_devices` 按 `deviceId` / `deviceName` 判断在线；
-- `log-heartbeat`：解析官方客户端 native 日志中的 `cli_dispatch_authorization` 200 心跳；
-- `none`：只用 systemd 服务状态守护。
+复制脱敏模板并按本机账号信息修改：
 
 ```bash
 cp config/official-cli.example.json config/official-cli.json
 chmod 600 config/official-cli.json
-# 按本机账号修改 home / cli / user / service / onlineCheck
 ```
 
-### 命令
+每账号字段：`name` / `user` / `home` / `cli` / `service`，`packageDir` 与 `npmPrefix` 可从 `cli` 的 npm 全局 symlink 自动推导。`onlineCheck` 支持：
 
-`dcd official` 是唯一入口（不再有单独的 `doubao-official` 脚本/命令）：
+- `headless-device`：读取 headless `session.json` 的 cookies，查询 `/alice/dispatch/all_devices` 按 `deviceId` / `deviceName` 判断在线
+- `log-heartbeat`：解析官方客户端日志中的 `cli_dispatch_authorization` 200 心跳
+- `none`：仅使用 systemd 服务状态守护
+
+可用 `--config` 或 `DCD_OFFICIAL_CONFIG` 指定配置文件；日志与升级锁默认写到仓库内 `var/log/` 与 `var/run/`。
 
 ```bash
-# 查看所有账号：包版本、运行时版本、最新版本、服务/在线/忙碌状态
-node bin/dcd.mjs official status
-node bin/dcd.mjs official status --json
+# 账号状态（版本、在线、忙碌）
+dcd official status
+dcd official status --json
 
-# 只看版本升级计划
-node bin/dcd.mjs official check
+# 版本升级计划与执行
+dcd official check
+dcd official update --all --dry-run
+dcd official update --all --auto
+dcd official update --account account2
 
-# 查最新版本并升级全部/单个账号（--dry-run 只计划不改动）
-node bin/dcd.mjs official update --all --dry-run
-node bin/dcd.mjs official update --all --auto
-node bin/dcd.mjs official update --account db2
+# 重启某个账号守护服务
+dcd official restart --account account2
 
-# 重启某账号守护服务
-node bin/dcd.mjs official restart --account db2
-
-# systemd 使用的守护入口
-node bin/dcd.mjs official guard root
-node bin/dcd.mjs official guard db2
+# systemd 守护入口
+dcd official guard account1
+dcd official guard account2
 ```
 
-升级行为：仅当 npm 包或 native runtime 版本落后于官方 `latest` 才更新；有运行中任务（`doubao -C ...`）时 `--auto` 会跳过该账号，不打断任务；更新前停守护服务，通过官方 `doubao update --yes` 更新并退出旧实例，若仅 npm 包落后会补装该账号 prefix，最后无论成功失败都重新拉起守护服务并等待就绪。全局互斥锁默认 `var/run/official-cli-update.lock`。
+升级行为：仅当 npm 包或 native runtime 版本落后于官方 `latest` 才更新；有运行中任务时 `--auto` 跳过该账号；更新前停守护服务，通过官方 CLI 更新并退出旧实例，若仅 npm 包落后则补装对应 prefix，最后无论成功失败都重新拉起守护服务；全局互斥锁默认 `var/run/official-cli-update.lock`。
 
-### Systemd 托管与自动升级
+### Systemd 托管示例
 
-仓库 `deploy/systemd/` 提供四个 unit，只是宿主部署适配层，核心逻辑全部在 `dcd official` 里：
+`deploy/systemd/` 提供四个模板 unit，路径与账号名请按本机实际安装位置修改：
 
-- `doubao-work.service`：`dcd official guard root`
-- `doubao-work2.service`：`dcd official guard db2`
+- `doubao-work.service`：`dcd official guard account1`
+- `doubao-work2.service`：`dcd official guard account2`
 - `doubao-official-update.service`：`dcd official update --all --auto`
-- `doubao-official-update.timer`：每日 03:30（随机延迟 1 小时）检查并跟随官方升级
+- `doubao-official-update.timer`：每日 03:30（随机延迟 1 小时）检查更新
 
 ```bash
 cp deploy/systemd/doubao-work.service deploy/systemd/doubao-work2.service \
    deploy/systemd/doubao-official-update.service deploy/systemd/doubao-official-update.timer \
    /etc/systemd/system/
+# 按实际路径、用户与账号名修改 unit 文件后：
 systemctl daemon-reload
 systemctl enable --now doubao-official-update.timer
 ```
@@ -306,27 +377,25 @@ systemctl enable --now doubao-official-update.timer
 ## 云工作任务派单（dcd / doubao-ext）
 
 ```bash
-# 看账号下可派单设备
+# 查看账号下可派单设备（设备 ID 与应用 ID 以实际返回为准）
 node bin/dcd.mjs devices
 
-# 新建「新工作任务」并派单给默认设备
-node bin/dcd.mjs ask "用本机 shell 执行 hostname 和 date，把结果发我"
+# 新建「新工作任务」并派单给默认设备（默认设备由 DCD_DEVICE_ID/DCD_APP_ID 或参数指定）
+node bin/dcd.mjs ask "用本机 shell 执行 hostname 和 date，把结果发我" \
+  --device <device-id> --app <app-id>
 
 # 自动续聊最近会话 / 指定会话
-node bin/dcd.mjs ask -c last "再执行一次 pwd"
-node bin/dcd.mjs ask -c 38461121062231298 "继续刚才的任务"
+node bin/dcd.mjs ask -c last "再执行一次 pwd" --device <device-id> --app <app-id>
+node bin/dcd.mjs ask -c <conversation-id> "继续刚才的任务" --device <device-id> --app <app-id>
 
 # 查看保存的会话
 node bin/dcd.mjs sessions
 
-# 指定设备 / 模型 / 超时 / JSON 输出
-node bin/dcd.mjs ask "看看磁盘占用" --device <deviceId> --app <appId> --model person-deepseek-v4-1-flash-261017 --timeout 300 --json
-
 # 统一入口（local runtime 默认；云派单加 --runtime cloud）
-node bin/doubao-ext.mjs --runtime cloud --new --json "只回复 pong"
+node bin/doubao-ext.mjs --runtime cloud --new --json --device <device-id> --app <app-id> "只回复 pong"
 ```
 
-云派单的关键请求字段：`option.conversation_mode=2`、`conversation_init_option/ext`、`general_task_param.agent_task_param.selected_device_id/app_id` 与 `task_input_json.selected_device` 指向目标设备；`ext.fp` 在普通对话中保留、工作任务中不带。完整说明见 `src/cloud/protocol.mjs`。
+云派单关键请求字段：`option.conversation_mode=2`、`conversation_init_option/ext`、`general_task_param.agent_task_param.selected_device_id/app_id` 与 `task_input_json.selected_device` 指向目标设备；`ext.fp` 在普通对话中保留、工作任务中不带。结构示例见 `samples/work-task-request-shape.json`（全部为占位符）。
 
 ### 编程调用
 
@@ -338,62 +407,30 @@ try {
   const r = await dispatch({
     text: '用本机 shell 执行 echo hello',
     signer,
-    selectedDeviceId: '2108185145512795',
-    selectedAppId: 1072024,
+    selectedDeviceId: process.env.DCD_DEVICE_ID,
+    selectedAppId: Number(process.env.DCD_APP_ID),
   });
   console.log(r.conversationId, r.text, r.toolCalls);
 } finally { signer.close(); }
 ```
 
-## 目录结构
-
-```
-bin/doubao-cloud-gateway.mjs   OpenAI Responses API 网关入口
-bin/doubao-ext.mjs             unified 入口（local ACP / cloud runtime）
-bin/dcd.mjs                    DCD CLI：云派单 + official 官方 CLI 多账号治理
-bin/doubao-local-ext           旧式 CLI 参数兼容脚本（非网关依赖）
-src/official/                 官方 CLI 配置 / 版本 / 在线检测 / 升级 / 守护模块
-config/official-cli.example.json  官方 CLI 多账号配置模板（本机配置放 config/official-cli.json，不入库）
-deploy/systemd/               官方 CLI 守护与每日自动升级 unit
-src/gateway/responses.mjs      Responses 请求扁平化、工具协议、解析器、SSE
-src/gateway/streaming.mjs      真流式协议分发：文本增量 / 工具调用对象解析 / 失败回退
-src/gateway/stream-util.mjs    SSE 文本分片与工具参数序列化
-src/gateway/cloud.mjs          网关配置 + 云端 chat 封装
-src/gateway/server.mjs         HTTP 路由、鉴权、错误格式（/health、/v1/models、/v1/responses、/v1/chat/completions、/v1/messages）
-src/gateway/chat.mjs          OpenAI Chat Completions 适配与 SSE
-src/gateway/anthropic.mjs     Anthropic Messages 适配与 SSE
-src/cloud/protocol.mjs         请求构造（普通对话 / 工作任务）
-src/cloud/sdk.mjs + signer.mjs bdms-sdk 下载校验与 a_bogus 签名
-src/cloud/dispatch.mjs         dispatch / listDevices
-src/cloud/cookies.mjs          Cookie 解析/加载
-src/cloud/sse.mjs              SSE 解析聚合
-src/cloud/sessions.mjs         本地会话状态（自动续聊）
-src/cloud/failover.mjs         profile 回退与冷却
-src/cloud/mobile-*.mjs         iOS/Android 离线协议适配
-src/ext.mjs                    local/cloud 统一运行时
-src/index.mjs                  核心导出
-scripts/extract-cookies.mjs    从 Chromium Cookies 导出
-scripts/import-mobile-offline.mjs  导入移动端离线 profile 包
-test/cloud-*.test.mjs          node:test 离线单测
-test/official-cli.test.mjs     官方 CLI 多账号治理单测
-```
-
 ## 测试
 
 ```bash
-npm test              # 云核心 + 网关单测（离线）
-npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 + 已配置 cookie）
+npm test              # 离线单测（云核心 + 三协议网关 + 管理后台 + 官方 CLI 治理）
+npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 且已配置账号 Cookie）
 ```
 
 ## 已知限制
 
-- **Cookie 过期**：登录态会过期或触发验证码风控（`needs_captcha`）；失效时重新登录并导出 Cookie。
-- **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 固定在 `src/cloud/sdk.mjs`；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过并确认格式仍匹配）。
-- **设备离线/未授权**：云派单前用 `dcd devices` 看 `authorized` / `is_online`；目标设备必须登录同一账号且豆包工作客户端在线。
-- **能力边界**：网关桥接 `function` / `custom`(freeform) / `namespace` 工具，但不代理由服务端执行的 `web_search` / `tool_search`；云端文字聊天不接收图片，也不支持 reasoning effort/summary 与 verbosity 参数，`config/codex-models.json` 已按纯文本、无搜索能力如实声明。
-- **流式粒度**：云端按文本块推送，网关逐块实时转发，不保证逐 token；模型输出 `{"tool_calls":[...]}` 时，单个调用对象闭合即转换并发出标准工具事件（多个调用按序逐个发出）；代码围栏内的工具 JSON 与 `apply_patch` 补丁需收齐后一次发出。
-- **超时**：默认 600 秒（`DOUBAO_GATEWAY_TIMEOUT_SEC` / `--timeout`）；设备执行过久时云端可能转后台。
+- **Cookie 过期**：登录态过期或触发验证码风控（`needs_captcha`）时，需要在管理后台更新登录态或重新导出 Cookie。
+- **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 在 `src/cloud/sdk.mjs` 固定；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过）。
+- **设备离线/未授权**：云派单前用 `dcd devices` 查看 `authorized` / `is_online`；目标设备需登录同一账号且豆包工作客户端在线。
+- **能力边界**：网关不代理由服务端执行的 `web_search` / `tool_search`；云端文字对话不接收图片，不支持 reasoning effort/summary 与 verbosity 参数。
+- **流式粒度**：云端按文本块推送，网关逐块实时转发，不保证逐 token；模型输出 `{"tool_calls":[...]}` 时，单个调用对象闭合即转换发出；代码围栏内的工具 JSON 与 `apply_patch` 补丁需收齐后一次发出。
+- **会话退出**：管理后台 `logout` 清除浏览器 Cookie；会话令牌为无状态 HMAC 令牌，不维护服务端黑名单，泄露时可通过 `dcd admin reset-token` 重置管理员令牌与签名密钥使全部旧会话失效。
+- **超时**：默认 600 秒，可在后台配置或 `dcd config set --timeout` 调整；设备执行过久时云端可能转后台。
 
 ## License
 
-MIT © 2026 athlon18
+MIT
