@@ -232,7 +232,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）不依赖 biz_
     if (href.startsWith('https://www.doubao.com/passport/web/get_qrcode/')) {
       assert.match(href, /[?&]next=https%3A%2F%2Fwww\.doubao\.com%2Fchat%2F/);
       assert.match(href, /[?&]aid=497858/);
-      assert.match(init.headers['User-Agent'], /DoubaoDesktop\/2\.32\.6/);
+      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*SamanthaDoubao\/2\.40\.20/);
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');
       assert.match(init.headers.Cookie, /ttwid=client-ttwid/);
       assert.ok(!init.headers.Origin);
@@ -240,7 +240,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）不依赖 biz_
       return json({ data: { error_code: 0, token: 'client-token', qrcode: png, expire_time: Math.floor(Date.now() / 1000) + 300 }, message: 'success' }, ['odin_tt=client-odin; Path=/']);
     }
     if (href.startsWith('https://www.doubao.com/passport/web/check_qrconnect/')) {
-      assert.match(init.headers['User-Agent'], /DoubaoDesktop\/2\.32\.6/);
+      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*SamanthaDoubao\/2\.40\.20/);
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');
       assert.match(init.headers.Cookie, /odin_tt=client-odin/);
       assert.ok(!href.includes('a_bogus='));
