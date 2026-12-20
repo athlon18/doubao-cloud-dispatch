@@ -157,7 +157,7 @@ WantedBy=multi-user.target
 | `HOST` | `127.0.0.1` | 监听地址 |
 | `PORT` | `18787` | 监听端口 |
 | `DOUBAO_GATEWAY_API_KEY` / `DOUBAO_GATEWAY_API_KEY_FILE` | 空 | Bearer / `X-API-Key` 鉴权；空则不校验 |
-| `DOUBAO_GATEWAY_MODEL` / `DCD_MODEL_KEY` | `person-deepseek-v4-1-flash-261017` | 云端 `model_item_key`，多个可用逗号分隔 |
+| `DOUBAO_GATEWAY_MODEL` / `DCD_MODEL_KEY` | `person-deepseek-v4-1-flash-261017` | 云端 `model_item_key`，多个用逗号分隔；第一个为默认模型。网关只接受此列表中的模型，其他 `model` 直接返回 400 `model_not_found`，不会透传给云端兜底 |
 | `DOUBAO_GATEWAY_PROFILE` | `auto` | `auto\|desktop\|mac\|ios\|android` |
 | `DCD_FALLBACK_PROFILES` | `desktop,mac,ios,android` | auto 模式 profile 顺序 |
 | `DOUBAO_GATEWAY_TIMEOUT_SEC` / `DCD_TIMEOUT_SEC` | `600` | 单次云端请求超时秒数 |

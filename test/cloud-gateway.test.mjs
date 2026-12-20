@@ -7,6 +7,8 @@ import {
   buildOutputItems,
   streamCompletedResponse,
 } from '../src/gateway/responses.mjs';
+import { gatewayModelIds, listGatewayModels } from '../src/gateway/cloud.mjs';
+import { createGatewayServer } from '../src/gateway/server.mjs';
 
 const tools = [
   {
@@ -111,4 +113,44 @@ test('streamCompletedResponse emits valid SSE events for text', () => {
   assert.match(all, /event: response\.output_text\.delta/);
   assert.match(all, /"text":"OK"/);
   assert.match(all, /event: response\.completed/);
+});
+
+
+test('gateway model list deduplicates configured ids and selects first as default', () => {
+  const cfg = { defaultModel: ' model-a,model-b,model-a , ' };
+  assert.deepEqual(gatewayModelIds(cfg), ['model-a', 'model-b']);
+  assert.deepEqual(listGatewayModels(cfg).map((m) => m.id), ['model-a', 'model-b']);
+});
+
+test('gateway rejects unconfigured models instead of silently passing them to cloud', async () => {
+  const cfg = { defaultModel: 'model-a,model-b', apiKey: 'test-key', host: '127.0.0.1', port: 0, profile: 'auto', timeoutSec: 5 };
+  const logger = { log() {}, error() {} };
+  const { server } = createGatewayServer({ cfg, logger });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const health = await fetch(`${base}/health`).then((r) => r.json());
+    assert.equal(health.model, 'model-a');
+    assert.deepEqual(health.models, ['model-a', 'model-b']);
+
+    const unauthorized = await fetch(`${base}/v1/models`);
+    assert.equal(unauthorized.status, 401);
+
+    const models = await fetch(`${base}/v1/models`, { headers: { authorization: 'Bearer test-key' } }).then((r) => r.json());
+    assert.deepEqual(models.data.map((m) => m.id), ['model-a', 'model-b']);
+
+    const bad = await fetch(`${base}/v1/responses`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-key', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'gpt-6.3-astra', stream: true, input: 'hi' }),
+    });
+    assert.equal(bad.status, 400);
+    const body = await bad.json();
+    assert.equal(body.error.code, 'model_not_found');
+    assert.match(body.error.message, /gpt-6\.3-astra/);
+    assert.match(body.error.message, /model-a, model-b/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

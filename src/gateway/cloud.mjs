@@ -17,9 +17,13 @@ export function gatewayConfig(env = process.env) {
   };
 }
 
-export function listGatewayModels(cfg) {
+export function gatewayModelIds(cfg) {
   const ids = String(cfg.defaultModel || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return [...new Set(ids)].map((id) => ({
+  return [...new Set(ids)];
+}
+
+export function listGatewayModels(cfg) {
+  return gatewayModelIds(cfg).map((id) => ({
     id,
     object: 'model',
     created: 0,
@@ -33,10 +37,12 @@ export function listGatewayModels(cfg) {
  */
 export async function cloudChat({ text, model, cfg = gatewayConfig(), env = process.env } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
+  const modelItemKey = String(model || gatewayModelIds(cfg)[0] || '').trim();
+  if (!modelItemKey) throw new Error('cloudChat: model is required');
   const target = resolveTarget({
     selectedDeviceId: cfg.deviceId,
     selectedAppId: cfg.appId,
-    modelItemKey: model || cfg.defaultModel,
+    modelItemKey,
   }, env);
   const startedAt = Date.now();
   try {
