@@ -1,12 +1,22 @@
 // 豆包网页扫码登录：拉取二维码、轮询状态、登录成功后提取 cookie 并交给账号池保存。
 // 整个过程由管理后端在服务端完成，浏览器只拿到二维码图片和状态，不会接触 Cookie 明文。
+// 扫码请求按官方 passport SDK（页面 JS）的算法补齐 sign / qs / x-tt-passport-aid-sign，
+// 并复用现有 signer.mjs 的 bdms 签名器追加 a_bogus；不启动无头浏览器。
 import crypto from 'node:crypto';
 import { normalizeCookieInput } from './cookies.mjs';
+import { createSigner } from './signer.mjs';
 
 const BASE_URL = 'https://www.doubao.com';
+const PASSPORT_HOST = 'https://accounts.doubao.com';
 const AID = '497858';
-const REFERER = 'https://www.doubao.com/chat/login';
-const USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// 豆包网页 passport SDK 初始化使用的公开 appKey（来自页面 chat.js 的 sdk 配置）。
+const PASSPORT_APP_KEY = '2094abfcccefaeaffd24c622475fba10';
+const PASSPORT_JSSDK_VERSION = '4.4.6';
+const PASSPORT_JSSDK_TYPE = 'normal';
+const CAPTCHA_BUILD_VERSION = '4.0.26';
+const CAPTCHA_REAL_VERSION = '1.0.0.1105';
+const REFERER = `${BASE_URL}/`;
+const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 const POLL_TIMEOUT_MS = 120000;
 const MAX_SESSIONS = 20;
 
@@ -16,6 +26,8 @@ const BASE_HEADERS = {
   'Referer': REFERER,
   'Origin': BASE_URL,
 };
+
+const te = new TextEncoder();
 
 function cookieHeader(cookies) {
   return Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join('; ');
@@ -44,6 +56,100 @@ function qrStatusFrom(json) {
   return json?.data && typeof json.data === 'object' ? json.data : (json || {});
 }
 
+function xor5Hex(value) {
+  const bytes = te.encode(String(value));
+  let out = '';
+  for (const b of bytes) out += (b ^ 5).toString(16);
+  return out;
+}
+
+function passportTs(nowMs) {
+  const d = new Date(nowMs);
+  return String(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 12, 0, 0, 0) / 1000);
+}
+
+// 与 passport SDK 的 Saix.g 一致：按 key 排序取前 10 个参数计算 sign，qs 为这 10 个 key 的 XOR5 hex。
+export function passportSignParams(params, appKey = PASSPORT_APP_KEY) {
+  const keys = Object.keys(params).sort().slice(0, 10);
+  const str = keys.map((k) => {
+    const v = params[k];
+    return `${k}=${typeof v === 'object' && v !== null ? JSON.stringify(v) : v}`;
+  }).join('&');
+  const sign = crypto.createHash('sha256').update(`${str}&&app_key=${appKey}`).digest('hex');
+  return { sign, qs: xor5Hex(keys.join(',')) };
+}
+
+// 与 passport SDK 的 x-tt-passport-aid-sign 插件一致。
+export function passportAidSign(ts, path, aid = AID, appKey = PASSPORT_APP_KEY) {
+  const h = Buffer.from(String(ts), 'utf8');
+  const d = Buffer.from(String(appKey), 'utf8');
+  const derived = crypto.createHmac('sha256', h).update(d).digest('hex');
+  const keyBytes = Buffer.from(derived, 'hex');
+  const inner = crypto.createHmac('sha256', keyBytes).update(Buffer.from([1])).digest('hex');
+  const f = Buffer.from(inner, 'hex');
+  return crypto.createHmac('sha256', f).update(`aid=${aid}&path=${path}&ts=${ts}`).digest('hex');
+}
+
+// 与页面验证码 SDK 的 getFp() 生成规则一致，fp/verifyFp 在一次扫码会话内保持不变。
+function generateVerifyFp() {
+  const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'.split('');
+  const prefix = Date.now().toString(36);
+  const arr = [];
+  arr[8] = arr[13] = arr[18] = arr[23] = '_';
+  arr[14] = '4';
+  for (let i = 0, r = 0; i < 36; i++) {
+    if (!arr[i]) {
+      r = 0 | Math.random() * chars.length;
+      arr[i] = chars[i === 19 ? (3 & r) | 8 : r];
+    }
+  }
+  return `verify_${prefix}_${arr.join('')}`;
+}
+
+function generateTraceId() {
+  return crypto.randomBytes(4).toString('hex');
+}
+
+// account_sdk_source_info 对应官方 passport SDK 的浏览器信息插件；这里给出正常的桌面 Chrome 指纹。
+function buildBrowserInfo() {
+  const now = Date.now();
+  return {
+    hardwareConcurrency: 8,
+    webdriver: false,
+    chromedriver: false,
+    shelldriver: false,
+    plugins: 5,
+    innerHeight: 945,
+    innerWidth: 1920,
+    outerHeight: 1040,
+    outerWidth: 1920,
+    webgl: {
+      vendor: 'Google Inc. (Apple)',
+      renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)',
+    },
+    automation: { s: '', c: '', p: '', s1: '', c1: '', p1: '' },
+    performance: {
+      timeOrigin: now,
+      usedJSHeapSize: 100112256,
+      navigationTiming: {
+        decodedBodySize: 609570,
+        entryType: 'navigation',
+        initiatorType: 'navigation',
+        name: 'https://www.doubao.com/chat/',
+        renderBlockingStatus: 'non-blocking',
+        serverTiming: 'cdn-cache,edge,origin,inner,bd-edenx-server-loader-chat_page,bd-edenx-server-loader-chat_layout,bd-edenx-server-loader,bd-edenx-server-ssr-render-html,bd-edenx-server-handle-request',
+        guleStart: 'none',
+        guleDuration: 'none',
+      },
+    },
+    browser: {
+      t: String(now).split('').reverse().join(''),
+      bit_protocol: '',
+      bit_helper: false,
+    },
+  };
+}
+
 /**
  * 创建扫码登录会话管理器。
  * @param {object} opts
@@ -51,8 +157,18 @@ function qrStatusFrom(json) {
  * @param {typeof fetch} [opts.fetchImpl]
  * @param {() => number} [opts.now]
  * @param {number} [opts.timeoutMs]
+ * @param {{sign: Function, ua?: string}|false|null} [opts.signer] 注入签名器；false 时退回旧版未签名请求（仅测试用），null 时按需创建 signer.mjs
+ * @param {object} [opts.signerOptions] 传给 createSigner 的参数
  */
-export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch, now = () => Date.now(), timeoutMs = POLL_TIMEOUT_MS, logger = null } = {}) {
+export function createQrLoginManager({
+  onConfirmed,
+  fetchImpl = globalThis.fetch,
+  now = () => Date.now(),
+  timeoutMs = POLL_TIMEOUT_MS,
+  logger = null,
+  signer: injectedSigner = null,
+  signerOptions = { platform: 'mac' },
+} = {}) {
   if (typeof onConfirmed !== 'function') throw new Error('createQrLoginManager: onConfirmed is required');
   const shortId = (id) => String(id || '').slice(0, 8);
   const cleanLogText = (v) => String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').replace(/[\x00-\x1f]/g, '').trim().slice(0, 180);
@@ -60,6 +176,19 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
   const logWarn = (msg) => { try { (logger?.warn || logger?.error)?.call(logger, `[admin][qr] ${msg}`); } catch {} };
   if (typeof fetchImpl !== 'function') throw new Error('createQrLoginManager: fetch is unavailable');
   const sessions = new Map();
+  let autoSignerPromise = null;
+
+  async function resolveSigner() {
+    if (injectedSigner === false) return null;
+    if (injectedSigner && typeof injectedSigner.sign === 'function') return injectedSigner;
+    if (!autoSignerPromise) {
+      autoSignerPromise = Promise.resolve().then(() => createSigner(signerOptions)).catch((err) => {
+        autoSignerPromise = null;
+        throw err;
+      });
+    }
+    return autoSignerPromise;
+  }
 
   async function request(url, { cookies, extraHeaders = {}, followRedirects = false, timeout = 15000 } = {}) {
     let current = url;
@@ -97,6 +226,61 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
       return { status: res.status, text, cookies: collected };
     }
     return { status: lastResponse?.status || 0, text: '', cookies: collected };
+  }
+
+  async function passportRequest(session, path, extraParams, activeSigner) {
+    if (!activeSigner) {
+      const query = new URLSearchParams({ ...extraParams, aid: AID }).toString();
+      return request(`${BASE_URL}${path}?${query}`, {
+        cookies: session.cookies,
+        extraHeaders: {
+          'User-Agent': session.ua,
+          'x-tt-passport-csrf-token': session.csrfToken,
+        },
+      });
+    }
+    const ts = passportTs(now());
+    const params = {
+      ...extraParams,
+      passport_jssdk_version: PASSPORT_JSSDK_VERSION,
+      passport_jssdk_type: PASSPORT_JSSDK_TYPE,
+      is_from_ttaccountsdk: 1,
+      aid: AID,
+      language: 'zh',
+      account_app_language: 'zh-CN',
+      ts,
+      p_ca: CAPTCHA_BUILD_VERSION,
+      p_ca_real: CAPTCHA_REAL_VERSION,
+      fp: session.fp,
+      verifyFp: session.fp,
+      multi_login: 1,
+      account_sdk_source: 'web',
+      account_sdk_source_info: session.browserInfoEncoded,
+      biz_trace_id: session.traceId,
+      device_platform: 'web',
+      os_type: 2,
+      terminal_type: 2,
+    };
+    const { sign, qs } = passportSignParams(params);
+    const all = { ...params, sign, qs };
+    const query = Object.entries(all)
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+      .join('&');
+    const headers = {
+      'User-Agent': session.ua,
+      Accept: 'application/json, text/plain, */*',
+      Referer: REFERER,
+      Origin: BASE_URL,
+      'Content-Type': 'application/json',
+      'x-tt-passport-csrf-token': session.csrfToken,
+      'x-tt-passport-trace-id': session.traceId,
+      'x-tt-passport-aid-sign': passportAidSign(ts, path),
+    };
+    let url = `${PASSPORT_HOST}${path}?${query}`;
+    const signed = await activeSigner.sign(url, { method: 'GET', headers });
+    if (signed?.url) url = String(signed.url);
+    const headersWithSigned = { ...headers, ...(signed?.headers || {}) };
+    return request(url, { cookies: session.cookies, extraHeaders: headersWithSigned });
   }
 
   function cleanup() {
@@ -150,35 +334,48 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
       csrfToken: '',
       account: null,
       pollPromise: null,
+      ua: USER_AGENT,
+      fp: '',
+      traceId: '',
+      browserInfoEncoded: '',
     };
     sessions.set(session.id, session);
     logInfo(`start id=${shortId(session.id)} mode=${session.accountId ? 'update' : 'create'} enabled=${session.enabled} primary=${session.primary} label=${session.label ? 'yes' : 'no'}`);
 
     try {
-      const home = await request(BASE_URL + '/', { cookies: session.cookies });
+      const activeSigner = await resolveSigner();
+      session.ua = activeSigner?.ua || USER_AGENT;
+      session.fp = generateVerifyFp();
+      session.traceId = generateTraceId();
+      session.browserInfoEncoded = xor5Hex(JSON.stringify(buildBrowserInfo()));
+
+      const home = await request(BASE_URL + '/', {
+        cookies: session.cookies,
+        extraHeaders: { 'User-Agent': session.ua },
+      });
       Object.assign(session.cookies, home.cookies);
 
       let csrf = session.cookies.passport_csrf_token || session.cookies.passport_csrf_token_default || '';
       if (!csrf) {
-        const csrfRes = await request(`${BASE_URL}/passport/safe/csrf_token/?aid=${AID}`, { cookies: session.cookies });
+        const csrfRes = await request(`${BASE_URL}/passport/safe/csrf_token/?aid=${AID}`, {
+          cookies: session.cookies,
+          extraHeaders: { 'User-Agent': session.ua, 'Content-Type': 'application/json' },
+        });
         Object.assign(session.cookies, csrfRes.cookies);
         const parsed = parseJsonSafe(csrfRes.text);
-        csrf = parsed?.data?.passport_csrf_token || session.cookies.passport_csrf_token || '';
+        csrf = parsed?.data?.passport_csrf_token || session.cookies.passport_csrf_token || session.cookies.passport_csrf_token_default || '';
       }
       if (!csrf) throw new Error('未能获取扫码登录参数（csrf token）');
       session.csrfToken = csrf;
 
-      const next = encodeURIComponent(BASE_URL);
-      const qrRes = await request(`${BASE_URL}/passport/web/get_qrcode/?next=${next}&aid=${AID}`, {
-        cookies: session.cookies,
-        extraHeaders: { 'x-tt-passport-csrf-token': csrf },
-      });
+      const qrRes = await passportRequest(session, '/passport/web/get_qrcode/', { next: BASE_URL }, activeSigner);
       Object.assign(session.cookies, qrRes.cookies);
       const parsed = parseJsonSafe(qrRes.text);
       const data = parsed?.data || {};
       const errorCode = data.error_code ?? parsed?.error_code;
       if (errorCode !== 0 || parsed?.message !== 'success') {
-        throw new Error(`获取二维码失败（error_code=${errorCode ?? 'unknown'}）`);
+        const desc = data.description || data.desc || '';
+        throw new Error(`获取二维码失败（error_code=${errorCode ?? 'unknown'}${desc ? `：${cleanLogText(desc)}` : ''}）`);
       }
       const token = String(data.token || '');
       if (!token) throw new Error('二维码响应缺少 token');
@@ -234,12 +431,11 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
 
     session.pollPromise = (async () => {
       try {
-        const next = encodeURIComponent(BASE_URL);
-        const url = `${BASE_URL}/passport/web/check_qrconnect/?next=${next}&token=${encodeURIComponent(session.token)}&aid=${AID}`;
-        const res = await request(url, {
-          cookies: session.cookies,
-          extraHeaders: { 'x-tt-passport-csrf-token': session.csrfToken },
-        });
+        const activeSigner = await resolveSigner();
+        const res = await passportRequest(session, '/passport/web/check_qrconnect/', {
+          next: BASE_URL,
+          token: session.token,
+        }, activeSigner);
         Object.assign(session.cookies, res.cookies);
         const parsed = parseJsonSafe(res.text);
         const data = qrStatusFrom(parsed);
@@ -257,7 +453,8 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
             session.csrfToken = '';
             return publicView(session);
           }
-          session.message = '等待扫码确认…';
+          const code = errorCode ?? parsed?.error_code ?? 'unknown';
+          session.message = `扫码服务异常（error_code=${code}${rawDesc ? `：${cleanLogText(rawDesc)}` : ''}），请刷新二维码重试`;
           return publicView(session);
         }
 
@@ -276,6 +473,7 @@ export function createQrLoginManager({ onConfirmed, fetchImpl = globalThis.fetch
               cookies: session.cookies,
               followRedirects: true,
               timeout: 20000,
+              extraHeaders: { 'User-Agent': session.ua },
             });
             Object.assign(session.cookies, finalRes.cookies);
             logInfo(`redirect done id=${shortId(session.id)} http=${finalRes.status} cookieNames=${Object.keys(finalRes.cookies).join(',') || 'none'}`);

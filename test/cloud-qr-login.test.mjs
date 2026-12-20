@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createQrLoginManager } from '../src/cloud/qr-login.mjs';
+import { createQrLoginManager, passportAidSign } from '../src/cloud/qr-login.mjs';
+
+
+function fakeSigner() {
+  return {
+    ua: 'Fake-Mac-Client/1.0',
+    async sign(url, init = {}) {
+      return { url: `${url}${url.includes('?') ? '&' : '?'}a_bogus=fake-bogus`, method: 'GET', headers: init.headers || {} };
+    },
+  };
+}
 
 function jsonResponse(data, { status = 200, setCookies = [] } = {}) {
   const headers = new Headers({ 'content-type': 'application/json' });
@@ -30,7 +40,15 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
       });
     }
     if (href.includes('/passport/web/get_qrcode/')) {
+      assert.match(href, /^https:\/\/accounts\.doubao\.com\/passport\/web\/get_qrcode\//);
+      assert.match(href, /[?&]next=https%3A%2F%2Fwww\.doubao\.com/);
+      assert.match(href, /[?&]sign=[0-9a-f]{64}/);
+      assert.match(href, /[?&]qs=[0-9a-f]+/);
+      assert.match(href, /[?&]a_bogus=fake-bogus/);
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-token-1');
+      assert.equal(init.headers['User-Agent'], 'Fake-Mac-Client/1.0');
+      assert.match(init.headers['x-tt-passport-aid-sign'], /^[0-9a-f]{64}$/);
+      assert.match(init.headers['x-tt-passport-trace-id'], /^[0-9a-f]{8}$/);
       assert.match(init.headers.Cookie, /ttwid=web-token/);
       const png = Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64');
       return jsonResponse({
@@ -67,6 +85,7 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
   const manager = createQrLoginManager({
     fetchImpl: fakeFetch,
     timeoutMs: 60000,
+    signer: fakeSigner(),
     logger,
     onConfirmed: (payload) => {
       confirmedPayload = payload;
@@ -125,7 +144,7 @@ test('QR 登录管理器：二维码过期', async () => {
     if (href.includes('/check_qrconnect')) return jsonResponse({ data: { error_code: 0, status: 'expired' }, message: 'success' });
     return new Response('not found', { status: 404 });
   };
-  const manager = createQrLoginManager({ fetchImpl: fakeFetch, onConfirmed: () => { throw new Error('should not confirm'); } });
+  const manager = createQrLoginManager({ fetchImpl: fakeFetch, signer: fakeSigner(), onConfirmed: () => { throw new Error('should not confirm'); } });
   const started = await manager.start({});
   assert.equal(started.status, 'waiting_scan');
   const expired = await manager.poll(started.id);
@@ -140,8 +159,38 @@ test('QR 登录管理器：上游错误返回可读状态', async () => {
     if (href.includes('/csrf_token')) return jsonResponse({ data: {}, message: 'success' });
     return new Response('oops', { status: 500 });
   };
-  const manager = createQrLoginManager({ fetchImpl: fakeFetch, onConfirmed: () => ({}) });
+  const manager = createQrLoginManager({ fetchImpl: fakeFetch, signer: fakeSigner(), onConfirmed: () => ({}) });
   const started = await manager.start({});
   assert.equal(started.status, 'error');
   assert.match(started.message, /csrf|二维码/);
+});
+
+
+test('passport 签名算法：aid-sign 与官方抓包向量一致', () => {
+  assert.equal(
+    passportAidSign('1797768000', '/passport/web/check_qrconnect/'),
+    '90988a0b85942124e1f29873db829925956e0a5c38ae678ac530f4657c382619',
+  );
+});
+
+test('QR 登录管理器：上游返回 2156 时在状态里给出可读错误', async () => {
+  const fakeFetch = async (url) => {
+    const href = String(url);
+    if (href === 'https://www.doubao.com/') return redirectResponse('/chat/login');
+    if (href.includes('/csrf_token')) return jsonResponse({ data: { passport_csrf_token: 'c1' }, message: 'success' });
+    if (href.includes('/get_qrcode')) return jsonResponse({
+      data: { error_code: 0, token: 'tok', qrcode: Buffer.from('fakepng').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 },
+      message: 'success',
+    });
+    if (href.includes('/check_qrconnect')) return jsonResponse({
+      data: { error_code: 2156, description: '服务繁忙，请刷新页面或清除缓存后重试' },
+      message: 'error',
+    });
+    return new Response('not found', { status: 404 });
+  };
+  const manager = createQrLoginManager({ fetchImpl: fakeFetch, signer: fakeSigner(), onConfirmed: () => { throw new Error('should not confirm'); } });
+  const started = await manager.start({});
+  const updated = await manager.poll(started.id);
+  assert.match(updated.message, /2156/);
+  assert.match(updated.message, /服务繁忙/);
 });

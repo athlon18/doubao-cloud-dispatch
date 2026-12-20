@@ -278,7 +278,8 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
   };
   const catalog = catalogRecorder();
   const cfg = { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '', profile: 'auto', timeoutSec: 5 };
-  const { server } = createGatewayServer({ cfg, logger, chat: async () => ({ text: 'ok' }), catalogClient: catalog, adminStore: store, qrFetch });
+  const qrSigner = { ua: 'Fake-Mac-Client/1.0', async sign(url, init = {}) { return { url: `${url}${url.includes('?') ? '&' : '?'}a_bogus=fake-bogus`, method: 'GET', headers: init.headers || {} }; } };
+  const { server } = createGatewayServer({ cfg, logger, chat: async () => ({ text: 'ok' }), catalogClient: catalog, adminStore: store, qrFetch, qrSigner });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   let cookie = '';

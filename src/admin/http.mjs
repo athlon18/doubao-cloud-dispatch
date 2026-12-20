@@ -104,12 +104,14 @@ export function createAdminHandler({
   getLegacyKeyConfigured = () => false,
   getCatalogForAccount = (cookies) => fetchModelCatalog({ cookies, timeoutMs: 20000 }),
   qrFetch = null,
+  qrSigner = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
 
   const qrLogin = createQrLoginManager({
     fetchImpl: qrFetch || globalThis.fetch,
+    signer: qrSigner,
     logger,
     onConfirmed: ({ label, accountId, enabled, primary, cookieHeader }) => {
       if (accountId) return store.updateAccount(accountId, { cookie: cookieHeader });

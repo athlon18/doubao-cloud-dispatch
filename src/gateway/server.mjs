@@ -115,7 +115,7 @@ function writeKeepAlive(res, ms = 15000) {
   return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, interval);
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = createModelCatalogClient(), adminStore = null, accountStats = null, qrFetch = null } = {}) {
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = createModelCatalogClient(), adminStore = null, accountStats = null, qrFetch = null, qrSigner = null } = {}) {
   const legacyApiKey = loadApiKey(cfg);
   const boundCfg = { host: cfg.host, port: cfg.port };
   const stats = accountStats || createAccountStats();
@@ -170,6 +170,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     getLegacyKeyConfigured: () => Boolean(legacyApiKey),
     getCatalogForAccount: (cookies) => catalogClient.getCatalog({ forceRefresh: true, cookies }),
     qrFetch,
+    qrSigner,
     logger,
   }) : null;
 
