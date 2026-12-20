@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
 import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry } from '../cloud/failover.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
+import { createQrLoginManager } from '../cloud/qr-login.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
@@ -102,9 +103,18 @@ export function createAdminHandler({
   getStats,
   getLegacyKeyConfigured = () => false,
   getCatalogForAccount = (cookies) => fetchModelCatalog({ cookies, timeoutMs: 20000 }),
+  qrFetch = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
+
+  const qrLogin = createQrLoginManager({
+    fetchImpl: qrFetch || globalThis.fetch,
+    onConfirmed: ({ label, accountId, enabled, primary, cookieHeader }) => {
+      if (accountId) return store.updateAccount(accountId, { cookie: cookieHeader });
+      return store.addAccount({ label, cookie: cookieHeader, enabled, primary });
+    },
+  });
 
   function authenticated(req) {
     const cookies = parseCookies(req.headers.cookie || '');
@@ -195,6 +205,34 @@ export function createAdminHandler({
           return sendJson(res, 200, { models: modelList(catalog) }), true;
         } catch (err) {
           return sendJson(res, 502, { error: { message: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 400) } }), true;
+        }
+      }
+
+      if (sub === '/accounts/qr' && req.method === 'POST') {
+        const body = await readBody(req);
+        const accountId = String(body.accountId || '').trim();
+        if (accountId && !store.getAccount(accountId)) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+        const view = await qrLogin.start({
+          label: body.label,
+          accountId,
+          enabled: body.enabled !== false,
+          primary: body.primary === true,
+        });
+        if (view.status === 'error') return sendJson(res, 502, { error: { message: view.message }, ...view }), true;
+        return sendJson(res, 200, { ok: true, ...view }), true;
+      }
+      const qrMatch = sub.match(/^\/accounts\/qr\/([^/]+)$/);
+      if (qrMatch) {
+        const id = decodeURIComponent(qrMatch[1]);
+        if (req.method === 'GET') {
+          const view = await qrLogin.poll(id);
+          if (!view) return sendJson(res, 404, { error: { message: 'qr login session not found or expired' } }), true;
+          return sendJson(res, 200, { ok: view.status !== 'error', ...view }), true;
+        }
+        if (req.method === 'DELETE') {
+          const ok = qrLogin.cancel(id);
+          if (!ok) return sendJson(res, 404, { error: { message: 'qr login session not found' } }), true;
+          return sendJson(res, 200, { ok: true }), true;
         }
       }
 

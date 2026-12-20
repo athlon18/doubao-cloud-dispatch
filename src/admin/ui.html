@@ -6,185 +6,405 @@
 <title>Doubao Cloud Dispatch · 管理后台</title>
 <style>
 :root{
-  --bg:#f4f7f6; --card:#ffffff; --text:#17211c; --muted:#64726b; --line:#e2e9e5;
-  --brand:#0f766e; --brand-dark:#0b5c56; --brand-soft:#e6f4f1; --ok:#15803d; --ok-soft:#e8f6ec;
-  --warn:#b45309; --warn-soft:#fef3c7; --danger:#b91c1c; --danger-soft:#fee2e2; --shadow:0 8px 28px rgba(15,35,28,.07);
+  --bg:#f4f6fb; --panel:#ffffff; --text:#0f172a; --muted:#667085; --muted-2:#98a2b3;
+  --line:#e4e7ec; --line-strong:#d0d5dd;
+  --brand:#2563eb; --brand-hover:#1d4ed8; --brand-soft:#eff4ff; --brand-ring:rgba(37,99,235,.14);
+  --ok:#067647; --ok-soft:#ecfdf3; --warn:#b54708; --warn-soft:#fffaeb;
+  --danger:#b42318; --danger-soft:#fef3f2;
+  --sidebar:#0b1220; --sidebar-2:#101b31; --sidebar-text:#cbd5e1; --sidebar-muted:#7f8ea8;
+  --shadow-sm:0 1px 2px rgba(16,24,40,.05);
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 12px 32px rgba(16,24,40,.06);
   --radius:16px;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0}
-body{background:radial-gradient(1200px 600px at 100% -10%,#e0f2ed 0,var(--bg) 55%);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh}
+body{background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
-code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.app{display:flex;min-height:100vh}
-.side{width:224px;flex:0 0 224px;background:#0d2b27;color:#d7ece6;padding:22px 14px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh}
-.brand{display:flex;align-items:center;gap:10px;padding:0 8px}
-.brand .logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,#34d399,#0f766e);display:grid;place-items:center;font-weight:800;color:#07221e;font-size:16px}
-.brand b{display:block;font-size:15px;letter-spacing:.2px}
-.brand span{display:block;font-size:11px;color:#8fb7ad}
-.nav{display:flex;flex-direction:column;gap:4px}
-.nav button{border:0;background:transparent;color:#b9d5cd;text-align:left;padding:10px 12px;border-radius:10px;display:flex;align-items:center;gap:9px;font-size:13.5px}
-.nav button:hover{background:rgba(255,255,255,.07);color:#fff}
-.nav button.active{background:rgba(52,211,153,.16);color:#a7f3d0;font-weight:600}
-.side-foot{margin-top:auto;padding:10px 8px;font-size:11.5px;color:#7fa69d;line-height:1.6}
-.dot{width:8px;height:8px;border-radius:50%;display:inline-block;background:#34d399;margin-right:4px}
-.main{flex:1;min-width:0;padding:26px 30px 48px}
-.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px}
-.top h1{margin:0;font-size:22px;letter-spacing:-.2px}
-.top .sub{color:var(--muted);font-size:12.5px;margin-top:3px}
-.top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.btn{border:1px solid var(--line);background:#fff;padding:8px 13px;border-radius:10px;font-size:13px;transition:.15s;display:inline-flex;align-items:center;gap:6px}
-.btn:hover{border-color:#b6c9c2;background:#fafdfc}
-.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
-.btn.primary:hover{background:var(--brand-dark)}
-.btn.danger{color:var(--danger);border-color:#f2c4c4;background:#fff}
-.btn.danger:hover{background:var(--danger-soft)}
-.btn.small{padding:5px 9px;font-size:12px;border-radius:8px}
-.btn:disabled{opacity:.55;cursor:not-allowed}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px}
-.grid{display:grid;gap:16px}
-.stats{grid-template-columns:repeat(4,minmax(0,1fr))}
-.stat .label{color:var(--muted);font-size:12px}
-.stat .value{font-size:25px;font-weight:700;margin-top:4px;letter-spacing:-.4px}
-.stat .hint{font-size:12px;color:var(--muted);margin-top:2px}
-.stat .value.ok{color:var(--ok)}
-.two{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
-h2{font-size:15px;margin:0 0 12px}
-h3{font-size:13.5px;margin:0 0 8px}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:none}
+a{color:var(--brand);text-decoration:none}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.hidden{display:none!important}
+.icon{width:18px;height:18px;flex:0 0 auto;display:inline-block;vertical-align:middle}
+.icon.sm{width:15px;height:15px}
+.icon.lg{width:22px;height:22px}
 .muted{color:var(--muted)}
 .small{font-size:12px}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:600;background:#eef2f0;color:#4a5a54}
+.stack{display:grid;gap:16px}
+
+/* login */
+.login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;position:relative;overflow:hidden;background:
+  radial-gradient(900px 500px at 15% 10%,rgba(37,99,235,.12),transparent 60%),
+  radial-gradient(700px 500px at 90% 90%,rgba(14,165,233,.10),transparent 55%),#f4f6fb}
+.login-card{width:min(440px,100%);background:#fff;border:1px solid rgba(228,231,236,.9);border-radius:22px;box-shadow:0 24px 70px rgba(15,23,42,.12);padding:34px 32px;position:relative}
+.login-brand{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+.login-brand .logo{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;color:#fff;background:linear-gradient(145deg,#3b82f6,#1d4ed8);box-shadow:0 8px 20px rgba(37,99,235,.28)}
+.login-brand b{display:block;font-size:16px;letter-spacing:-.1px}
+.login-brand span{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+.login-card h1{font-size:24px;line-height:1.25;margin:0 0 8px;letter-spacing:-.4px}
+.login-card p.sub{margin:0 0 22px;color:var(--muted);font-size:13px}
+.login-foot{margin-top:18px;font-size:11.5px;color:var(--muted-2);text-align:center}
+.setup{display:grid;gap:12px;margin-top:16px}
+
+/* shell */
+.app{display:flex;min-height:100vh}
+.sidebar{width:244px;flex:0 0 244px;background:linear-gradient(180deg,var(--sidebar) 0%,#0d1729 100%);color:var(--sidebar-text);padding:20px 14px 16px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;z-index:40}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 8px 18px}
+.brand .logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#60a5fa,#2563eb);display:grid;place-items:center;color:#fff;box-shadow:0 6px 18px rgba(37,99,235,.35)}
+.brand b{display:block;font-size:14.5px;color:#fff;letter-spacing:.1px}
+.brand span{display:block;font-size:11px;color:var(--sidebar-muted);margin-top:1px}
+.nav-label{font-size:10.5px;font-weight:600;color:#64748b;letter-spacing:.08em;text-transform:uppercase;padding:6px 12px 7px}
+.nav{display:flex;flex-direction:column;gap:3px}
+.nav button{border:1px solid transparent;background:transparent;color:var(--sidebar-text);text-align:left;padding:9px 12px;border-radius:10px;display:flex;align-items:center;gap:10px;font-size:13.5px;width:100%;transition:.15s}
+.nav button:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav button.active{background:linear-gradient(90deg,rgba(59,130,246,.22),rgba(59,130,246,.10));border-color:rgba(96,165,250,.24);color:#fff;font-weight:600}
+.nav button .nav-dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:#3b82f6;opacity:0}
+.nav button.active .nav-dot{opacity:1}
+.side-card{margin-top:auto;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:12px}
+.side-card .row{gap:7px}
+.side-card .label{font-size:11px;color:var(--sidebar-muted)}
+.side-card .value{font-size:12.5px;color:#e2e8f0;margin-top:3px;word-break:break-all}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.15)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 30px;background:rgba(244,246,251,.86);backdrop-filter:blur(12px);border-bottom:1px solid rgba(228,231,236,.8)}
+.topbar-left{display:flex;align-items:center;gap:12px;min-width:0}
+.topbar h1{font-size:20px;line-height:1.25;margin:0;letter-spacing:-.35px}
+.topbar .sub{color:var(--muted);font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(56vw,680px)}
+.top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.content{padding:24px 30px 56px;max-width:1480px;width:100%}
+.menu-toggle{display:none}
+
+/* buttons */
+.btn{border:1px solid var(--line-strong);background:#fff;color:#344054;padding:0 13px;height:38px;border-radius:10px;font-size:13px;font-weight:600;transition:.15s;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;box-shadow:var(--shadow-sm)}
+.btn:hover{background:#f8fafc;border-color:#b8c2d0}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;box-shadow:0 5px 14px rgba(37,99,235,.22)}
+.btn.primary:hover{background:var(--brand-hover);border-color:var(--brand-hover)}
+.btn.soft{background:var(--brand-soft);border-color:#d1e0ff;color:var(--brand)}
+.btn.soft:hover{background:#e5eeff}
+.btn.ghost{background:transparent;border-color:transparent;box-shadow:none;color:var(--muted)}
+.btn.ghost:hover{background:#f2f4f7;color:var(--text)}
+.btn.danger{color:var(--danger);border-color:#f4c7c3;background:#fff}
+.btn.danger:hover{background:var(--danger-soft);border-color:#eeaaa4}
+.btn.sm{height:32px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn.icon-only{width:36px;padding:0}
+.btn.block{width:100%}
+.btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.btn-link{border:0;background:none;padding:0;color:var(--brand);font-weight:600;font-size:12.5px;cursor:pointer}
+.btn-link:hover{text-decoration:underline}
+
+/* cards and layout */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px}
+.card.tight{padding:18px}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}
+.card-head h2{margin:0;font-size:15.5px;letter-spacing:-.15px}
+.card-head .desc{color:var(--muted);font-size:12.5px;margin-top:4px;line-height:1.65}
+h2{font-size:15.5px;margin:0 0 12px;letter-spacing:-.15px}
+h3{font-size:13.5px;margin:0 0 8px}
+.grid{display:grid;gap:16px}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.two-col{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
+.two-even{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stat-card{display:flex;flex-direction:column;gap:14px;padding:19px 20px}
+.stat-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.stat-top .label{color:var(--muted);font-size:12.5px;font-weight:500}
+.stat-icon{width:36px;height:36px;border-radius:10px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center}
+.stat-icon.green{background:var(--ok-soft);color:var(--ok)}
+.stat-icon.amber{background:var(--warn-soft);color:var(--warn)}
+.stat-icon.slate{background:#f2f4f7;color:#475467}
+.stat-card .value{font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.6px;word-break:break-word}
+.stat-card .value.text{font-size:15px;line-height:1.45;letter-spacing:-.1px;font-weight:650}
+.stat-card .hint{font-size:12px;color:var(--muted)}
+.stat-card .value.ok{color:var(--ok)}
+
+/* badge */
+.badge{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:600;background:#f2f4f7;color:#475467;white-space:nowrap}
 .badge.ok{background:var(--ok-soft);color:var(--ok)}
 .badge.warn{background:var(--warn-soft);color:var(--warn)}
 .badge.danger{background:var(--danger-soft);color:var(--danger)}
 .badge.brand{background:var(--brand-soft);color:var(--brand)}
+.badge .dot{width:5px;height:5px;box-shadow:none;margin:0}
+
+/* forms */
+.field{display:grid;gap:6px}
+.field label{font-size:12.5px;font-weight:600;color:#344054}
+.field .help{font-size:11.5px;color:var(--muted);line-height:1.65}
+input[type=text],input[type=password],input[type=number],textarea,.input{width:100%;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:0 12px;height:40px;outline:none;transition:.15s;box-shadow:var(--shadow-sm)}
+textarea{padding:10px 12px;min-height:110px;resize:vertical;line-height:1.6}
+input[type=text]::placeholder,input[type=password]::placeholder,textarea::placeholder{color:#98a2b3}
+input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,textarea:focus,.combobox.open .combobox-trigger{border-color:#84adff;box-shadow:0 0 0 4px var(--brand-ring)}
+.input-wrap{display:flex;align-items:center}
+.input-suffix{position:relative;display:flex;align-items:center}
+.input-suffix input{padding-right:44px}
+.input-suffix span{position:absolute;right:12px;color:var(--muted);font-size:12px;pointer-events:none}
+.inline{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.inline .field{flex:1;min-width:170px}
+.form-section{padding-top:18px;margin-top:18px;border-top:1px solid #eef1f5}
+.form-section:first-of-type{padding-top:0;margin-top:0;border-top:0}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.form-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:18px;margin-top:18px;border-top:1px solid #eef1f5}
+
+/* segmented & chips */
+.segmented{display:inline-flex;background:#f2f4f7;border:1px solid #e9edf3;padding:4px;border-radius:12px;gap:3px;flex-wrap:wrap}
+.seg-btn{border:0;background:transparent;color:var(--muted);height:32px;padding:0 13px;border-radius:8px;font-size:12.5px;font-weight:600;transition:.15s}
+.seg-btn:hover{color:var(--text)}
+.seg-btn.active{background:#fff;color:var(--brand);box-shadow:0 1px 3px rgba(16,24,40,.12)}
+.chip-check{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line-strong);background:#fff;border-radius:10px;padding:7px 11px;font-size:12.5px;font-weight:550;cursor:pointer;user-select:none;transition:.15s}
+.chip-check:hover{border-color:#b8c2d0;background:#fafcff}
+.chip-check input{appearance:none;width:15px;height:15px;border:1.5px solid #b8c2d0;border-radius:4px;margin:0;position:relative;background:#fff;transition:.12s;flex:0 0 auto}
+.chip-check input:checked{background:var(--brand);border-color:var(--brand)}
+.chip-check input:checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.chip-check input:focus-visible{box-shadow:0 0 0 3px var(--brand-ring)}
+
+/* combobox */
+.combobox{position:relative}
+.combobox-trigger{width:100%;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:6px 12px;box-shadow:var(--shadow-sm);transition:.15s}
+.combobox-trigger:hover{border-color:#b8c2d0}
+.combobox-trigger .chev{color:var(--muted);transition:.15s}
+.combobox.open .combobox-trigger .chev{transform:rotate(180deg)}
+.cb-selected{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
+.cb-selected .cb-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-selected .cb-id{color:var(--muted);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-selected.placeholder{color:#98a2b3;font-weight:400}
+.combobox-menu{position:absolute;left:0;right:0;top:calc(100% + 7px);z-index:60;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 56px rgba(15,23,42,.16);padding:8px;max-height:360px;display:flex;flex-direction:column}
+.cb-search-box{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#f9fafb;border-radius:10px;padding:0 10px;height:38px;margin-bottom:6px;color:var(--muted)}
+.cb-search-box input{border:0;height:34px;padding:0;background:transparent;box-shadow:none!important;font-size:12.5px}
+.cb-options{overflow:auto;display:grid;gap:2px;padding-right:2px}
+.cb-option{display:flex;align-items:center;gap:9px;width:100%;border:0;background:#fff;text-align:left;padding:9px 10px;border-radius:9px;transition:.12s}
+.cb-option:hover,.cb-option.highlight{background:#f4f7ff}
+.cb-option.selected{background:var(--brand-soft)}
+.cb-option .opt-main{flex:1;min-width:0}
+.cb-option .opt-name{font-size:12.5px;font-weight:600;color:var(--text);display:flex;align-items:center;gap:6px}
+.cb-option .opt-id{font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-option .opt-check{color:var(--brand);opacity:0}
+.cb-option.selected .opt-check{opacity:1}
+.cb-empty{padding:16px 10px;text-align:center;color:var(--muted);font-size:12px}
+.cb-option.custom .opt-name{color:var(--brand)}
+
+/* account cards */
+.account-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:14px}
+.account-card{border:1px solid var(--line);border-radius:14px;background:#fff;padding:17px;transition:.16s}
+.account-card:hover{border-color:#ccd6e4;box-shadow:0 8px 24px rgba(16,24,40,.06)}
+.acc-head{display:flex;align-items:flex-start;gap:11px}
+.avatar{width:38px;height:38px;border-radius:11px;background:linear-gradient(145deg,#dbeafe,#bfdbfe);color:#1d4ed8;display:grid;place-items:center;font-weight:700;font-size:14px;flex:0 0 auto}
+.acc-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-weight:650;font-size:14px;min-width:0}
+.acc-sub{color:var(--muted);font-size:11.5px;margin-top:3px;line-height:1.6}
+.acc-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:11px 12px;background:#f8fafc;border:1px solid #eef1f5;border-radius:10px}
+.acc-meta .k{color:var(--muted);font-size:10.5px}
+.acc-meta .v{font-size:12px;font-weight:600;margin-top:2px;word-break:break-word}
+.acc-note{font-size:11.5px;color:var(--muted);margin-top:10px;line-height:1.65;word-break:break-word}
+.acc-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px;padding-top:13px;border-top:1px solid #eef1f5}
+
+/* table */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
 table{width:100%;border-collapse:collapse}
-th{text-align:left;font-size:11.5px;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
-td{padding:10px;border-bottom:1px solid #edf2ef;vertical-align:middle;font-size:13px}
+th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;padding:10px 12px;background:#f8fafc;border-bottom:1px solid var(--line);white-space:nowrap;letter-spacing:.02em}
+td{padding:11px 12px;border-bottom:1px solid #f0f2f6;vertical-align:middle;font-size:12.5px}
 tr:last-child td{border-bottom:0}
-.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
-.empty{padding:28px 16px;text-align:center;color:var(--muted);font-size:13px}
-form.stack{display:grid;gap:12px}
-.field{display:grid;gap:5px}
-.field label{font-size:12.5px;font-weight:600;color:#33443d}
-.field .help{font-size:11.5px;color:var(--muted)}
-input[type=text],input[type=password],input[type=number],select,textarea{border:1px solid #cfdad5;border-radius:10px;padding:9px 11px;background:#fff;outline:none;width:100%;transition:.15s}
-input:focus,select:focus,textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(15,118,110,.12)}
-textarea{resize:vertical;min-height:84px}
-.inline{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
-.inline .field{flex:1;min-width:180px}
-.codebox{background:#0f2420;color:#c9f2e7;border-radius:11px;padding:11px 13px;font-size:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;position:relative}
-.copy-row{display:flex;gap:8px;align-items:center;background:#f4f8f6;border:1px solid var(--line);border-radius:10px;padding:8px 10px;word-break:break-all}
-.copy-row code{flex:1;font-size:12px}
-.alert{border-radius:11px;padding:11px 13px;font-size:12.5px;border:1px solid transparent}
-.alert.warn{background:var(--warn-soft);color:#92400e;border-color:#fde68a}
-.alert.ok{background:var(--ok-soft);color:#166534;border-color:#bbf7d0}
-.alert.danger{background:var(--danger-soft);color:#991b1b;border-color:#fecaca}
-.alert.info{background:#eff6ff;color:#1e40af;border-color:#bfdbfe}
-.list{display:grid;gap:10px}
-.item{border:1px solid var(--line);border-radius:12px;padding:13px 14px;background:#fff}
-.item .title{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600}
-.item .meta{color:var(--muted);font-size:12px;margin-top:5px;line-height:1.7}
-.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
-.kv{display:grid;grid-template-columns:112px 1fr;gap:7px 10px;font-size:12.5px}
+tbody tr:hover td{background:#fcfdff}
+.empty{padding:32px 16px;text-align:center;color:var(--muted);font-size:13px}
+.key-text{display:inline-block;background:#f8fafc;border:1px solid #eef1f5;border-radius:7px;padding:3px 7px;font-size:11.5px}
+.codebox{background:#0b1220;color:#cfe0ff;border-radius:12px;padding:13px 14px;font-size:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;line-height:1.75}
+.copy-row{display:flex;gap:8px;align-items:center;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:7px 8px 7px 11px;word-break:break-all}
+.copy-row code{flex:1;font-size:11.5px;color:#344054}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:9px 12px;font-size:12.5px;margin:0}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0;word-break:break-all}
-.login-wrap{min-height:100vh;display:grid;place-items:center;padding:22px}
-.login-card{width:min(430px,100%);padding:28px}
-.login-card h1{font-size:20px;margin:0 0 6px}
-.setup{display:grid;gap:12px;margin-top:14px}
-.toast{position:fixed;right:20px;bottom:20px;z-index:50;display:flex;flex-direction:column;gap:8px;max-width:min(420px,92vw)}
-.toast div{background:#17211c;color:#fff;padding:10px 13px;border-radius:10px;box-shadow:var(--shadow);font-size:12.5px;animation:fade .2s ease}
+.alert{border-radius:11px;padding:11px 13px;font-size:12.5px;border:1px solid transparent;line-height:1.65}
+.alert.warn{background:var(--warn-soft);color:#93370d;border-color:#fedf89}
+.alert.ok{background:var(--ok-soft);color:#085d3a;border-color:#abefc6}
+.alert.danger{background:var(--danger-soft);color:#912018;border-color:#fecdca}
+.alert.info{background:var(--brand-soft);color:#1d4ed8;border-color:#d1e0ff}
+.details-card{border:1px dashed #d0d5dd;border-radius:13px;background:#fcfdff;padding:0 16px}
+.details-card summary{cursor:pointer;padding:14px 0;font-size:12.5px;font-weight:600;color:#475467;display:flex;align-items:center;gap:8px;list-style:none}
+.details-card summary::-webkit-details-marker{display:none}
+.details-card summary .chev{margin-left:auto;transition:.15s;color:var(--muted)}
+.details-card[open] summary .chev{transform:rotate(180deg)}
+.details-body{padding:0 0 16px}
+
+/* status / test */
+.result-box{border:1px dashed var(--line-strong);border-radius:12px;padding:16px;min-height:180px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.75;background:#fcfdff}
+.result-box.empty{display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)}
+.response-meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+
+/* dialogs */
+dialog{border:0;padding:0;background:transparent;width:min(460px,94vw);max-width:94vw;box-shadow:none}
+dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
+.modal-card{background:#fff;border-radius:20px;box-shadow:0 30px 90px rgba(15,23,42,.28);overflow:hidden;max-height:92vh;display:flex;flex-direction:column}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #eef1f5}
+.modal-head h2{margin:0;font-size:16px;letter-spacing:-.2px}
+.modal-body{padding:20px;display:grid;gap:15px;overflow:auto}
+.modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid #eef1f5;background:#fcfdff;flex-wrap:wrap}
+.qr-stage{display:grid;justify-items:center;gap:12px}
+.qr-frame{position:relative;width:236px;height:236px;border-radius:18px;background:#fff;border:1px solid #e4e7ec;box-shadow:0 12px 34px rgba(15,23,42,.10);display:grid;place-items:center;padding:14px;overflow:hidden}
+.qr-frame::before{content:"";position:absolute;inset:0;border-radius:18px;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(37,99,235,.06)}
+.qr-frame img{width:100%;height:100%;object-fit:contain;border-radius:8px;background:#fff}
+.qr-mask{position:absolute;inset:0;background:rgba(255,255,255,.92);backdrop-filter:blur(2px);display:grid;place-items:center;text-align:center;padding:18px}
+.qr-loading{position:absolute;inset:0;background:rgba(255,255,255,.88);display:grid;place-items:center;color:var(--muted);font-size:12px;gap:8px}
+.status-pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:650}
+.status-pill.waiting{background:var(--brand-soft);color:var(--brand)}
+.status-pill.scanned{background:var(--warn-soft);color:var(--warn)}
+.status-pill.ok{background:var(--ok-soft);color:var(--ok)}
+.status-pill.expired,.status-pill.danger{background:var(--danger-soft);color:var(--danger)}
+.qr-text{text-align:center;font-size:13px;color:#344054;font-weight:550}
+.qr-hint{text-align:center;font-size:11.5px;color:var(--muted);line-height:1.65;max-width:330px}
+.qr-switch{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+.qr-steps{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.qr-step{font-size:11px;color:var(--muted);background:#f8fafc;border:1px solid #eef1f5;border-radius:999px;padding:4px 9px}
+.qr-step.active{background:var(--brand-soft);border-color:#d1e0ff;color:var(--brand);font-weight:600}
+
+/* toast */
+.toast{position:fixed;right:20px;bottom:20px;z-index:99;display:flex;flex-direction:column;gap:8px;max-width:min(420px,92vw)}
+.toast div{background:#0f172a;color:#fff;padding:11px 14px;border-radius:11px;box-shadow:0 14px 34px rgba(15,23,42,.24);font-size:12.5px;animation:toastIn .2s ease;display:flex;align-items:center;gap:8px}
 .toast div.err{background:#991b1b}
-@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);box-shadow:0 24px 80px rgba(0,0,0,.25)}
-dialog::backdrop{background:rgba(10,25,20,.45)}
-.dialog-body{padding:20px;display:grid;gap:12px}
-.menu-toggle{display:none}
-.spinner{display:inline-block;width:14px;height:14px;border:2px solid #cfe5df;border-top-color:var(--brand);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px}
+@keyframes toastIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
 @keyframes spin{to{transform:rotate(360deg)}}
-.hidden{display:none!important}
-@media (max-width:900px){
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid #d1e0ff;border-top-color:var(--brand);border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px}
+.btn.primary .spinner{border-color:rgba(255,255,255,.35);border-top-color:#fff}
+.loading-block{display:flex;align-items:center;justify-content:center;gap:10px;padding:46px 20px;color:var(--muted)}
+
+@media (max-width:1080px){
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .two{grid-template-columns:1fr}
-  .side{position:fixed;left:-240px;z-index:40;transition:.2s}
-  .side.open{left:0}
-  .main{padding:18px 16px 40px}
+  .two-col{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  .sidebar{position:fixed;left:-260px;top:0;transition:.2s;box-shadow:0 0 40px rgba(0,0,0,.2)}
+  .sidebar.open{left:0}
   .menu-toggle{display:inline-flex}
+  .topbar{padding:14px 16px}
+  .content{padding:18px 16px 44px}
+  .topbar .sub{display:none}
+  .form-grid{grid-template-columns:1fr}
+  .two-even{grid-template-columns:1fr}
+  .account-grid{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .stats{grid-template-columns:1fr}
+  .card{padding:17px}
+  .acc-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 </style>
 </head>
 <body>
 <div id="loginView" class="login-wrap hidden">
-  <div class="card login-card">
-    <h1>Doubao Cloud Dispatch</h1>
-    <p class="muted small" style="margin:0">网关管理后台 · 账号池 / API 密钥 / 配置 / 状态</p>
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="logo" id="loginLogo"></div>
+      <div><b>Doubao Cloud Dispatch</b><span>本地网关 · 管理后台</span></div>
+    </div>
+    <h1>欢迎回来</h1>
+    <p class="sub">管理豆包账号池、API 密钥与网关运行配置</p>
     <div id="loginSetup" class="setup hidden">
       <div class="alert info">后台还没有初始化。先在运行网关的机器上执行下面命令生成配置、管理员令牌和 API 密钥：</div>
       <div class="codebox" id="setupCode">dcd setup</div>
-      <div class="row"><button class="btn" id="copySetupBtn">复制命令</button><button class="btn" id="setupRefreshBtn">已完成，刷新</button></div>
-      <div class="muted small">命令会打印一次管理员登录令牌；把令牌填到下方即可登录。已有令牌可直接登录，无需重复执行 setup。</div>
+      <div class="row"><button class="btn sm" id="copySetupBtn">复制命令</button><button class="btn sm" id="setupRefreshBtn">已完成，刷新</button></div>
+      <div class="small muted">命令会打印一次管理员登录令牌；把令牌填到下方即可登录。已有令牌可直接登录，无需重复执行 setup。</div>
     </div>
-    <form id="loginForm" class="stack" style="margin-top:14px">
+    <form id="loginForm" class="stack" style="margin-top:2px">
       <div class="field">
         <label for="adminToken">管理员令牌</label>
         <input id="adminToken" type="password" placeholder="dcd_admin_..." autocomplete="current-password" required>
         <div class="help">令牌保存在浏览器会话 Cookie 中（HttpOnly / SameSite=Strict，24 小时有效）。</div>
       </div>
       <div id="loginError" class="alert danger hidden"></div>
-      <button class="btn primary" type="submit" id="loginBtn">登录</button>
+      <button class="btn primary block" type="submit" id="loginBtn" style="height:42px">登录</button>
     </form>
+    <div class="login-foot">Doubao Cloud Dispatch · 仅用于本机/受信任网络管理</div>
   </div>
 </div>
 
 <div id="appView" class="app hidden">
-  <aside class="side" id="side">
+  <aside class="sidebar" id="side">
     <div class="brand">
-      <div class="logo">D</div>
+      <div class="logo" id="appLogo"></div>
       <div><b>Cloud Dispatch</b><span>网关管理后台</span></div>
     </div>
-    <nav class="nav" id="nav">
-      <button data-tab="overview" class="active">▦ 概览</button>
-      <button data-tab="accounts">◉ 账号池</button>
-      <button data-tab="keys">⚿ API 密钥</button>
-      <button data-tab="config">⚙ 网关配置</button>
-      <button data-tab="models">◈ 模型目录</button>
-      <button data-tab="test">▶ 快速测试</button>
-      <button data-tab="status">◌ 运行状态</button>
-    </nav>
-    <div class="side-foot"><span class="dot"></span>服务运行中<br><span id="sideVersion">—</span></div>
+    <div class="nav-label">工作台</div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-card">
+      <div class="row"><span class="dot"></span><span style="font-size:12px;color:#e2e8f0;font-weight:600">服务运行中</span></div>
+      <div class="value" id="sideVersion">—</div>
+    </div>
   </aside>
   <main class="main">
-    <div class="top">
-      <div class="row" style="gap:8px">
-        <button class="btn small menu-toggle" id="menuBtn">☰</button>
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="btn icon-only menu-toggle" id="menuBtn" aria-label="打开菜单"></button>
         <div>
           <h1 id="pageTitle">概览</h1>
           <div class="sub" id="pageSub">管理本机网关的账号、密钥和运行参数</div>
         </div>
       </div>
       <div class="top-actions">
-        <button class="btn small" id="refreshBtn">↻ 刷新</button>
-        <button class="btn small" id="logoutBtn">退出登录</button>
+        <button class="btn sm" id="refreshBtn">刷新</button>
+        <button class="btn sm ghost" id="logoutBtn">退出登录</button>
       </div>
-    </div>
-    <div id="content"></div>
+    </header>
+    <div id="content" class="content"></div>
   </main>
 </div>
 
-<dialog id="cookieDialog">
-  <form method="dialog" class="dialog-body" id="cookieForm">
-    <div class="between"><h2 id="cookieDialogTitle" style="margin:0">更新登录态</h2><button class="btn small" type="button" id="cookieCloseBtn">关闭</button></div>
-    <div class="field">
-      <label for="cookieUpdateInput">新的豆包 Cookie</label>
-      <textarea id="cookieUpdateInput" placeholder="粘贴从浏览器导出的 doubao.com Cookie（支持 Cookie 头字符串或 JSON 对象）" required></textarea>
-      <div class="help">Cookie 只保存在本机权限为 0600 的 accounts.json 中，接口和页面都不会再返回明文。</div>
+<dialog id="qrDialog">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="qrTitle">扫码登录豆包账号</h2>
+      <button class="btn sm icon-only ghost" type="button" id="qrCloseBtn" aria-label="关闭"></button>
     </div>
-    <div class="row" style="justify-content:flex-end">
+    <div class="modal-body">
+      <div id="qrSetup" class="stack">
+        <div class="alert info">使用豆包 App 扫一扫完成登录，登录成功后会自动写入账号池；服务端保存登录态，浏览器不会接触 Cookie 明文。</div>
+        <div class="field">
+          <label for="qrLabel">账号备注</label>
+          <input id="qrLabel" type="text" maxlength="80" placeholder="例如：主账号 / 备用账号">
+        </div>
+        <button class="btn primary block" type="button" id="qrStartBtn" style="height:42px">生成登录二维码</button>
+      </div>
+      <div id="qrStage" class="qr-stage hidden">
+        <div class="qr-steps">
+          <span class="qr-step" data-step="scan">1 · 手机扫码</span>
+          <span class="qr-step" data-step="confirm">2 · 手机确认</span>
+          <span class="qr-step" data-step="done">3 · 自动保存</span>
+        </div>
+        <div class="qr-frame">
+          <img id="qrImage" alt="豆包登录二维码">
+          <div id="qrLoading" class="qr-loading hidden"><span class="spinner"></span> 正在生成二维码</div>
+          <div id="qrMask" class="qr-mask hidden">
+            <div class="stack" style="justify-items:center;gap:10px">
+              <div id="qrMaskText" style="font-size:12.5px;color:#475467;font-weight:600">二维码已过期</div>
+              <button class="btn sm primary" type="button" id="qrRefreshBtn">刷新二维码</button>
+            </div>
+          </div>
+        </div>
+        <div id="qrStatusBadge" class="status-pill waiting">等待扫码</div>
+        <div id="qrStatusText" class="qr-text">请使用豆包 App 扫码登录</div>
+        <div id="qrHint" class="qr-hint">登录成功后会自动保存到账号池，Cookie 只留存在服务端，不会回传浏览器。</div>
+        <div class="qr-switch">
+          <button class="btn-link" type="button" id="qrManualBtn">改用 Cookie 手动导入</button>
+          <button class="btn-link" type="button" id="qrRegenerateBtn" style="display:none">重新生成二维码</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" id="qrCancelBtn">取消</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="cookieDialog">
+  <form method="dialog" class="modal-card" id="cookieForm">
+    <div class="modal-head">
+      <h2 id="cookieDialogTitle">更新登录态</h2>
+      <button class="btn sm icon-only ghost" type="button" id="cookieCloseBtn" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="cookieUpdateInput">新的豆包 Cookie</label>
+        <textarea id="cookieUpdateInput" placeholder="粘贴从浏览器导出的 doubao.com Cookie（支持 Cookie 头字符串或 JSON 对象）" required></textarea>
+        <div class="help">Cookie 只保存在本机权限为 0600 的 accounts.json 中，接口和页面都不会再返回明文。</div>
+      </div>
+    </div>
+    <div class="modal-foot">
       <button class="btn" type="button" id="cookieCancelBtn">取消</button>
       <button class="btn primary" type="submit" id="cookieSaveBtn">保存登录态</button>
     </div>
@@ -196,12 +416,40 @@ dialog::backdrop{background:rgba(10,25,20,.45)}
 <script>
 (function () {
   'use strict';
+  const ICONS = {
+    overview: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    accounts: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    keys: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 7.8-7.8"/><path d="m16 7 3 3"/><path d="m19 4 3 3"/>',
+    config: '<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>',
+    models: '<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+    test: '<circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/>',
+    status: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    refresh: '<path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+    menu: '<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>',
+    qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v3"/><path d="M14 20h3"/><path d="M20 20h1"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    close: '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    check: '<path d="m5 12 4.5 4.5L19 7"/>',
+    trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+    server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01"/><path d="M6 17h.01"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    manual: '<path d="M4 5h16v14H4z"/><path d="M8 9h8"/><path d="M8 13h5"/>',
+  };
+  function icon(name, cls = '') {
+    return '<svg class="icon ' + cls + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
   const state = { tab: 'overview', overview: null, config: null, models: null, modelError: '', accounts: [], keys: null, status: null, busy: false };
   const titles = {
     overview: ['概览', '管理本机网关的账号、密钥和运行参数'],
-    accounts: ['账号池', '多豆包账号 Cookie 登录态与轮询顺序'],
+    accounts: ['账号池', '扫码登录、多账号轮换与登录态维护'],
     keys: ['API 密钥', '为不同客户端生成独立网关密钥'],
-    config: ['网关配置', '监听地址、默认模型、通道与超时（保存即热生效，地址/端口需重启）'],
+    config: ['网关配置', '默认模型、通道链路与超时（保存即热生效，监听地址/端口需重启）'],
     models: ['模型目录', '从当前账号实时读取豆包动态模型列表'],
     test: ['快速测试', '用选定模型发一条真实测试消息'],
     status: ['运行状态', '账号调用统计与通道冷却台账']
@@ -213,11 +461,12 @@ dialog::backdrop{background:rgba(10,25,20,.45)}
   function fmtTime(iso) { if (!iso) return '—'; const d = new Date(iso); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { hour12:false }); }
   function fmtDuration(ms) { const n = Number(ms); if (!Number.isFinite(n) || n <= 0) return '—'; if (n < 1000) return n + ' ms'; if (n < 60000) return (n/1000).toFixed(1) + ' s'; return Math.floor(n/60000) + ' 分 ' + Math.round((n%60000)/1000) + ' 秒'; }
   function toast(msg, err = false) {
-    const el = document.createElement('div'); el.textContent = msg; if (err) el.className = 'err';
+    const el = document.createElement('div'); if (err) el.className = 'err';
+    el.innerHTML = icon(err ? 'close' : 'check', 'sm') + '<span>' + esc(msg) + '</span>';
     $('#toast').appendChild(el); setTimeout(() => el.remove(), 3200);
   }
   function copyText(text) {
-    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => toast('已复制')).catch(() => fallbackCopy(text));
+    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text).then(() => toast('已复制到剪贴板')).catch(() => fallbackCopy(text));
     fallbackCopy(text);
   }
   function fallbackCopy(text) {
@@ -232,23 +481,36 @@ dialog::backdrop{background:rgba(10,25,20,.45)}
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     if (res.status === 401 && path !== '/session' && path !== '/login') { showLogin(); throw new Error('登录已过期，请重新登录'); }
-    if (!res.ok) throw new Error(data?.error?.message || ('HTTP ' + res.status));
+    if (!res.ok) throw new Error(data?.error?.message || data?.message || ('HTTP ' + res.status));
     return data;
   }
   function showToastError(err) { toast(String(err?.message || err || '操作失败'), true); }
-  function showLogin() { $('#appView').classList.add('hidden'); $('#loginView').classList.remove('hidden'); }
+  function showLogin() { stopQrPolling(); $('#appView').classList.add('hidden'); $('#loginView').classList.remove('hidden'); }
   function showApp() { $('#loginView').classList.add('hidden'); $('#appView').classList.remove('hidden'); }
+
+  const NAV = [
+    ['overview', '概览', 'overview'],
+    ['accounts', '账号池', 'accounts'],
+    ['keys', 'API 密钥', 'keys'],
+    ['config', '网关配置', 'config'],
+    ['models', '模型目录', 'models'],
+    ['test', '快速测试', 'test'],
+    ['status', '运行状态', 'status']
+  ];
+  $('#nav').innerHTML = NAV.map(([id, label, ic]) => `<button data-tab="${id}" class="${id === 'overview' ? 'active' : ''}">${icon(ic)}<span>${label}</span><span class="nav-dot"></span></button>`).join('');
+  $('#loginLogo').innerHTML = icon('shield', 'lg');
+  $('#appLogo').innerHTML = icon('layers', 'lg');
+  $('#menuBtn').innerHTML = icon('menu');
+  $('#qrCloseBtn').innerHTML = icon('close', 'sm');
+  $('#cookieCloseBtn').innerHTML = icon('close', 'sm');
+  $('#refreshBtn').innerHTML = icon('refresh', 'sm') + '刷新';
+  $('#logoutBtn').innerHTML = icon('logout', 'sm') + '退出登录';
 
   async function init() {
     try {
       const s = await api('/session');
-      if (s.setupRequired) {
-        $('#loginSetup').classList.remove('hidden');
-        $('#loginForm').classList.add('hidden');
-      } else {
-        $('#loginSetup').classList.add('hidden');
-        $('#loginForm').classList.remove('hidden');
-      }
+      if (s.setupRequired) { $('#loginSetup').classList.remove('hidden'); $('#loginForm').classList.add('hidden'); }
+      else { $('#loginSetup').classList.add('hidden'); $('#loginForm').classList.remove('hidden'); }
       if (!s.authenticated) return showLogin();
       showApp(); await loadTab(state.tab);
     } catch (err) { showLogin(); const e = $('#loginError'); e.textContent = String(err?.message || err); e.classList.remove('hidden'); }
@@ -266,7 +528,6 @@ dialog::backdrop{background:rgba(10,25,20,.45)}
   });
   $('#copySetupBtn').addEventListener('click', () => copyText('dcd setup'));
   $('#setupRefreshBtn').addEventListener('click', () => init());
-  $('#cookieCloseBtn').addEventListener('click', () => $('#cookieDialog').close());
   $('#logoutBtn').addEventListener('click', async () => { try { await api('/logout', { method: 'POST' }); } catch {} showLogin(); });
   $('#refreshBtn').addEventListener('click', () => loadTab(state.tab, true));
   $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
@@ -275,11 +536,16 @@ dialog::backdrop{background:rgba(10,25,20,.45)}
     state.tab = btn.dataset.tab; $$('#nav button').forEach((b) => b.classList.toggle('active', b === btn));
     $('#side').classList.remove('open'); loadTab(state.tab);
   });
+  document.addEventListener('click', (e) => {
+    const copy = e.target.closest('[data-copy]');
+    if (copy) copyText(copy.dataset.copy);
+    if (!e.target.closest('[data-combobox]')) $$('.combobox.open').forEach((el) => { el.classList.remove('open'); $('.combobox-menu', el)?.classList.add('hidden'); });
+  });
 
   async function loadTab(tab, force = false) {
     const [t, sub] = titles[tab] || titles.overview;
     $('#pageTitle').textContent = t; $('#pageSub').textContent = sub;
-    const c = $('#content'); c.innerHTML = '<div class="card empty"><span class="spinner"></span> 加载中…</div>';
+    const c = $('#content'); c.innerHTML = '<div class="loading-block"><span class="spinner"></span> 加载中…</div>';
     try {
       if (tab === 'overview') await renderOverview(c);
       else if (tab === 'accounts') await renderAccounts(c);
@@ -300,95 +566,122 @@ dialog::backdrop{background:rgba(10,25,20,.45)}
     const gw = ov.gateway || {};
     c.innerHTML = `
       <div class="grid stats">
-        <div class="card stat"><div class="label">豆包账号</div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 / 总数</div></div>
-        <div class="card stat"><div class="label">网关 API 密钥</div><div class="value">${ov.counts.keys}</div><div class="hint">${ov.gateway.apiKeyConfigured ? '已启用鉴权' : '未配置密钥，仅建议本机使用'}</div></div>
-        <div class="card stat"><div class="label">默认模型</div><div class="value" style="font-size:15px;line-height:1.5;word-break:break-all">${esc(gw.defaultModel || '目录第一项')}</div><div class="hint">profile: ${esc(gw.profile || 'auto')}</div></div>
-        <div class="card stat"><div class="label">运行时长</div><div class="value">${esc(fmtDuration(ov.uptimeSec * 1000))}</div><div class="hint">版本 v${esc(ov.version)}</div></div>
+        <div class="card stat-card">
+          <div class="stat-top"><span class="label">豆包账号</span><span class="stat-icon green">${icon('accounts')}</span></div>
+          <div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 / 总数</div></div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-top"><span class="label">网关 API 密钥</span><span class="stat-icon">${icon('keys')}</span></div>
+          <div><div class="value">${ov.counts.keys}</div><div class="hint">${ov.gateway.apiKeyConfigured ? '已启用鉴权' : '未配置密钥，仅建议本机使用'}</div></div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-top"><span class="label">默认模型</span><span class="stat-icon amber">${icon('models')}</span></div>
+          <div><div class="value text">${esc(gw.defaultModel || '目录第一项')}</div><div class="hint">profile: ${esc(gw.profile || 'auto')}</div></div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-top"><span class="label">运行时长</span><span class="stat-icon slate">${icon('clock')}</span></div>
+          <div><div class="value" style="font-size:20px">${esc(fmtDuration(ov.uptimeSec * 1000))}</div><div class="hint">版本 v${esc(ov.version)}</div></div>
+        </div>
       </div>
-      <div class="grid two" style="margin-top:16px">
+      <div class="grid two-col" style="margin-top:16px">
         <div class="card">
-          <h2>连接信息</h2>
-          <div class="copy-row"><code>${esc(base)}</code><button class="btn small" data-copy="${esc(base)}">复制</button></div>
-          <div class="copy-row" style="margin-top:8px"><code>${esc(location.origin + '/admin')}</code><button class="btn small" data-copy="${esc(location.origin + '/admin')}">复制</button></div>
-          <dl class="kv" style="margin-top:14px">
+          <div class="card-head"><div><h2>连接信息</h2><div class="desc">客户端使用下方地址和 API 密钥接入网关</div></div></div>
+          <div class="copy-row"><code>${esc(base)}</code><button class="btn sm" data-copy="${esc(base)}">${icon('copy', 'sm')}复制</button></div>
+          <div class="copy-row" style="margin-top:8px"><code>${esc(location.origin + '/admin')}</code><button class="btn sm" data-copy="${esc(location.origin + '/admin')}">${icon('copy', 'sm')}复制</button></div>
+          <dl class="kv" style="margin-top:16px">
             <dt>监听地址</dt><dd class="mono">${esc(ov.bound.host)}:${esc(ov.bound.port)}</dd>
             <dt>配置目录</dt><dd class="mono">${esc(ov.configDir || '~/.config/doubao-cloud-dispatch')}</dd>
             <dt>接口协议</dt><dd>OpenAI Responses / Chat Completions / Anthropic Messages；流式与工具调用均按标准增量输出</dd>
           </dl>
         </div>
         <div class="card">
-          <h2>命令行快速开始</h2>
-          <div class="small muted" style="margin-bottom:8px">大部分配置都可用 CLI 一键生成，也可以直接在左侧页面操作：</div>
+          <div class="card-head"><div><h2>命令行快速开始</h2><div class="desc">初始化、导入账号、生成密钥都可以用 CLI 一键完成，也可以直接在本页面操作</div></div></div>
           <div class="codebox">dcd setup
-dcd accounts add --label 主账号
+dcd accounts add --label 主账号 --cookie-file &lt;cookie.json&gt;
 dcd keys add --label codex
 dcd config set --default-model &lt;模型ID&gt;
 dcd doctor</div>
-          <div class="actions"><button class="btn small" data-copy="dcd setup">复制 setup</button><button class="btn small" data-copy="dcd doctor">复制 doctor</button></div>
+          <div class="row" style="margin-top:12px"><button class="btn sm" data-copy="dcd setup">${icon('copy', 'sm')}复制 setup</button><button class="btn sm" data-copy="dcd doctor">${icon('copy', 'sm')}复制 doctor</button></div>
         </div>
       </div>`;
-    bindCopy(c);
-  }
-
-  function bindCopy(root) {
-    $$('[data-copy]', root).forEach((b) => b.addEventListener('click', () => copyText(b.dataset.copy)));
   }
 
   function statLine(stats) {
     if (!stats) return '请求 0 · 成功 0 · 失败 0';
     return `请求 ${stats.requests} · 成功 ${stats.successes} · 失败 ${stats.failures}` + (stats.lastDurationMs != null ? ` · 上次 ${fmtDuration(stats.lastDurationMs)}` : '') + (stats.lastUsedAt ? ` · ${fmtTime(stats.lastUsedAt)}` : '');
   }
-
-  async function fetchAccounts() {
-    const data = await api('/accounts'); state.accounts = data.accounts || []; return data;
-  }
+  async function fetchAccounts() { const data = await api('/accounts'); state.accounts = data.accounts || []; return data; }
 
   async function renderAccounts(c) {
     const data = await fetchAccounts();
     const list = state.accounts;
     const cards = list.length ? list.map((a) => `
-      <div class="item" data-id="${esc(a.id)}">
-        <div class="title">
-          <span>${esc(a.label)}</span>
-          ${a.primary ? '<span class="badge brand">主账号</span>' : ''}
-          <span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span>
-          ${a.hasSession ? '<span class="badge ok">含 sessionid</span>' : '<span class="badge warn">未见到 sessionid</span>'}
-          <span class="badge">Cookie 字段 ${a.cookieCount}</span>
+      <div class="account-card" data-id="${esc(a.id)}">
+        <div class="acc-head">
+          <div class="avatar">${esc(String(a.label || '豆').slice(0, 1).toUpperCase())}</div>
+          <div style="min-width:0;flex:1">
+            <div class="acc-title"><span>${esc(a.label)}</span>${a.primary ? '<span class="badge brand">主账号</span>' : ''}<span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span></div>
+            <div class="acc-sub">ID <span class="mono">${esc(a.id)}</span> · 优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))}</div>
+          </div>
         </div>
-        <div class="meta">ID <span class="mono">${esc(a.id)}</span> · 优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))}<br>${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${a.cooldowns?.length ? '<br><span class="badge warn">冷却：' + a.cooldowns.map((x) => esc(x.key + ' ' + fmtDuration(x.remainingMs))).join(' / ') + '</span>' : ''}</div>
-        <div class="actions">
-          <button class="btn small" data-action="toggle" data-id="${esc(a.id)}" data-enabled="${a.enabled ? '0' : '1'}">${a.enabled ? '停用' : '启用'}</button>
-          ${a.primary ? '' : `<button class="btn small" data-action="primary" data-id="${esc(a.id)}">设为主账号</button>`}
-          <button class="btn small" data-action="cookie" data-id="${esc(a.id)}" data-label="${esc(a.label)}">更新登录态</button>
-          <button class="btn small" data-action="test" data-id="${esc(a.id)}">测试连通</button>
-          <button class="btn small danger" data-action="delete" data-id="${esc(a.id)}" data-label="${esc(a.label)}">删除</button>
+        <div class="acc-meta">
+          <div><div class="k">登录态</div><div class="v"><span class="badge ${a.hasSession ? 'ok' : 'warn'}" style="padding:1px 6px">${a.hasSession ? '有效 sessionid' : '缺少 sessionid'}</span></div></div>
+          <div><div class="k">Cookie 字段</div><div class="v">${esc(a.cookieCount)}</div></div>
+          <div><div class="k">轮询状态</div><div class="v">${a.enabled ? '参与路由' : '已暂停'}</div></div>
         </div>
-      </div>`).join('') : '<div class="empty">还没有豆包账号。在下面粘贴 Cookie 登录态添加账号，或用 CLI：<span class="mono">dcd accounts add --label 主账号</span></div>';
+        <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${a.cooldowns?.length ? '<br><span class="badge warn">冷却：' + a.cooldowns.map((x) => esc(x.key.split(':').slice(1).join(':') + ' ' + fmtDuration(x.remainingMs))).join(' / ') + '</span>' : ''}</div>
+        <div class="acc-actions">
+          <button class="btn sm soft" data-action="qr-update" data-id="${esc(a.id)}" data-label="${esc(a.label)}">${icon('qr', 'sm')}扫码续期</button>
+          ${a.primary ? '' : `<button class="btn sm" data-action="primary" data-id="${esc(a.id)}">设为主账号</button>`}
+          <button class="btn sm" data-action="test" data-id="${esc(a.id)}">测试连通</button>
+          <button class="btn sm" data-action="toggle" data-id="${esc(a.id)}" data-enabled="${a.enabled ? '0' : '1'}">${a.enabled ? '停用' : '启用'}</button>
+          <button class="btn sm danger" data-action="delete" data-id="${esc(a.id)}" data-label="${esc(a.label)}">${icon('trash', 'sm')}删除</button>
+        </div>
+      </div>`).join('') : `<div class="empty" style="border:1px dashed var(--line-strong);border-radius:14px;padding:42px 18px">
+        <div style="font-size:14px;color:#344054;font-weight:600;margin-bottom:6px">还没有豆包账号</div>
+        <div style="margin-bottom:14px">点击「扫码登录」用豆包 App 登录，登录态会自动写入账号池</div>
+        <button class="btn primary" type="button" data-action="qr-add">${icon('qr', 'sm')}扫码登录添加账号</button>
+      </div>`;
     c.innerHTML = `
-      ${data.legacyKeyConfigured && !list.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
+      ${data.legacyKeyConfigured && !list.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
       <div class="card">
-        <h2>账号池</h2>
-        <div class="muted small" style="margin-bottom:12px">账号按“主账号优先 + 轮询”分配请求；某个账号在输出任何文本前失败会自动切换到下一个，输出开始后不重试以避免流式内容错位。Cookie 明文仅保存在本机 0600 文件，任何接口都不会返回。</div>
-        <div class="list">${cards}</div>
+        <div class="card-head">
+          <div><h2>豆包账号池</h2><div class="desc">账号按“主账号优先 + 轮询”分配请求；某个账号在输出任何文本前失败会自动切换，输出开始后不重试以避免流式内容错位。</div></div>
+          <div class="row">
+            <button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
+            <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>
+          </div>
+        </div>
+        <div class="account-grid">${cards}</div>
       </div>
       <div class="card" style="margin-top:16px">
-        <h2>添加账号</h2>
-        <form id="accountForm" class="stack">
-          <div class="inline">
-            <div class="field"><label for="accLabel">账号备注</label><input id="accLabel" type="text" placeholder="例如：主账号 / 备用账号" maxlength="80"></div>
-            <div class="field" style="flex:0 0 auto;min-width:auto"><label>启用</label><label class="row small" style="font-weight:400"><input id="accEnabled" type="checkbox" checked> 添加后立即参与轮询</label></div>
-          </div>
-          <div class="field"><label for="accCookie">Cookie 登录态</label><textarea id="accCookie" placeholder="粘贴 doubao.com 的 Cookie 头字符串，或 {&quot;sessionid&quot;:&quot;...&quot;} 形式的 JSON 对象" required></textarea><div class="help">需要包含 sessionid / sessionid_ss 等登录字段；添加前会校验格式并只返回脱敏摘要。</div></div>
-          <div class="row"><button class="btn primary" type="submit" id="accAddBtn">添加账号</button><button class="btn" type="button" id="accReloadBtn">刷新列表</button></div>
-        </form>
+        <div class="details-card">
+          <details>
+            <summary>${icon('manual', 'sm')}高级：手动粘贴 Cookie 导入 <span class="chev">${icon('chevron', 'sm')}</span></summary>
+            <div class="details-body">
+              <form id="accountForm" class="stack">
+                <div class="inline">
+                  <div class="field"><label for="accLabel">账号备注</label><input id="accLabel" type="text" placeholder="例如：主账号 / 备用账号" maxlength="80"></div>
+                  <div class="field" style="flex:0 0 auto;min-width:auto"><label>启用</label><label class="chip-check"><input id="accEnabled" type="checkbox" checked> 添加后立即参与轮询</label></div>
+                </div>
+                <div class="field"><label for="accCookie">Cookie 登录态</label><textarea id="accCookie" placeholder="粘贴 doubao.com 的 Cookie 头字符串，或 {&quot;sessionid&quot;:&quot;...&quot;} 形式的 JSON 对象" required></textarea><div class="help">需要包含 sessionid / sessionid_ss 等登录字段；添加前会校验格式并只返回脱敏摘要。</div></div>
+                <div class="row"><button class="btn primary" type="submit" id="accAddBtn">添加账号</button></div>
+              </form>
+            </div>
+          </details>
+        </div>
       </div>`;
     bindAccountEvents(c);
   }
 
   function bindAccountEvents(c) {
+    const addBtn = $('#qrAddBtn', c); if (addBtn) addBtn.addEventListener('click', () => openQrDialog({}));
+    const reload = $('#accReloadBtn', c); if (reload) reload.addEventListener('click', () => loadTab('accounts'));
     c.onclick = async (e) => {
       const btn = e.target.closest('button[data-action]'); if (!btn) return;
       const id = btn.dataset.id, action = btn.dataset.action;
+      if (action === 'qr-add') { openQrDialog({}); return; }
+      if (action === 'qr-update') { openQrDialog({ accountId: id, label: btn.dataset.label || '' }); return; }
       if (action === 'toggle') {
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: btn.dataset.enabled === '1' } }); toast('已更新账号状态'); await loadTab('accounts'); }
@@ -397,8 +690,6 @@ dcd doctor</div>
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id) + '/primary', { method: 'POST' }); toast('已设为主账号'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }
-      } else if (action === 'cookie') {
-        $('#cookieUpdateInput').value = ''; $('#cookieForm').dataset.id = id; $('#cookieDialogTitle').textContent = '更新登录态 · ' + (btn.dataset.label || id); $('#cookieDialog').showModal();
       } else if (action === 'test') {
         btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 测试中';
         try { const r = await api('/accounts/' + encodeURIComponent(id) + '/test', { method: 'POST' }); if (r.ok) toast('连通成功，读取到 ' + r.modelCount + ' 个模型'); else toast('账号不可用：' + (r.message || '未知错误'), true); }
@@ -419,44 +710,33 @@ dcd doctor</div>
         toast('账号已添加'); await loadTab('accounts');
       } catch (err) { showToastError(err); btn.disabled = false; btn.textContent = '添加账号'; }
     });
-    const reload = $('#accReloadBtn', c); if (reload) reload.addEventListener('click', () => loadTab('accounts'));
   }
-
-  $('#cookieCancelBtn').addEventListener('click', () => $('#cookieDialog').close());
-  $('#cookieForm').addEventListener('submit', async (e) => {
-    e.preventDefault(); const id = e.currentTarget.dataset.id; const cookie = $('#cookieUpdateInput').value.trim(); if (!cookie) return;
-    const btn = $('#cookieSaveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
-    try { await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { cookie } }); $('#cookieDialog').close(); toast('登录态已更新'); await loadTab('accounts'); }
-    catch (err) { showToastError(err); }
-    finally { btn.disabled = false; btn.textContent = '保存登录态'; }
-  });
 
   async function renderKeys(c) {
     const data = await api('/keys'); state.keys = data;
     const rows = (data.keys || []).map((k) => `
       <tr>
         <td><b>${esc(k.label)}</b>${k.id === data.activeKeyId ? ' <span class="badge brand">当前</span>' : ''}<div class="muted small mono">${esc(k.id)}</div></td>
-        <td><span class="mono small key-text">${esc(maskKey(k.key))}</span><div class="row" style="margin-top:5px"><button class="btn small" data-copy="${esc(k.key)}">复制</button><button class="btn small" data-reveal="${esc(k.id)}" data-shown="0">显示</button></div></td>
+        <td><span class="mono key-text">${esc(maskKey(k.key))}</span><div class="row" style="margin-top:6px"><button class="btn sm" data-copy="${esc(k.key)}">${icon('copy', 'sm')}复制</button><button class="btn sm" data-reveal="${esc(k.id)}" data-shown="0">显示</button></div></td>
         <td><span class="badge ${k.enabled ? 'ok' : ''}">${k.enabled ? '启用' : '停用'}</span></td>
         <td class="small muted">${esc(fmtTime(k.createdAt))}</td>
-        <td><div class="actions" style="margin:0">
-          <button class="btn small" data-key-action="active" data-id="${esc(k.id)}" ${!k.enabled || k.id === data.activeKeyId ? 'disabled' : ''}>设为当前</button>
-          <button class="btn small" data-key-action="toggle" data-id="${esc(k.id)}" data-enabled="${k.enabled ? '0' : '1'}">${k.enabled ? '停用' : '启用'}</button>
-          <button class="btn small" data-key-action="rename" data-id="${esc(k.id)}" data-label="${esc(k.label)}">重命名</button>
-          <button class="btn small danger" data-key-action="delete" data-id="${esc(k.id)}" data-label="${esc(k.label)}">删除</button>
+        <td><div class="row" style="gap:6px">
+          <button class="btn sm" data-key-action="active" data-id="${esc(k.id)}" ${!k.enabled || k.id === data.activeKeyId ? 'disabled' : ''}>设为当前</button>
+          <button class="btn sm" data-key-action="toggle" data-id="${esc(k.id)}" data-enabled="${k.enabled ? '0' : '1'}">${k.enabled ? '停用' : '启用'}</button>
+          <button class="btn sm" data-key-action="rename" data-id="${esc(k.id)}" data-label="${esc(k.label)}">重命名</button>
+          <button class="btn sm danger" data-key-action="delete" data-id="${esc(k.id)}" data-label="${esc(k.label)}">删除</button>
         </div></td>
       </tr>`).join('');
     c.innerHTML = `
-      ${data.legacyKeyConfigured ? '<div class="alert info" style="margin-bottom:14px">检测到旧版环境变量/文件中的 API Key，仍可用于鉴权。建议在下方生成新密钥（多密钥可分别停用/删除），然后在客户端里替换。</div>' : ''}
+      ${data.legacyKeyConfigured ? '<div class="alert info" style="margin-bottom:14px">检测到旧版环境变量/文件中的 API Key，仍可用于鉴权。建议在下方生成新密钥，然后在客户端里替换。</div>' : ''}
       <div class="card">
-        <div class="between"><h2 style="margin:0">API 密钥</h2><span class="muted small">${data.keys.length} 个密钥</span></div>
-        <form id="keyForm" class="inline" style="margin:12px 0 14px">
-          <div class="field"><label for="keyLabel">新密钥备注</label><input id="keyLabel" type="text" placeholder="例如：codex / qoder / 测试机" maxlength="80"></div>
-          <button class="btn primary" type="submit" id="keyAddBtn">生成密钥</button>
+        <div class="card-head"><div><h2>API 密钥</h2><div class="desc">每个客户端可以使用独立密钥；停用或删除后立即失效</div></div><span class="badge">${data.keys.length} 个密钥</span></div>
+        <form id="keyForm" class="inline" style="margin:0 0 16px">
+          <div class="field" style="max-width:340px"><label for="keyLabel">新密钥备注</label><input id="keyLabel" type="text" placeholder="例如：codex / qoder / 测试机" maxlength="80"></div>
+          <button class="btn primary" type="submit" id="keyAddBtn">${icon('plus', 'sm')}生成密钥</button>
         </form>
         ${rows ? '<div class="table-wrap"><table><thead><tr><th>备注</th><th>密钥</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">还没有网关 API 密钥。生成一个后配置到客户端即可。</div>'}
       </div>`;
-    bindCopy(c);
     const form = $('#keyForm', c);
     form.addEventListener('submit', async (e) => {
       e.preventDefault(); const btn = $('#keyAddBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 生成中';
@@ -485,6 +765,79 @@ dcd doctor</div>
     };
   }
 
+  function comboboxHtml(hiddenId, models, selected, placeholder) {
+    return `<div class="combobox" data-combobox data-placeholder="${esc(placeholder)}">
+      <input type="hidden" id="${hiddenId}" value="${esc(selected || '')}">
+      <button type="button" class="combobox-trigger" aria-haspopup="listbox" aria-expanded="false">
+        <span class="cb-selected placeholder"><span class="cb-name">${esc(placeholder)}</span></span>
+        <span class="chev">${icon('chevron', 'sm')}</span>
+      </button>
+      <div class="combobox-menu hidden">
+        <div class="cb-search-box">${icon('search', 'sm')}<input type="text" class="cb-search" placeholder="搜索模型名称或 ID…" autocomplete="off"></div>
+        <div class="cb-options" role="listbox"></div>
+      </div>
+    </div>`;
+  }
+  function initCombobox(root, models, { allowCustom = true } = {}) {
+    const box = $('[data-combobox]', root); if (!box) return;
+    const hidden = $('input[type=hidden]', box), trigger = $('.combobox-trigger', box), menu = $('.combobox-menu', box);
+    const selectedEl = $('.cb-selected', box), search = $('.cb-search', box), optionsEl = $('.cb-options', box);
+    const run = { query: '' };
+    function modelById(id) { return models.find((m) => m.id === id); }
+    function renderSelected() {
+      const id = hidden.value;
+      const m = modelById(id);
+      if (m) {
+        selectedEl.classList.remove('placeholder');
+        selectedEl.innerHTML = `<span class="cb-name">${esc(m.name)}</span><span class="cb-id">${esc(m.id)}</span>`;
+      } else if (id) {
+        selectedEl.classList.remove('placeholder');
+        selectedEl.innerHTML = `<span class="cb-name">自定义模型</span><span class="cb-id">${esc(id)}</span>`;
+      } else {
+        selectedEl.classList.add('placeholder');
+        selectedEl.innerHTML = `<span class="cb-name">${esc(box.dataset.placeholder || '选择模型…')}</span>`;
+      }
+    }
+    function renderOptions() {
+      const q = run.query.trim().toLowerCase();
+      const list = models.filter((m) => !q || `${m.name || ''} ${m.id || ''} ${m.modeName || ''}`.toLowerCase().includes(q));
+      let html = list.map((m) => {
+        const selected = hidden.value === m.id;
+        const meta = [m.modeName, m.contextWindow ? Math.round(m.contextWindow / 1000) + 'K' : ''].filter(Boolean).join(' · ');
+        return `<button type="button" class="cb-option ${selected ? 'selected' : ''}" data-value="${esc(m.id)}" role="option" aria-selected="${selected}">
+          <span class="opt-main"><span class="opt-name">${esc(m.name)}</span><span class="opt-id">${esc(m.id)}${meta ? ' · ' + esc(meta) : ''}</span></span>
+          <span class="opt-check">${icon('check', 'sm')}</span>
+        </button>`;
+      }).join('');
+      if (allowCustom && q && !models.some((m) => m.id.toLowerCase() === q)) {
+        html += `<button type="button" class="cb-option custom" data-custom="${esc(run.query.trim())}"><span class="opt-main"><span class="opt-name">使用自定义模型 ID</span><span class="opt-id">${esc(run.query.trim())}</span></span></button>`;
+      }
+      if (allowCustom && !q) {
+        html += `<button type="button" class="cb-option" data-value=""><span class="opt-main"><span class="opt-name">留空</span><span class="opt-id">使用模型目录第一项</span></span><span class="opt-check">${icon('check', 'sm')}</span></button>`;
+      }
+      if (!html) html = '<div class="cb-empty">没有匹配的模型</div>';
+      optionsEl.innerHTML = html;
+      $$('.cb-option', optionsEl).forEach((btn) => btn.addEventListener('click', () => {
+        hidden.value = btn.dataset.custom || btn.dataset.value || '';
+        close(); renderSelected(); hidden.dispatchEvent(new Event('change', { bubbles: true }));
+      }));
+    }
+    function open() {
+      $$('.combobox.open').forEach((el) => { if (el !== box) { el.classList.remove('open'); $('.combobox-menu', el)?.classList.add('hidden'); } });
+      box.classList.add('open'); menu.classList.remove('hidden'); trigger.setAttribute('aria-expanded', 'true');
+      renderOptions(); search.value = run.query; setTimeout(() => search.focus(), 0);
+    }
+    function close() { box.classList.remove('open'); menu.classList.add('hidden'); trigger.setAttribute('aria-expanded', 'false'); }
+    box.dataset.placeholder = box.dataset.placeholder || '选择模型…';
+    trigger.addEventListener('click', () => box.classList.contains('open') ? close() : open());
+    search.addEventListener('input', () => { run.query = search.value; renderOptions(); });
+    search.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { close(); trigger.focus(); }
+      if (e.key === 'Enter') { e.preventDefault(); const first = $('.cb-option', optionsEl); if (first) first.click(); }
+    });
+    renderSelected();
+  }
+
   async function renderConfig(c) {
     const [cfgRes, modelsRes] = await Promise.all([
       api('/config'),
@@ -492,38 +845,79 @@ dcd doctor</div>
     ]);
     state.config = cfgRes; state.models = modelsRes.models;
     const gw = cfgRes.gateway || {}; const fallback = Array.isArray(gw.fallbackProfiles) ? gw.fallbackProfiles : [];
-    const profiles = ['auto','desktop','mac','ios','android']; const fallbackOpts = ['desktop','mac','ios','android'];
-    const options = modelsRes.models.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}${m.modeName ? ' · ' + esc(m.modeName) : ''}</option>`).join('');
+    const profiles = ['auto', 'desktop', 'mac', 'ios', 'android']; const fallbackOpts = ['desktop', 'mac', 'ios', 'android'];
     c.innerHTML = `
       ${cfgRes.restartRequired ? '<div class="alert warn" style="margin-bottom:14px">监听地址或端口已修改（当前进程仍绑定 ' + esc(cfgRes.bound.host) + ':' + esc(cfgRes.bound.port) + '），保存后需重启网关进程才生效。</div>' : ''}
-      <div class="card">
-        <h2>运行配置</h2>
-        <form id="configForm" class="stack">
-          <div class="inline">
-            <div class="field"><label for="cfgHost">监听地址</label><input id="cfgHost" type="text" value="${esc(gw.host)}" placeholder="127.0.0.1"><div class="help">对外暴露请配合鉴权；默认建议 127.0.0.1</div></div>
-            <div class="field" style="max-width:180px"><label for="cfgPort">端口</label><input id="cfgPort" type="number" min="1" max="65535" value="${esc(gw.port)}"></div>
-            <div class="field"><label for="cfgProfile">默认通道 profile</label><select id="cfgProfile">${profiles.map((p) => `<option value="${p}" ${p === gw.profile ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+      <div class="grid two-col">
+        <div class="card">
+          <div class="card-head"><div><h2>运行配置</h2><div class="desc">模型 / profile / fallback / 超时保存后热生效；host / port 需重启</div></div></div>
+          <form id="configForm" class="stack">
+            <div class="form-section">
+              <h3 style="margin-bottom:12px">网络</h3>
+              <div class="form-grid">
+                <div class="field"><label for="cfgHost">监听地址</label><input id="cfgHost" type="text" value="${esc(gw.host)}" placeholder="127.0.0.1"><div class="help">对外暴露请配合鉴权；默认建议 127.0.0.1</div></div>
+                <div class="field"><label for="cfgPort">端口</label><input id="cfgPort" type="number" min="1" max="65535" value="${esc(gw.port)}"></div>
+              </div>
+            </div>
+            <div class="form-section">
+              <h3 style="margin-bottom:12px">模型与路由</h3>
+              <div class="stack">
+                <div class="field">
+                  <label>默认模型</label>
+                  ${comboboxHtml('cfgModel', modelsRes.models, gw.defaultModel || '', '留空则使用模型目录第一项')}
+                  <div class="help">${modelsRes.ok ? '可选模型来自当前豆包账号目录（' + modelsRes.models.length + ' 个）；也可以输入任意模型 ID。' : '暂时无法读取模型目录：' + esc(modelsRes.error || '请先配置账号') + '。仍可手动填写模型 ID。'}</div>
+                </div>
+                <div class="field">
+                  <label>默认通道 profile</label>
+                  <input type="hidden" id="cfgProfile" value="${esc(gw.profile || 'auto')}">
+                  <div class="segmented" id="profileSeg" role="radiogroup" aria-label="默认通道 profile">
+                    ${profiles.map((p) => `<button type="button" class="seg-btn ${p === gw.profile ? 'active' : ''}" data-profile="${p}" role="radio" aria-checked="${p === gw.profile}">${p}</button>`).join('')}
+                  </div>
+                  <div class="help">auto 会按下面的故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道及其后备。</div>
+                </div>
+                <div class="field">
+                  <label>故障切换通道（auto 模式下依次尝试）</label>
+                  <div class="row" id="fallbackGroup">${fallbackOpts.map((p) => `<label class="chip-check"><input type="checkbox" class="cfgFallback" value="${p}" ${fallback.includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div>
+                  <div class="help">不勾选时沿用默认通道链路；勾选后保存为显式 fallbackProfiles 列表。</div>
+                </div>
+              </div>
+            </div>
+            <div class="form-section">
+              <h3 style="margin-bottom:12px">超时</h3>
+              <div class="form-grid">
+                <div class="field"><label for="cfgTimeout">上游超时</label><div class="input-suffix"><input id="cfgTimeout" type="number" min="1" max="86400" value="${esc(gw.timeoutSec)}"><span>秒</span></div></div>
+              </div>
+            </div>
+            <div class="form-actions"><button class="btn primary" type="submit" id="cfgSaveBtn">保存配置</button><span class="muted small">保存后立即写入本机配置并热生效</span></div>
+          </form>
+        </div>
+        <div class="stack">
+          <div class="card tight">
+            <h2>配置说明</h2>
+            <dl class="kv">
+              <dt>监听地址</dt><dd>当前进程绑定 <span class="mono">${esc(cfgRes.bound.host)}:${esc(cfgRes.bound.port)}</span></dd>
+              <dt>配置目录</dt><dd class="mono">${esc(state.overview?.configDir || '~/.config/doubao-cloud-dispatch')}</dd>
+              <dt>默认模型</dt><dd>留空时自动使用动态模型目录的第一项</dd>
+              <dt>通道切换</dt><dd>账号在输出前失败会自动切换通道/账号，输出开始后不重试</dd>
+            </dl>
           </div>
-          <div class="field">
-            <label for="cfgModel">默认模型</label>
-            <input id="cfgModel" type="text" list="modelList" value="${esc(gw.defaultModel || '')}" placeholder="留空则使用模型目录第一项">
-            <datalist id="modelList">${options}</datalist>
-            <div class="help">${modelsRes.ok ? '可选模型来自当前豆包账号目录（' + modelsRes.models.length + ' 个）；也可以直接填写模型 ID。' : '暂时无法读取模型目录：' + esc(modelsRes.error || '请先配置账号') + '。仍可手动填写模型 ID。'}</div>
+          <div class="card tight">
+            <h2>当前模型目录</h2>
+            <div class="muted small" style="line-height:1.75">${modelsRes.ok ? '已从当前账号读取 <b>' + modelsRes.models.length + '</b> 个可用模型，模型列表会随账号目录动态变化，不写死白名单。' : '暂时未能读取模型目录，可先到账号池检查登录态。'}</div>
           </div>
-          <div class="field">
-            <label>故障切换通道（auto 模式下依次尝试）</label>
-            <div class="row">${fallbackOpts.map((p) => `<label class="row small" style="font-weight:400"><input type="checkbox" class="cfgFallback" value="${p}" ${fallback.includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div>
-            <div class="help">不勾选时沿用默认通道链路；勾选后保存为显式 fallbackProfiles 列表。</div>
-          </div>
-          <div class="field" style="max-width:220px"><label for="cfgTimeout">上游超时（秒）</label><input id="cfgTimeout" type="number" min="1" max="86400" value="${esc(gw.timeoutSec)}"></div>
-          <div class="row"><button class="btn primary" type="submit" id="cfgSaveBtn">保存配置</button><span class="muted small">模型 / profile / fallback / 超时保存后热生效；host / port 需重启。</span></div>
-        </form>
+        </div>
       </div>`;
-    $('#configForm').addEventListener('submit', async (e) => {
-      e.preventDefault(); const btn = $('#cfgSaveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
+    initCombobox($('#configForm', c), modelsRes.models, { allowCustom: true });
+    $('#profileSeg', c).addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-profile]'); if (!btn) return;
+      $('#cfgProfile', c).value = btn.dataset.profile;
+      $$('.seg-btn', $('#profileSeg', c)).forEach((b) => { b.classList.toggle('active', b === btn); b.setAttribute('aria-checked', b === btn ? 'true' : 'false'); });
+    });
+    $('#configForm', c).addEventListener('submit', async (e) => {
+      e.preventDefault(); const btn = $('#cfgSaveBtn', c); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
       const payload = {
-        host: $('#cfgHost').value.trim(), port: Number($('#cfgPort').value), defaultModel: $('#cfgModel').value.trim(),
-        profile: $('#cfgProfile').value, fallbackProfiles: $$('.cfgFallback:checked').map((x) => x.value), timeoutSec: Number($('#cfgTimeout').value),
+        host: $('#cfgHost', c).value.trim(), port: Number($('#cfgPort', c).value), defaultModel: $('#cfgModel', c).value.trim(),
+        profile: $('#cfgProfile', c).value, fallbackProfiles: $$('.cfgFallback:checked', c).map((x) => x.value), timeoutSec: Number($('#cfgTimeout', c).value),
       };
       try { await api('/config', { method: 'PUT', body: { gateway: payload } }); toast('配置已保存'); await loadTab('config'); }
       catch (err) { showToastError(err); btn.disabled = false; btn.textContent = '保存配置'; }
@@ -535,12 +929,12 @@ dcd doctor</div>
     try { data = await api('/models' + (force ? '?refresh=1' : '')); state.models = data.models || []; }
     catch (err) { errMsg = err.message || String(err); }
     if (!data) {
-      c.innerHTML = `<div class="card"><div class="between"><h2 style="margin:0">模型目录</h2><button class="btn small" id="modelsRefresh">↻ 强制刷新</button></div><div class="alert danger" style="margin-top:12px">读取模型目录失败：${esc(errMsg)}</div><div class="muted small" style="margin-top:10px">请先在“账号池”添加有效豆包 Cookie 登录态，或检查账号是否已失效（可点账号的“测试连通”）。</div></div>`;
+      c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录</h2><div class="desc">从当前账号实时读取豆包动态模型列表</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div><div class="alert danger">读取模型目录失败：${esc(errMsg)}</div><div class="muted small" style="margin-top:10px">请先在“账号池”扫码登录或检查账号是否已失效（可点账号的“测试连通”）。</div></div>`;
       $('#modelsRefresh').addEventListener('click', () => loadTab('models', true)); return;
     }
     const gw = state.overview?.gateway || {};
     const rows = state.models.map((m) => `<tr><td class="mono small">${esc(m.id)}</td><td><b>${esc(m.name)}</b>${m.id === gw.defaultModel ? ' <span class="badge brand">默认</span>' : ''}</td><td>${esc(m.modeName || '—')}</td><td>${m.contextWindow ? esc(Number(m.contextWindow).toLocaleString()) + ' tokens' : '—'}</td></tr>`).join('');
-    c.innerHTML = `<div class="card"><div class="between"><h2 style="margin:0">模型目录 <span class="badge">${state.models.length} 个</span></h2><button class="btn small" id="modelsRefresh">↻ 强制刷新</button></div><div class="muted small" style="margin-bottom:12px">模型列表从豆包账号接口动态读取，不写死白名单。</div>${rows ? '<div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>名称</th><th>模式</th><th>上下文窗口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">模型目录为空</div>'}</div>`;
+    c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录 <span class="badge">${state.models.length} 个</span></h2><div class="desc">模型列表从豆包账号接口动态读取，不写死白名单</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div>${rows ? '<div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>名称</th><th>模式</th><th>上下文窗口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">模型目录为空</div>'}</div>`;
     $('#modelsRefresh').addEventListener('click', () => loadTab('models', true));
   }
 
@@ -548,30 +942,33 @@ dcd doctor</div>
     let models = state.models;
     if (!models?.length) { try { const r = await api('/models'); models = r.models || []; state.models = models; } catch { models = []; } }
     const defaultModel = state.overview?.gateway?.defaultModel || models[0]?.id || '';
+    const selectedModel = models.some((m) => m.id === defaultModel) ? defaultModel : (models[0]?.id || '');
     c.innerHTML = `
-      <div class="grid two">
+      <div class="grid two-even">
         <div class="card">
-          <h2>发送真实测试消息</h2>
+          <div class="card-head"><div><h2>发送真实测试消息</h2><div class="desc">会真实调用云端模型并计入限流/账号统计</div></div></div>
           <form id="testForm" class="stack">
-            <div class="field"><label for="testModel">模型</label><select id="testModel">${models.length ? models.map((m) => `<option value="${esc(m.id)}" ${m.id === defaultModel ? 'selected' : ''}>${esc(m.name)} · ${esc(m.id)}</option>`).join('') : '<option value="">（未读取到模型，请先配置账号）</option>'}</select></div>
+            <div class="field"><label>模型</label>${comboboxHtml('testModel', models, selectedModel, models.length ? '选择测试模型…' : '（未读取到模型，请先配置账号）')}</div>
             <div class="field"><label for="testMessage">消息内容</label><textarea id="testMessage" placeholder="你好，请用一句话介绍自己">你好，请用一句话介绍自己</textarea></div>
-            <div class="row"><button class="btn primary" type="submit" id="testSendBtn">发送测试</button><span class="muted small">会真实调用云端模型并计入限流/账号统计。</span></div>
+            <div class="row"><button class="btn primary" type="submit" id="testSendBtn">${icon('test', 'sm')}发送测试</button><span class="muted small">使用当前默认账号池路由</span></div>
           </form>
         </div>
         <div class="card">
-          <h2>响应</h2>
-          <div id="testResult" class="empty" style="border:1px dashed var(--line);border-radius:12px;white-space:pre-wrap;word-break:break-word;text-align:left">还没有测试结果</div>
+          <div class="card-head"><div><h2>响应</h2><div class="desc">测试结果直接展示在下方</div></div></div>
+          <div id="testResult" class="result-box empty">还没有测试结果</div>
         </div>
       </div>`;
-    $('#testForm').addEventListener('submit', async (e) => {
-      e.preventDefault(); const model = $('#testModel').value; const message = $('#testMessage').value.trim(); if (!message) return;
-      const btn = $('#testSendBtn'); const box = $('#testResult'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 请求中';
-      box.className = 'empty'; box.textContent = '等待模型返回…';
+    initCombobox($('#testForm', c), models, { allowCustom: false });
+    $('#testForm', c).addEventListener('submit', async (e) => {
+      e.preventDefault(); const model = $('#testModel', c).value; const message = $('#testMessage', c).value.trim(); if (!message) return;
+      const btn = $('#testSendBtn', c); const box = $('#testResult', c); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 请求中';
+      box.className = 'result-box empty'; box.textContent = '等待模型返回…';
       try {
         const r = await api('/test', { method: 'POST', body: { model, message } });
-        box.className = ''; box.innerHTML = '<div class="alert ok" style="margin-bottom:10px">成功 · ' + esc(fmtDuration(r.durationMs)) + (r.meta?.profile ? ' · 通道 ' + esc(r.meta.profile) : '') + (r.meta?.accountLabel ? ' · 账号 ' + esc(r.meta.accountLabel) : '') + '</div><div style="white-space:pre-wrap;word-break:break-word">' + esc(r.text || '（空响应）') + '</div>';
-      } catch (err) { box.className = ''; box.innerHTML = '<div class="alert danger">测试失败：' + esc(err.message || err) + '</div>'; }
-      finally { btn.disabled = false; btn.textContent = '发送测试'; }
+        box.className = 'result-box';
+        box.innerHTML = '<div class="response-meta"><span class="badge ok">成功</span>' + (r.durationMs != null ? '<span class="badge">' + esc(fmtDuration(r.durationMs)) + '</span>' : '') + (r.meta?.profile ? '<span class="badge">通道 ' + esc(r.meta.profile) + '</span>' : '') + (r.meta?.accountLabel ? '<span class="badge">账号 ' + esc(r.meta.accountLabel) + '</span>' : '') + '</div><div>' + esc(r.text || '（空响应）') + '</div>';
+      } catch (err) { box.className = 'result-box'; box.innerHTML = '<div class="alert danger">测试失败：' + esc(err.message || err) + '</div>'; }
+      finally { btn.disabled = false; btn.innerHTML = icon('test', 'sm') + '发送测试'; }
     });
   }
 
@@ -582,16 +979,15 @@ dcd doctor</div>
     state.accounts = accounts;
     const nameById = Object.fromEntries(accounts.map((a) => [a.id, a.label]));
     const statRows = stats.length ? stats.map(([id, s]) => `<tr><td>${esc(nameById[id] || id)}<div class="muted small mono">${esc(id)}</div></td><td>${s.requests}</td><td style="color:var(--ok)">${s.successes}</td><td style="color:${s.failures ? 'var(--danger)' : 'inherit'}">${s.failures}</td><td>${esc(fmtDuration(s.lastDurationMs))}</td><td class="small">${esc(fmtTime(s.lastUsedAt))}</td><td class="small">${esc(s.lastError || '—')}</td></tr>`).join('') : '<tr><td colspan="7"><div class="empty">暂无账号调用统计</div></td></tr>';
-    const cdRows = (data.cooldowns || []).length ? data.cooldowns.map((x) => `<tr><td class="mono small">${esc(x.key)}</td><td><span class="badge ${x.active ? 'warn' : ''}">${x.active ? '冷却中' : '已过期'}</span></td><td>${esc(fmtDuration(x.remainingMs))}</td><td class="small">${esc(x.code ?? '—')}</td><td class="small">${esc(x.reason || '—')}</td><td><button class="btn small" data-clear="${esc(x.key)}">清除</button></td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">没有冷却记录</div></td></tr>';
+    const cdRows = (data.cooldowns || []).length ? data.cooldowns.map((x) => `<tr><td class="mono small">${esc(x.key)}</td><td><span class="badge ${x.active ? 'warn' : ''}">${x.active ? '冷却中' : '已过期'}</span></td><td>${esc(fmtDuration(x.remainingMs))}</td><td class="small">${esc(x.code ?? '—')}</td><td class="small">${esc(x.reason || '—')}</td><td><button class="btn sm" data-clear="${esc(x.key)}">清除</button></td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">没有冷却记录</div></td></tr>';
     c.innerHTML = `
-      <div class="grid two">
+      <div class="stack">
         <div class="card">
-          <div class="between"><h2 style="margin:0">账号调用统计</h2><button class="btn small" id="statusRefresh">↻ 刷新</button></div>
-          <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>账号</th><th>请求</th><th>成功</th><th>失败</th><th>上次耗时</th><th>上次使用</th><th>最近错误</th></tr></thead><tbody>${statRows}</tbody></table></div>
+          <div class="card-head"><div><h2>账号调用统计</h2><div class="desc">按账号汇总请求、成功/失败次数与最近错误</div></div><button class="btn sm" id="statusRefresh">${icon('refresh', 'sm')}刷新</button></div>
+          <div class="table-wrap"><table><thead><tr><th>账号</th><th>请求</th><th>成功</th><th>失败</th><th>上次耗时</th><th>上次使用</th><th>最近错误</th></tr></thead><tbody>${statRows}</tbody></table></div>
         </div>
         <div class="card">
-          <div class="between"><h2 style="margin:0">通道冷却台账</h2><button class="btn small danger" id="clearAllCd">全部清除</button></div>
-          <div class="muted small" style="margin:8px 0 10px">账号池条目按 <span class="mono">账号ID:profile</span> 隔离记录；清理冷却不会影响正在进行的请求。</div>
+          <div class="card-head"><div><h2>通道冷却台账</h2><div class="desc">账号池条目按 <span class="mono">账号ID:profile</span> 隔离记录；清理冷却不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
           <div class="table-wrap"><table><thead><tr><th>条目</th><th>状态</th><th>剩余</th><th>错误码</th><th>原因</th><th>操作</th></tr></thead><tbody>${cdRows}</tbody></table></div>
         </div>
       </div>`;
@@ -605,6 +1001,149 @@ dcd doctor</div>
       try { await api('/status/clear-cooldowns', { method: 'POST', body: { key: b.dataset.clear } }); toast('已清除该条冷却'); await loadTab('status'); } catch (err) { showToastError(err); b.disabled = false; }
     };
   }
+
+  // ---- QR login dialog ----
+  const qrState = { id: '', targetId: '', targetLabel: '', label: '', timer: null, active: false };
+  const qrDialog = $('#qrDialog');
+  function qrSetSteps(step) {
+    const order = ['scan', 'confirm', 'done'];
+    $$('.qr-step', qrDialog).forEach((el) => {
+      const idx = order.indexOf(el.dataset.step), cur = order.indexOf(step);
+      el.classList.toggle('active', idx === cur);
+    });
+  }
+  function stopQrPolling() { if (qrState.timer) { clearTimeout(qrState.timer); qrState.timer = null; } }
+  function qrReset() {
+    stopQrPolling();
+    qrState.id = ''; qrState.active = false;
+    const img = $('#qrImage'); img.removeAttribute('src');
+    $('#qrMask').classList.add('hidden'); $('#qrLoading').classList.add('hidden');
+    $('#qrRegenerateBtn').style.display = 'none';
+    $('#qrStartBtn').disabled = false; $('#qrStartBtn').textContent = '生成登录二维码';
+  }
+  async function cancelActiveQr() {
+    const id = qrState.id; const active = qrState.active; stopQrPolling(); qrState.id = ''; qrState.active = false;
+    if (id && active) { try { await api('/accounts/qr/' + encodeURIComponent(id), { method: 'DELETE' }); } catch {} }
+  }
+  function qrApply(view) {
+    qrState.id = view.id || qrState.id;
+    const badge = $('#qrStatusBadge'), text = $('#qrStatusText'), mask = $('#qrMask'), loading = $('#qrLoading'), img = $('#qrImage');
+    loading.classList.add('hidden');
+    if (view.qrImage && img.getAttribute('src') !== view.qrImage) img.src = view.qrImage;
+    const status = view.status || 'waiting_scan';
+    badge.className = 'status-pill ' + ({ waiting_scan: 'waiting', scanned: 'scanned', confirmed: 'ok', expired: 'expired', error: 'danger' }[status] || 'waiting');
+    badge.textContent = { waiting_scan: '等待扫码', scanned: '已扫码', confirmed: '登录成功', expired: '二维码已过期', error: '生成失败' }[status] || '等待扫码';
+    text.textContent = view.message || '请使用豆包 App 扫码登录';
+    mask.classList.toggle('hidden', !(status === 'expired' || status === 'error' || status === 'confirmed'));
+    if (status === 'expired' || status === 'error') $('#qrMaskText').textContent = view.message || '二维码已过期';
+    if (status === 'confirmed') $('#qrMaskText').textContent = '登录成功';
+    $('#qrRegenerateBtn').style.display = (status === 'expired' || status === 'error') ? 'inline' : 'none';
+    if (status === 'waiting_scan') qrSetSteps('scan');
+    else if (status === 'scanned') qrSetSteps('confirm');
+    else if (status === 'confirmed') qrSetSteps('done');
+    if (status === 'confirmed') {
+      stopQrPolling(); qrState.active = false; qrState.id = '';
+      const label = view.account?.label || qrState.targetLabel || '账号';
+      setTimeout(async () => { if (qrDialog.open) qrDialog.close(); toast('登录成功，已保存账号「' + label + '」'); await loadTab('accounts'); }, 700);
+    } else if (status === 'waiting_scan' || status === 'scanned') {
+      scheduleQrPoll();
+    }
+  }
+  function scheduleQrPoll(delay = 1500) {
+    stopQrPolling();
+    const id = qrState.id; if (!id) return;
+    qrState.timer = setTimeout(async () => {
+      qrState.timer = null;
+      if (!qrDialog.open || qrState.id !== id) return;
+      try { const view = await api('/accounts/qr/' + encodeURIComponent(id)); if (qrState.id !== id) return; qrApply(view); }
+      catch (err) {
+        if (qrState.id !== id) return;
+        $('#qrStatusText').textContent = '网络异常，重试中…';
+        scheduleQrPoll(2500);
+      }
+    }, delay);
+  }
+  async function startQrSession(payload) {
+    stopQrPolling();
+    if (qrState.id && qrState.active) { const old = qrState.id; qrState.id = ''; api('/accounts/qr/' + encodeURIComponent(old), { method: 'DELETE' }).catch(() => {}); }
+    qrState.active = true;
+    $('#qrSetup').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
+    $('#qrMask').classList.add('hidden'); $('#qrLoading').classList.remove('hidden'); $('#qrRegenerateBtn').style.display = 'none';
+    $('#qrStatusBadge').className = 'status-pill waiting'; $('#qrStatusBadge').textContent = '生成中'; $('#qrStatusText').textContent = '正在获取二维码…';
+    $('#qrImage').removeAttribute('src'); qrSetSteps('scan');
+    try {
+      const view = await api('/accounts/qr', { method: 'POST', body: payload });
+      qrApply(view);
+    } catch (err) {
+      qrState.active = false;
+      $('#qrLoading').classList.add('hidden'); $('#qrMask').classList.remove('hidden'); $('#qrMaskText').textContent = '生成二维码失败';
+      $('#qrStatusBadge').className = 'status-pill danger'; $('#qrStatusBadge').textContent = '生成失败'; $('#qrStatusText').textContent = String(err?.message || err);
+      $('#qrRegenerateBtn').style.display = 'inline';
+    }
+  }
+  function openQrDialog({ accountId = '', label = '' } = {}) {
+    cancelActiveQr();
+    qrState.targetId = accountId; qrState.targetLabel = label; qrState.label = label;
+    $('#qrTitle').textContent = accountId ? '扫码更新登录态 · ' + label : '扫码登录豆包账号';
+    $('#qrSetup').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
+    $('#qrManualBtn').textContent = accountId ? '改用 Cookie 手动更新' : '改用 Cookie 手动导入';
+    if (!qrDialog.open) qrDialog.showModal();
+    if (accountId) {
+      startQrSession({ accountId, label, enabled: true });
+    } else {
+      qrReset();
+      $('#qrStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden');
+      $('#qrTitle').textContent = '扫码登录豆包账号';
+      $('#qrLabel').value = '';
+      $('#qrLabel').focus();
+    }
+  }
+  $('#qrStartBtn').addEventListener('click', () => {
+    const label = $('#qrLabel').value.trim(); qrState.label = label;
+    $('#qrLabel').value = label;
+    startQrSession({ label, enabled: true });
+  });
+  $('#qrRefreshBtn').addEventListener('click', () => {
+    if (qrState.targetId) startQrSession({ accountId: qrState.targetId, label: qrState.targetLabel, enabled: true });
+    else startQrSession({ label: qrState.label || $('#qrLabel').value.trim(), enabled: true });
+  });
+  $('#qrRegenerateBtn').addEventListener('click', () => {
+    if (qrState.targetId) startQrSession({ accountId: qrState.targetId, label: qrState.targetLabel, enabled: true });
+    else startQrSession({ label: qrState.label || $('#qrLabel').value.trim(), enabled: true });
+  });
+  function closeQrDialog() {
+    cancelActiveQr(); qrReset();
+    if (qrDialog.open) qrDialog.close();
+  }
+  $('#qrCloseBtn').addEventListener('click', closeQrDialog);
+  $('#qrCancelBtn').addEventListener('click', closeQrDialog);
+  qrDialog.addEventListener('cancel', closeQrDialog);
+  $('#qrManualBtn').addEventListener('click', () => {
+    const targetId = qrState.targetId, targetLabel = qrState.targetLabel;
+    closeQrDialog();
+    if (targetId) openCookieDialog(targetId, targetLabel);
+    else {
+      const details = $('#accountForm')?.closest('details');
+      if (details) { details.open = true; details.scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#accLabel')?.focus(); }
+    }
+  });
+
+  // ---- manual cookie dialog (advanced) ----
+  const cookieDialog = $('#cookieDialog');
+  function openCookieDialog(id, label) {
+    $('#cookieUpdateInput').value = ''; $('#cookieForm').dataset.id = id;
+    $('#cookieDialogTitle').textContent = '更新登录态 · ' + (label || id);
+    if (!cookieDialog.open) cookieDialog.showModal();
+  }
+  $('#cookieCloseBtn').addEventListener('click', () => cookieDialog.close());
+  $('#cookieCancelBtn').addEventListener('click', () => cookieDialog.close());
+  $('#cookieForm').addEventListener('submit', async (e) => {
+    e.preventDefault(); const id = e.currentTarget.dataset.id; const cookie = $('#cookieUpdateInput').value.trim(); if (!cookie) return;
+    const btn = $('#cookieSaveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
+    try { await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { cookie } }); cookieDialog.close(); toast('登录态已更新'); await loadTab('accounts'); }
+    catch (err) { showToastError(err); }
+    finally { btn.disabled = false; btn.textContent = '保存登录态'; }
+  });
 
   init();
 })();

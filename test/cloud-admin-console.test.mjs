@@ -250,3 +250,89 @@ test('管理后台 HTTP：登录会话、账号池、密钥鉴权、配置、状
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cookie', async () => {
+  const dir = tempDir('dcd-http-qr-');
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const adminToken = store.setAdminToken('test-admin-token-123456');
+  let pollStep = 0;
+  const qrFetch = async (url, init = {}) => {
+    const href = String(url);
+    const json = (obj, setCookies = []) => {
+      const headers = new Headers({ 'content-type': 'application/json' });
+      for (const c of setCookies) headers.append('set-cookie', c);
+      return new Response(JSON.stringify(obj), { status: 200, headers });
+    };
+    if (href === 'https://www.doubao.com/') return new Response('', { status: 302, headers: { location: '/chat/login', 'set-cookie': 'ttwid=web-token-1; Path=/' } });
+    if (href.includes('/csrf_token')) return json({ data: { passport_csrf_token: 'csrf-qr-1' }, message: 'success' });
+    if (href.includes('/get_qrcode')) return json({ data: { error_code: 0, token: 'token-qr-1', qrcode: Buffer.from('fake-png').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 }, message: 'success' });
+    if (href.includes('/check_qrconnect')) {
+      assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-qr-1');
+      pollStep += 1;
+      if (pollStep === 1) return json({ data: { error_code: 0, status: 'scanned' }, message: 'success' });
+      return json({ data: { error_code: 0, status: 'confirmed', redirect_url: 'https://www.doubao.com/passport/web/web_login_success/page?ticket=1' }, message: 'success' });
+    }
+    if (href.includes('/web_login_success/page')) return new Response('', { status: 302, headers: { location: '/chat/', 'set-cookie': `sessionid=qr-secret-cookie-${pollStep}; Path=/; HttpOnly` } });
+    if (href === 'https://www.doubao.com/chat/') return json({ ok: true });
+    return new Response('not found', { status: 404 });
+  };
+  const catalog = catalogRecorder();
+  const cfg = { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '', profile: 'auto', timeoutSec: 5 };
+  const { server } = createGatewayServer({ cfg, logger, chat: async () => ({ text: 'ok' }), catalogClient: catalog, adminStore: store, qrFetch });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  async function api(p, { method = 'GET', body, auth = true } = {}) {
+    const headers = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (auth && cookie) headers.cookie = cookie;
+    const res = await fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = null; }
+    return { res, data, text };
+  }
+  try {
+    assert.equal((await api('/api/admin/accounts/qr', { method: 'POST', body: { label: '扫码号' }, auth: false })).res.status, 401);
+    const login = await api('/api/admin/login', { method: 'POST', body: { token: adminToken }, auth: false });
+    cookie = String(login.res.headers.get('set-cookie') || '').split(';')[0];
+
+    const started = await api('/api/admin/accounts/qr', { method: 'POST', body: { label: '扫码号', enabled: true } });
+    assert.equal(started.res.status, 200);
+    assert.equal(started.data.status, 'waiting_scan');
+    assert.match(started.data.qrImage, /^data:image\/png;base64,/);
+    const sid = started.data.id;
+    assert.ok(!started.text.includes('qr-secret-cookie'));
+
+    const p1 = await api(`/api/admin/accounts/qr/${sid}`);
+    assert.equal(p1.data.status, 'scanned');
+    const p2 = await api(`/api/admin/accounts/qr/${sid}`);
+    assert.equal(p2.data.status, 'confirmed');
+    assert.equal(p2.data.account.label, '扫码号');
+    assert.ok(!p2.text.includes('qr-secret-cookie'));
+    const accountId = p2.data.account.id;
+    const list = await api('/api/admin/accounts');
+    assert.equal(list.data.accounts.length, 1);
+    assert.equal(list.data.accounts[0].hasSession, true);
+    assert.ok(!list.text.includes('qr-secret-cookie'));
+    assert.match(store.getAccount(accountId).cookieHeader, /sessionid=qr-secret-cookie-/);
+
+    // 对已有账号扫码更新登录态
+    pollStep = 0;
+    const upd = await api('/api/admin/accounts/qr', { method: 'POST', body: { accountId, label: '扫码号' } });
+    assert.equal(upd.res.status, 200);
+    const u1 = await api(`/api/admin/accounts/qr/${upd.data.id}`);
+    const u2 = await api(`/api/admin/accounts/qr/${upd.data.id}`);
+    assert.equal(u1.data.status, 'scanned');
+    assert.equal(u2.data.status, 'confirmed');
+    assert.equal(u2.data.mode, 'update');
+    assert.equal(u2.data.account.id, accountId);
+    assert.match(store.getAccount(accountId).cookieHeader, /sessionid=qr-secret-cookie-2/);
+    assert.equal(store.listAccounts().length, 1);
+
+    const missing = await api('/api/admin/accounts/qr/not-a-session');
+    assert.equal(missing.res.status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

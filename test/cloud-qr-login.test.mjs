@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createQrLoginManager } from '../src/cloud/qr-login.mjs';
+
+function jsonResponse(data, { status = 200, setCookies = [] } = {}) {
+  const headers = new Headers({ 'content-type': 'application/json' });
+  for (const c of setCookies) headers.append('set-cookie', c);
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function redirectResponse(location, { setCookies = [] } = {}) {
+  const headers = new Headers({ location });
+  for (const c of setCookies) headers.append('set-cookie', c);
+  return new Response('', { status: 302, headers });
+}
+
+test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交给回调保存', async () => {
+  const calls = [];
+  let pollStep = 0;
+  let confirmedPayload = null;
+  const fakeFetch = async (url, init = {}) => {
+    const href = String(url);
+    calls.push({ href, headers: init.headers || {} });
+    if (href === 'https://www.doubao.com/') {
+      return redirectResponse('/chat/login', { setCookies: ['ttwid=web-token; Path=/; HttpOnly'] });
+    }
+    if (href.includes('/passport/safe/csrf_token/')) {
+      return jsonResponse({ data: { passport_csrf_token: 'csrf-token-1' }, message: 'success' }, {
+        setCookies: ['passport_csrf_token=csrf-token-1; Path=/'],
+      });
+    }
+    if (href.includes('/passport/web/get_qrcode/')) {
+      assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-token-1');
+      assert.match(init.headers.Cookie, /ttwid=web-token/);
+      const png = Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64');
+      return jsonResponse({
+        data: { error_code: 0, token: 'qr-token-1', qrcode: png, expire_time: Math.floor(Date.now() / 1000) + 300 },
+        message: 'success',
+      });
+    }
+    if (href.includes('/passport/web/check_qrconnect/')) {
+      assert.match(href, /token=qr-token-1/);
+      assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-token-1');
+      pollStep += 1;
+      if (pollStep === 1) return jsonResponse({ data: { error_code: 0, status: 'new' }, message: 'success' });
+      if (pollStep === 2) return jsonResponse({ data: { error_code: 0, status: 'scanned' }, message: 'success' });
+      return jsonResponse({
+        data: {
+          error_code: 0,
+          status: 'confirmed',
+          redirect_url: 'https://www.doubao.com/passport/web/web_login_success/page?ticket=t1',
+        },
+        message: 'success',
+      });
+    }
+    if (href.includes('/passport/web/web_login_success/page')) {
+      return redirectResponse('/chat/', { setCookies: ['sessionid=secret-session-id; Path=/; HttpOnly'] });
+    }
+    if (href === 'https://www.doubao.com/chat/') {
+      return jsonResponse({ ok: true }, { setCookies: ['sid_guard=guard-value; Path=/'] });
+    }
+    return new Response('not found', { status: 404 });
+  };
+
+  const manager = createQrLoginManager({
+    fetchImpl: fakeFetch,
+    timeoutMs: 60000,
+    onConfirmed: (payload) => {
+      confirmedPayload = payload;
+      return { id: 'acc_1', label: payload.label || '新账号', enabled: true, primary: false, hasSession: true, cookieCount: 3 };
+    },
+  });
+
+  const started = await manager.start({ label: '扫码号', enabled: true, primary: false });
+  assert.equal(started.status, 'waiting_scan');
+  assert.match(started.qrImage, /^data:image\/png;base64,/);
+  assert.ok(!JSON.stringify(started).includes('secret-session-id'));
+  assert.ok(!JSON.stringify(started).includes('csrf-token-1'));
+  assert.ok(started.expiresAt);
+
+  const p1 = await manager.poll(started.id);
+  assert.equal(p1.status, 'waiting_scan');
+  const p2 = await manager.poll(started.id);
+  assert.equal(p2.status, 'scanned');
+  const p3 = await manager.poll(started.id);
+  assert.equal(p3.status, 'confirmed');
+  assert.equal(p3.account.id, 'acc_1');
+  assert.ok(!JSON.stringify(p3).includes('secret-session-id'));
+  assert.match(confirmedPayload.cookieHeader, /sessionid=secret-session-id/);
+  assert.match(confirmedPayload.cookieHeader, /ttwid=web-token/);
+  assert.equal(confirmedPayload.label, '扫码号');
+  assert.equal(confirmedPayload.accountId, '');
+  assert.ok(calls.some((c) => c.href.includes('csrf_token')));
+
+  // 已确认的会话重复轮询不再请求上游，也不泄漏 cookie
+  const p4 = await manager.poll(started.id);
+  assert.equal(p4.status, 'confirmed');
+  assert.ok(!JSON.stringify(p4).includes('secret-session-id'));
+  assert.equal(manager.cancel(started.id), true);
+  assert.equal(await manager.poll(started.id), null);
+});
+
+test('QR 登录管理器：二维码过期', async () => {
+  const fakeFetch = async (url) => {
+    const href = String(url);
+    if (href === 'https://www.doubao.com/') return redirectResponse('/chat/login');
+    if (href.includes('/csrf_token')) return jsonResponse({ data: { passport_csrf_token: 'c1' }, message: 'success' });
+    if (href.includes('/get_qrcode')) return jsonResponse({
+      data: { error_code: 0, token: 'tok', qrcode: Buffer.from('fakepng').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 },
+      message: 'success',
+    });
+    if (href.includes('/check_qrconnect')) return jsonResponse({ data: { error_code: 0, status: 'expired' }, message: 'success' });
+    return new Response('not found', { status: 404 });
+  };
+  const manager = createQrLoginManager({ fetchImpl: fakeFetch, onConfirmed: () => { throw new Error('should not confirm'); } });
+  const started = await manager.start({});
+  assert.equal(started.status, 'waiting_scan');
+  const expired = await manager.poll(started.id);
+  assert.equal(expired.status, 'expired');
+  assert.match(expired.message, /过期/);
+});
+
+test('QR 登录管理器：上游错误返回可读状态', async () => {
+  const fakeFetch = async (url) => {
+    const href = String(url);
+    if (href === 'https://www.doubao.com/') return redirectResponse('/chat/login');
+    if (href.includes('/csrf_token')) return jsonResponse({ data: {}, message: 'success' });
+    return new Response('oops', { status: 500 });
+  };
+  const manager = createQrLoginManager({ fetchImpl: fakeFetch, onConfirmed: () => ({}) });
+  const started = await manager.start({});
+  assert.equal(started.status, 'error');
+  assert.match(started.message, /csrf|二维码/);
+});

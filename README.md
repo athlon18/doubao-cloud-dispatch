@@ -59,7 +59,7 @@ npm test
 # 1. 一键初始化：生成 config.json / accounts.json / keys.json、管理员令牌和默认 API 密钥
 node bin/dcd.mjs setup
 
-# 2. 添加豆包账号（也可以启动后在 /admin 页面添加）
+# 2. 添加豆包账号（推荐启动后在 /admin 页面扫码登录；也可以先用 Cookie 文件导入）
 node bin/dcd.mjs accounts add --label main --cookie-file /path/to/cookies.json --primary
 # 或在 TTY 下运行后按提示粘贴/输入 Cookie：
 node bin/dcd.mjs accounts add --label main
@@ -68,7 +68,7 @@ node bin/dcd.mjs accounts add --label main
 node bin/doubao-cloud-gateway.mjs
 ```
 
-初始化完成后，`dcd setup` 会打印一次**管理员登录令牌**（`dcd_admin_...`）和**默认 API 密钥**（`dcd_...`）。打开 `http://127.0.0.1:18787/admin`，用管理员令牌登录即可管理全部配置。
+初始化完成后，`dcd setup` 会打印一次**管理员登录令牌**（`dcd_admin_...`）和**默认 API 密钥**（`dcd_...`）。打开 `http://127.0.0.1:18787/admin`，用管理员令牌登录后即可在页面扫码添加豆包账号，并管理全部配置。
 
 ### 已有旧版 Cookie 文件时
 
@@ -91,14 +91,20 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 页签 | 能力 |
 | --- | --- |
 | 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
-| 账号池 | 添加账号 Cookie；启用/停用、设主账号、更新登录态、测试模型目录连通性、删除；展示 Cookie 摘要与冷却状态，不回显 Cookie 原文 |
+| 账号池 | 扫码登录添加账号，或对已有账号扫码更新登录态（二维码过期可一键刷新）；启用/停用、设主账号、测试模型目录连通性、删除；手动粘贴 Cookie 收在「高级」折叠区；展示登录态摘要与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
-| 网关配置 | 修改 `host`、`port`、`defaultModel`、`profile`、`fallbackProfiles`、`timeoutSec`；`host/port` 保存后需重启网关，其余热生效 |
+| 网关配置 | 修改 `host`、`port`、`defaultModel`（可搜索模型选择器，支持自定义 ID 或留空）、`profile`（分段选择）、`fallbackProfiles`（多选标签）、`timeoutSec`；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 读取当前启用账号的动态模型目录，支持强制刷新（`?refresh=1`） |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
 | 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却台账，可单条或全部清理 |
 
 管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
+
+扫码登录接口：
+
+- `POST /api/admin/accounts/qr`：创建扫码会话。body 可传 `{ "label": "主账号" }` 新增账号，或 `{ "accountId": "...", "label": "..." }` 更新已有账号登录态。返回一次性二维码 data URL、会话 id 与过期时间；二维码和登录态 Cookie 不会出现在列表接口之外，Cookie 明文不会回传浏览器。
+- `GET /api/admin/accounts/qr/:id`：轮询扫码状态（`waiting_scan` / `scanned` / `confirmed` / `expired` / `error`）。确认后服务端自动写入账号池。
+- `DELETE /api/admin/accounts/qr/:id`：取消扫码会话并清理内存中的临时登录态。
 
 ## CLI
 
