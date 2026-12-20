@@ -23,9 +23,18 @@ const MAX_SESSIONS = 20;
 const BASE_HEADERS = {
   'User-Agent': USER_AGENT,
   'Accept': 'application/json, text/plain, */*',
+  'Accept-Language': 'zh-CN,zh;q=0.9',
   'Referer': REFERER,
   'Origin': BASE_URL,
+  'sec-ch-ua-platform': '"macOS"',
+  'sec-ch-ua': '"Google Chrome";v="147", "Chromium";v="147", "Not:A-Brand";v="24"',
+  'sec-ch-ua-mobile': '?0',
+  'sec-fetch-dest': 'empty',
+  'sec-fetch-mode': 'cors',
+  'sec-fetch-site': 'same-site',
 };
+
+const BIZ_CLIENT_ID = 'cli_a872ee858eae100e';
 
 const te = new TextEncoder();
 
@@ -110,6 +119,36 @@ function generateTraceId() {
   return crypto.randomBytes(4).toString('hex');
 }
 
+function b64urlJson(obj) {
+  return Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+}
+
+// 生成 DPoP 证明（ES256）。官方页面匿名会话初始化（biz_auth）会带这个 d_pop 参数，
+// 上游校验通过后会下发 user_token / LARK_SUITE_ACCESS_TOKEN 匿名会话 cookie。
+function createDpopKey() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  return { privateKey, jwk };
+}
+
+export function buildDpopToken(key, nowMs = Date.now()) {
+  const header = {
+    typ: 'dpop+jwt',
+    alg: 'ES256',
+    jwk: { crv: 'P-256', ext: true, key_ops: ['verify'], kty: 'EC', x: key.jwk.x, y: key.jwk.y },
+  };
+  const payload = {
+    jti: crypto.randomUUID(),
+    htm: '',
+    htu: '',
+    iat: Math.floor(nowMs / 1000),
+    nonce: crypto.randomUUID(),
+  };
+  const signingInput = `${b64urlJson(header)}.${b64urlJson(payload)}`;
+  const sig = crypto.sign('sha256', Buffer.from(signingInput, 'utf8'), { key: key.privateKey, dsaEncoding: 'ieee-p1363' });
+  return `${signingInput}.${sig.toString('base64url')}`;
+}
+
 // account_sdk_source_info 对应官方 passport SDK 的浏览器信息插件；这里给出正常的桌面 Chrome 指纹。
 function buildBrowserInfo() {
   const now = Date.now();
@@ -167,7 +206,7 @@ export function createQrLoginManager({
   timeoutMs = POLL_TIMEOUT_MS,
   logger = null,
   signer: injectedSigner = null,
-  signerOptions = { platform: 'mac' },
+  signerOptions = { platform: 'mac', ua: USER_AGENT },
 } = {}) {
   if (typeof onConfirmed !== 'function') throw new Error('createQrLoginManager: onConfirmed is required');
   const shortId = (id) => String(id || '').slice(0, 8);
@@ -177,6 +216,7 @@ export function createQrLoginManager({
   if (typeof fetchImpl !== 'function') throw new Error('createQrLoginManager: fetch is unavailable');
   const sessions = new Map();
   let autoSignerPromise = null;
+  let dpopKey = null;
 
   async function resolveSigner() {
     if (injectedSigner === false) return null;
@@ -190,7 +230,7 @@ export function createQrLoginManager({
     return autoSignerPromise;
   }
 
-  async function request(url, { cookies, extraHeaders = {}, followRedirects = false, timeout = 15000 } = {}) {
+  async function request(url, { cookies, extraHeaders = {}, followRedirects = false, timeout = 15000, method = 'GET', body = undefined } = {}) {
     let current = url;
     const collected = {};
     let lastResponse = null;
@@ -201,8 +241,9 @@ export function createQrLoginManager({
       let res;
       try {
         res = await fetchImpl(current, {
-          method: 'GET',
+          method,
           headers,
+          body: method === 'GET' || method === 'HEAD' ? undefined : body,
           redirect: 'manual',
           signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeout) : undefined,
         });
@@ -213,7 +254,7 @@ export function createQrLoginManager({
         throw new Error(`扫码服务网络请求失败：${err?.message || err}`);
       }
       lastResponse = res;
-      try { const u = new URL(current); logInfo(`http ${u.pathname} -> ${res.status}`); } catch {}
+      try { const u = new URL(current); logInfo(`http ${method} ${u.pathname} -> ${res.status}`); } catch {}
       absorbSetCookies(res.headers, collected);
       if (followRedirects && [301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');
@@ -228,13 +269,19 @@ export function createQrLoginManager({
     return { status: lastResponse?.status || 0, text: '', cookies: collected };
   }
 
-  async function passportRequest(session, path, extraParams, activeSigner) {
+  async function passportRequest(session, path, extraParams, activeSigner, opts = {}) {
+    const method = opts.method || 'GET';
+    const contentType = opts.contentType || 'application/json';
+    const includeCaptchaParams = opts.includeCaptchaParams !== false;
     if (!activeSigner) {
       const query = new URLSearchParams({ ...extraParams, aid: AID }).toString();
       return request(`${BASE_URL}${path}?${query}`, {
+        method,
+        body: opts.body,
         cookies: session.cookies,
         extraHeaders: {
           'User-Agent': session.ua,
+          'Content-Type': contentType,
           'x-tt-passport-csrf-token': session.csrfToken,
         },
       });
@@ -249,10 +296,12 @@ export function createQrLoginManager({
       language: 'zh',
       account_app_language: 'zh-CN',
       ts,
-      p_ca: CAPTCHA_BUILD_VERSION,
-      p_ca_real: CAPTCHA_REAL_VERSION,
-      fp: session.fp,
-      verifyFp: session.fp,
+      ...(includeCaptchaParams ? {
+        p_ca: CAPTCHA_BUILD_VERSION,
+        p_ca_real: CAPTCHA_REAL_VERSION,
+        fp: session.fp,
+        verifyFp: session.fp,
+      } : {}),
       multi_login: 1,
       account_sdk_source: 'web',
       account_sdk_source_info: session.browserInfoEncoded,
@@ -269,18 +318,25 @@ export function createQrLoginManager({
     const headers = {
       'User-Agent': session.ua,
       Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-CN,zh;q=0.9',
       Referer: REFERER,
       Origin: BASE_URL,
-      'Content-Type': 'application/json',
+      'Content-Type': contentType,
       'x-tt-passport-csrf-token': session.csrfToken,
       'x-tt-passport-trace-id': session.traceId,
       'x-tt-passport-aid-sign': passportAidSign(ts, path),
+      'sec-ch-ua-platform': '"macOS"',
+      'sec-ch-ua': '"Google Chrome";v="147", "Chromium";v="147", "Not:A-Brand";v="24"',
+      'sec-ch-ua-mobile': '?0',
+      'sec-fetch-dest': 'empty',
+      'sec-fetch-mode': 'cors',
+      'sec-fetch-site': 'same-site',
     };
     let url = `${PASSPORT_HOST}${path}?${query}`;
-    const signed = await activeSigner.sign(url, { method: 'GET', headers });
+    const signed = await activeSigner.sign(url, { method, headers, body: opts.body });
     if (signed?.url) url = String(signed.url);
     const headersWithSigned = { ...headers, ...(signed?.headers || {}) };
-    return request(url, { cookies: session.cookies, extraHeaders: headersWithSigned });
+    return request(url, { method, body: opts.body, cookies: session.cookies, extraHeaders: headersWithSigned });
   }
 
   function cleanup() {
@@ -349,9 +405,13 @@ export function createQrLoginManager({
       session.traceId = generateTraceId();
       session.browserInfoEncoded = xor5Hex(JSON.stringify(buildBrowserInfo()));
 
+      session.cookies.s_v_web_id = session.fp;
+      session.cookies.biz_trace_id = session.traceId;
+
       const home = await request(BASE_URL + '/', {
         cookies: session.cookies,
         extraHeaders: { 'User-Agent': session.ua },
+        followRedirects: true,
       });
       Object.assign(session.cookies, home.cookies);
 
@@ -360,6 +420,7 @@ export function createQrLoginManager({
         const csrfRes = await request(`${BASE_URL}/passport/safe/csrf_token/?aid=${AID}`, {
           cookies: session.cookies,
           extraHeaders: { 'User-Agent': session.ua, 'Content-Type': 'application/json' },
+          followRedirects: true,
         });
         Object.assign(session.cookies, csrfRes.cookies);
         const parsed = parseJsonSafe(csrfRes.text);
@@ -367,6 +428,34 @@ export function createQrLoginManager({
       }
       if (!csrf) throw new Error('未能获取扫码登录参数（csrf token）');
       session.csrfToken = csrf;
+      session.cookies.passport_csrf_token = session.cookies.passport_csrf_token || csrf;
+
+      if (!dpopKey) dpopKey = createDpopKey();
+      const dpop = buildDpopToken(dpopKey, now());
+      const bizBody = new URLSearchParams({
+        client_id: BIZ_CLIENT_ID,
+        client_type: 'Lark',
+        scope: 'internal',
+        d_pop: dpop,
+        terminal_type: '2',
+        os_type: '2',
+      }).toString();
+      const bizRes = await passportRequest(session, '/passport/anonymity_user/biz_auth/', {}, activeSigner, {
+        method: 'POST',
+        body: bizBody,
+        contentType: 'application/x-www-form-urlencoded',
+        includeCaptchaParams: false,
+      });
+      Object.assign(session.cookies, bizRes.cookies);
+      const bizParsed = parseJsonSafe(bizRes.text);
+      const bizData = bizParsed?.data || bizParsed || {};
+      const bizOk = bizRes.status === 200 && (Boolean(bizData.access_token) || Boolean(session.cookies.user_token));
+      logInfo(`biz_auth http=${bizRes.status} ok=${bizOk} dataKeys=${Object.keys(bizData).join(',') || 'none'} userToken=${Boolean(session.cookies.user_token)} larkToken=${Boolean(session.cookies.LARK_SUITE_ACCESS_TOKEN)}`);
+      if (!bizOk) {
+        const desc = bizData.description || bizData.desc || '';
+        throw new Error(`初始化扫码会话失败（error_code=${bizData.error_code ?? bizParsed?.error_code ?? bizRes.status}${desc ? `：${cleanLogText(desc)}` : ''}）`);
+      }
+      session.cookies.LARK_SUITE_DPOP = encodeURIComponent(dpop);
 
       const qrRes = await passportRequest(session, '/passport/web/get_qrcode/', { next: BASE_URL }, activeSigner);
       Object.assign(session.cookies, qrRes.cookies);

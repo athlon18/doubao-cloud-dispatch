@@ -265,6 +265,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
     };
     if (href === 'https://www.doubao.com/') return new Response('', { status: 302, headers: { location: '/chat/login', 'set-cookie': 'ttwid=web-token-1; Path=/' } });
     if (href.includes('/csrf_token')) return json({ data: { passport_csrf_token: 'csrf-qr-1' }, message: 'success' });
+    if (href.includes('/biz_auth/')) return json({ data: { access_token: 'anon-qr-1' }, message: 'success' }, ['user_token=anon-user-token; Path=/; HttpOnly']);
     if (href.includes('/get_qrcode')) return json({ data: { error_code: 0, token: 'token-qr-1', qrcode: Buffer.from('fake-png').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 }, message: 'success' });
     if (href.includes('/check_qrconnect')) {
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-qr-1');

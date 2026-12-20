@@ -30,13 +30,22 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
   let confirmedPayload = null;
   const fakeFetch = async (url, init = {}) => {
     const href = String(url);
-    calls.push({ href, headers: init.headers || {} });
+    calls.push({ href, method: init.method || 'GET', headers: init.headers || {}, body: init.body });
     if (href === 'https://www.doubao.com/') {
       return redirectResponse('/chat/login', { setCookies: ['ttwid=web-token; Path=/; HttpOnly'] });
     }
     if (href.includes('/passport/safe/csrf_token/')) {
       return jsonResponse({ data: { passport_csrf_token: 'csrf-token-1' }, message: 'success' }, {
         setCookies: ['passport_csrf_token=csrf-token-1; Path=/'],
+      });
+    }
+    if (href.includes('/passport/anonymity_user/biz_auth/')) {
+      assert.equal(init.method, 'POST');
+      assert.match(init.headers.Cookie, /ttwid=web-token/);
+      assert.equal(init.headers['Content-Type'], 'application/x-www-form-urlencoded');
+      assert.match(String(init.body), /d_pop=/);
+      return jsonResponse({ data: { access_token: 'anon-access-token' }, message: 'success' }, {
+        setCookies: ['user_token=anon-user-token; Path=/; HttpOnly'],
       });
     }
     if (href.includes('/passport/web/get_qrcode/')) {
@@ -50,6 +59,7 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
       assert.match(init.headers['x-tt-passport-aid-sign'], /^[0-9a-f]{64}$/);
       assert.match(init.headers['x-tt-passport-trace-id'], /^[0-9a-f]{8}$/);
       assert.match(init.headers.Cookie, /ttwid=web-token/);
+      assert.match(init.headers.Cookie, /user_token=anon-user-token/);
       const png = Buffer.from('89504e470d0a1a0a00000000', 'hex').toString('base64');
       return jsonResponse({
         data: { error_code: 0, token: 'qr-token-1', qrcode: png, expire_time: Math.floor(Date.now() / 1000) + 300 },
@@ -114,6 +124,7 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
   assert.equal(confirmedPayload.accountId, '');
   assert.ok(calls.some((c) => c.href.includes('csrf_token')));
   const logText = logs.join('\n');
+  assert.match(logText, /biz_auth http=200 ok=true/);
   assert.match(logText, /start ok id=/);
   assert.match(logText, /status=new/);
   assert.match(logText, /status=scanned/);
@@ -137,6 +148,7 @@ test('QR 登录管理器：二维码过期', async () => {
     const href = String(url);
     if (href === 'https://www.doubao.com/') return redirectResponse('/chat/login');
     if (href.includes('/csrf_token')) return jsonResponse({ data: { passport_csrf_token: 'c1' }, message: 'success' });
+    if (href.includes('/biz_auth/')) return jsonResponse({ data: { access_token: 'anon' }, message: 'success' }, { setCookies: ['user_token=anon; Path=/'] });
     if (href.includes('/get_qrcode')) return jsonResponse({
       data: { error_code: 0, token: 'tok', qrcode: Buffer.from('fakepng').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 },
       message: 'success',
@@ -178,6 +190,7 @@ test('QR 登录管理器：上游返回 2156 时在状态里给出可读错误',
     const href = String(url);
     if (href === 'https://www.doubao.com/') return redirectResponse('/chat/login');
     if (href.includes('/csrf_token')) return jsonResponse({ data: { passport_csrf_token: 'c1' }, message: 'success' });
+    if (href.includes('/biz_auth/')) return jsonResponse({ data: { access_token: 'anon' }, message: 'success' }, { setCookies: ['user_token=anon; Path=/'] });
     if (href.includes('/get_qrcode')) return jsonResponse({
       data: { error_code: 0, token: 'tok', qrcode: Buffer.from('fakepng').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 },
       message: 'success',
