@@ -251,10 +251,12 @@ export function classifyCloudFailure(err) {
   return { rateLimited: rateLimited || verification, kind, code, status, retryAfterMs, message: redactSensitiveText(String(err?.message || err || '')) };
 }
 
-export function computeCooldownMs(info, env = process.env) {
+export function computeCooldownMs(info, env = process.env, overrideSec = 0) {
   if (info?.retryAfterMs && Number.isFinite(info.retryAfterMs) && info.retryAfterMs > 0) {
     return Math.min(Math.max(info.retryAfterMs, 5000), 24 * 3600 * 1000);
   }
+  const configured = Number(overrideSec);
+  if (Number.isFinite(configured) && configured > 0) return Math.round(configured * 1000);
   const override = Number(env.DCD_RATE_LIMIT_COOLDOWN_SEC);
   if (Number.isFinite(override) && override > 0) return Math.round(override * 1000);
   return info?.kind === 'verification' ? 600000 : 1800000;
@@ -599,6 +601,7 @@ export async function dispatchWithFallback(options = {}) {
     rateLimitFile = defaultRateLimitFile(env),
     now = Date.now(),
     noCooldown = false,
+    cooldownSec = 0,
     workspace = '',
     timeoutSec,
     bridgeTimeoutMs,
@@ -643,7 +646,7 @@ export async function dispatchWithFallback(options = {}) {
         if (cls.rateLimited) {
           sawRateLimit = true;
           lastRateInfo = cls;
-          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env), accountId });
+          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env, cooldownSec), accountId });
           if (attemptEmittedText) {
             // 已向客户端转发增量内容后不能再切换通道重发整段回复。
             try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
@@ -701,7 +704,7 @@ export async function dispatchWithFallback(options = {}) {
       });
       if (cls.rateLimited) {
         sawRateLimit = true; lastRateInfo = cls;
-        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env), accountId });
+        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env, cooldownSec), accountId });
         if (attemptEmittedText) {
           try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
           throw err;

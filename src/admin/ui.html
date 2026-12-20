@@ -196,6 +196,66 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .acc-note{font-size:11.5px;color:var(--muted);margin-top:10px;line-height:1.65;word-break:break-word}
 .acc-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px;padding-top:13px;border-top:1px solid #eef1f5}
 
+
+/* advanced account management */
+.account-card{display:flex;flex-direction:column}
+.account-card.selected{border-color:#84adff;background:#f8fbff;box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+.select-check{display:inline-flex;align-items:center;margin-top:2px;flex:0 0 auto}
+.select-check input{appearance:none;width:16px;height:16px;border:1.5px solid #b8c2d0;border-radius:5px;margin:0;position:relative;background:#fff;cursor:pointer;transition:.12s}
+.select-check input:checked{background:var(--brand);border-color:var(--brand)}
+.select-check input:checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.rank-chip{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 6px;border-radius:7px;background:#eef2f7;color:#475467;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.acc-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.acc-sum-item{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:#fcfdff;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.acc-sum-item .k{font-size:11px;color:var(--muted)}
+.acc-sum-item .v{font-size:18px;font-weight:700;letter-spacing:-.3px;margin-top:1px}
+.acc-sum-item .v small{font-size:11.5px;color:var(--muted);font-weight:500}
+.acc-sum-item .stat-icon{width:30px;height:30px;border-radius:9px}
+.acc-sum-item .stat-icon .icon{width:16px;height:16px}
+.acc-sum-item .stat-icon.ok{background:var(--ok-soft);color:var(--ok)}
+.acc-sum-item .stat-icon.warn{background:var(--warn-soft);color:var(--warn)}
+.acc-sum-item .stat-icon.danger{background:var(--danger-soft);color:var(--danger)}
+.dot.warn{background:#f79009;box-shadow:0 0 0 3px rgba(247,144,9,.16)}
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.toolbar-left{display:flex;align-items:center;gap:9px;flex-wrap:wrap;flex:1;min-width:0}
+.search-box{position:relative;display:flex;align-items:center;min-width:min(260px,100%);flex:0 1 260px}
+.search-box .icon{position:absolute;left:11px;color:var(--muted);pointer-events:none}
+.search-box input{padding-left:34px;height:36px;font-size:12.5px}
+.bulk-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;border:1px solid #d1e0ff;background:var(--brand-soft);border-radius:11px;margin-bottom:12px;font-size:12.5px;color:#1d4ed8}
+.bulk-bar .row{gap:6px}
+.acc-actions .btn.icon-only{width:32px}
+.acc-actions .spacer{flex:1}
+.section-kicker{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--brand);margin-bottom:4px}
+.setting-card{border:1px solid var(--line);border-radius:13px;background:#fcfdff;padding:14px}
+.setting-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.switch-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:#fcfdff}
+.switch-row .sw-title{font-size:12.5px;font-weight:650;color:#344054}
+.switch-row .sw-desc{font-size:11.5px;color:var(--muted);line-height:1.65;margin-top:2px}
+.switch{position:relative;display:inline-flex;flex:0 0 auto;margin-top:1px}
+.switch input{appearance:none;width:38px;height:22px;border-radius:999px;background:#d0d5dd;margin:0;position:relative;cursor:pointer;transition:.15s;outline:none}
+.switch input:checked{background:var(--brand)}
+.switch input::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.15s;box-shadow:0 1px 3px rgba(16,24,40,.28)}
+.switch input:checked::after{left:19px}
+.switch input:focus-visible{box-shadow:0 0 0 4px var(--brand-ring)}
+.switch input:disabled{opacity:.55;cursor:not-allowed}
+
+/* config modes */
+.mode-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px;max-width:560px}
+.mode-tab{border:1px solid var(--line);background:#fff;border-radius:13px;padding:12px 14px;text-align:left;transition:.15s;box-shadow:var(--shadow-sm)}
+.mode-tab:hover{border-color:#b8c2d0}
+.mode-tab b{display:flex;align-items:center;gap:7px;font-size:13px;color:#344054}
+.mode-tab span{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.5}
+.mode-tab.active{border-color:#84adff;background:var(--brand-soft);box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+.mode-tab.active b{color:var(--brand)}
+.cfg-summary-pills{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+.summary-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 9px;font-size:11px;color:#475467;font-weight:550}
+.summary-pill .dot{width:5px;height:5px;box-shadow:none}
+.cfg-preview{background:#0b1220;color:#cfe0ff;border-radius:12px;padding:12px 13px;font-size:11px;line-height:1.75;white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:220px}
+.config-advanced{border-top:1px solid #eef1f5;margin-top:20px;padding-top:20px}
+.config-advanced .form-section{padding-top:20px;margin-top:20px}
+.config-advanced .form-section:first-child{padding-top:0;margin-top:0;border-top:0}
+.mini-help{font-size:11.5px;color:var(--muted);line-height:1.65;margin-top:7px}
+
 /* table */
 .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
 table{width:100%;border-collapse:collapse}
@@ -230,6 +290,7 @@ tbody tr:hover td{background:#fcfdff}
 
 /* dialogs */
 dialog{border:0;padding:0;background:transparent;width:min(460px,94vw);max-width:94vw;box-shadow:none}
+#accountEditDialog{width:min(520px,94vw)}
 dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
 .modal-card{background:#fff;border-radius:20px;box-shadow:0 30px 90px rgba(15,23,42,.28);overflow:hidden;max-height:92vh;display:flex;flex-direction:column}
 .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #eef1f5}
@@ -267,6 +328,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
 @media (max-width:1080px){
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .two-col{grid-template-columns:1fr}
+  .acc-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:900px){
   .sidebar{position:fixed;left:-260px;top:0;transition:.2s;box-shadow:0 0 40px rgba(0,0,0,.2)}
@@ -278,11 +340,16 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   .form-grid{grid-template-columns:1fr}
   .two-even{grid-template-columns:1fr}
   .account-grid{grid-template-columns:1fr}
+  .setting-grid{grid-template-columns:1fr}
+  .mode-tabs{max-width:none}
 }
 @media (max-width:560px){
   .stats{grid-template-columns:1fr}
   .card{padding:17px}
   .acc-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .acc-summary{grid-template-columns:1fr}
+  .mode-tabs{grid-template-columns:1fr}
+  .toolbar-left{width:100%}
 }
 </style>
 </head>
@@ -411,6 +478,50 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   </form>
 </dialog>
 
+<dialog id="accountEditDialog">
+  <form method="dialog" class="modal-card" id="accountEditForm">
+    <div class="modal-head">
+      <h2 id="accountEditTitle">编辑账号</h2>
+      <button class="btn sm icon-only ghost" type="button" id="accountEditCloseBtn" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="field">
+          <label for="editAccountLabel">账号备注</label>
+          <input id="editAccountLabel" type="text" maxlength="80" placeholder="例如：主账号 / 备用账号">
+        </div>
+        <div class="field">
+          <label for="editAccountPriority">排序序号</label>
+          <input id="editAccountPriority" type="number" min="0" max="9999" step="1">
+          <div class="help">数值越小越靠前；主账号始终优先。</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>通道 profile 覆盖</label>
+        <input type="hidden" id="editAccountProfile" value="">
+        <div class="segmented" id="editProfileSeg" role="radiogroup" aria-label="账号通道 profile 覆盖">
+          <button type="button" class="seg-btn" data-profile="" role="radio">跟随全局</button>
+          <button type="button" class="seg-btn" data-profile="auto" role="radio">auto</button>
+          <button type="button" class="seg-btn" data-profile="desktop" role="radio">desktop</button>
+          <button type="button" class="seg-btn" data-profile="mac" role="radio">mac</button>
+          <button type="button" class="seg-btn" data-profile="ios" role="radio">ios</button>
+          <button type="button" class="seg-btn" data-profile="android" role="radio">android</button>
+        </div>
+        <div class="help">留空跟随网关全局 profile；指定后该账号的请求优先走此通道（仍遵守全局 fallback 链）。</div>
+      </div>
+      <div class="row" style="gap:10px">
+        <label class="chip-check"><input id="editAccountEnabled" type="checkbox"> 启用账号，参与路由</label>
+        <label class="chip-check"><input id="editAccountPrimary" type="checkbox"> 设为主账号</label>
+      </div>
+      <div class="alert info" id="editAccountMeta">—</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" type="button" id="accountEditCancelBtn">取消</button>
+      <button class="btn primary" type="submit" id="accountEditSaveBtn">保存修改</button>
+    </div>
+  </form>
+</dialog>
+
 <div class="toast" id="toast"></div>
 
 <script>
@@ -440,16 +551,21 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     manual: '<path d="M4 5h16v14H4z"/><path d="M8 9h8"/><path d="M8 13h5"/>',
+    up: '<path d="m18 15-6-6-6 6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+    route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
+    stream: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
   };
   function icon(name, cls = '') {
     return '<svg class="icon ' + cls + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
   }
-  const state = { tab: 'overview', overview: null, config: null, models: null, modelError: '', accounts: [], keys: null, status: null, busy: false };
+  const state = { tab: 'overview', overview: null, config: null, models: null, modelError: '', accounts: [], keys: null, status: null, busy: false, accQuery: '', accFilter: 'all', accSelected: new Set(), configMode: 'basic', editingAccountId: '' };
   const titles = {
     overview: ['概览', '管理本机网关的账号、密钥和运行参数'],
-    accounts: ['账号池', '扫码登录、多账号轮换与登录态维护'],
+    accounts: ['账号池', '扫码登录、多账号排序/批量管理、路由覆盖与登录态维护'],
     keys: ['API 密钥', '为不同客户端生成独立网关密钥'],
-    config: ['网关配置', '默认模型、通道链路与超时（保存即热生效，监听地址/端口需重启）'],
+    config: ['网关配置', '基础设置与高级设置：模型、通道、流式、路由与协议端点'],
     models: ['模型目录', '从当前账号实时读取豆包动态模型列表'],
     test: ['快速测试', '用选定模型发一条真实测试消息'],
     status: ['运行状态', '账号调用统计与通道冷却台账']
@@ -503,6 +619,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   $('#menuBtn').innerHTML = icon('menu');
   $('#qrCloseBtn').innerHTML = icon('close', 'sm');
   $('#cookieCloseBtn').innerHTML = icon('close', 'sm');
+  $('#accountEditCloseBtn').innerHTML = icon('close', 'sm');
   $('#refreshBtn').innerHTML = icon('refresh', 'sm') + '刷新';
   $('#logoutBtn').innerHTML = icon('logout', 'sm') + '退出登录';
 
@@ -612,47 +729,45 @@ dcd doctor</div>
   }
   async function fetchAccounts() { const data = await api('/accounts'); state.accounts = data.accounts || []; return data; }
 
+  function accountMatchesFilter(a) {
+    const q = state.accQuery.trim().toLowerCase();
+    if (q) {
+      const hay = [a.label, a.id, a.profile].map((x) => String(x || '').toLowerCase()).join(' ');
+      if (!hay.includes(q)) return false;
+    }
+    if (state.accFilter === 'enabled') return !!a.enabled;
+    if (state.accFilter === 'disabled') return !a.enabled;
+    if (state.accFilter === 'attention') return !a.hasSession || !!(a.cooldowns && a.cooldowns.length);
+    return true;
+  }
+
   async function renderAccounts(c) {
     const data = await fetchAccounts();
-    const list = state.accounts;
-    const cards = list.length ? list.map((a) => `
-      <div class="account-card" data-id="${esc(a.id)}">
-        <div class="acc-head">
-          <div class="avatar">${esc(String(a.label || '豆').slice(0, 1).toUpperCase())}</div>
-          <div style="min-width:0;flex:1">
-            <div class="acc-title"><span>${esc(a.label)}</span>${a.primary ? '<span class="badge brand">主账号</span>' : ''}<span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span></div>
-            <div class="acc-sub">ID <span class="mono">${esc(a.id)}</span> · 优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))}</div>
-          </div>
-        </div>
-        <div class="acc-meta">
-          <div><div class="k">登录态</div><div class="v"><span class="badge ${a.hasSession ? 'ok' : 'warn'}" style="padding:1px 6px">${a.hasSession ? '有效 sessionid' : '缺少 sessionid'}</span></div></div>
-          <div><div class="k">Cookie 字段</div><div class="v">${esc(a.cookieCount)}</div></div>
-          <div><div class="k">轮询状态</div><div class="v">${a.enabled ? '参与路由' : '已暂停'}</div></div>
-        </div>
-        <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${a.cooldowns?.length ? '<br><span class="badge warn">冷却：' + a.cooldowns.map((x) => esc(x.key.split(':').slice(1).join(':') + ' ' + fmtDuration(x.remainingMs))).join(' / ') + '</span>' : ''}</div>
-        <div class="acc-actions">
-          <button class="btn sm soft" data-action="qr-update" data-id="${esc(a.id)}" data-label="${esc(a.label)}">${icon('qr', 'sm')}扫码续期</button>
-          ${a.primary ? '' : `<button class="btn sm" data-action="primary" data-id="${esc(a.id)}">设为主账号</button>`}
-          <button class="btn sm" data-action="test" data-id="${esc(a.id)}">测试连通</button>
-          <button class="btn sm" data-action="toggle" data-id="${esc(a.id)}" data-enabled="${a.enabled ? '0' : '1'}">${a.enabled ? '停用' : '启用'}</button>
-          <button class="btn sm danger" data-action="delete" data-id="${esc(a.id)}" data-label="${esc(a.label)}">${icon('trash', 'sm')}删除</button>
-        </div>
-      </div>`).join('') : `<div class="empty" style="border:1px dashed var(--line-strong);border-radius:14px;padding:42px 18px">
-        <div style="font-size:14px;color:#344054;font-weight:600;margin-bottom:6px">还没有豆包账号</div>
-        <div style="margin-bottom:14px">点击「扫码登录」用豆包 App 登录，登录态会自动写入账号池</div>
-        <button class="btn primary" type="button" data-action="qr-add">${icon('qr', 'sm')}扫码登录添加账号</button>
-      </div>`;
+    const ids = new Set(state.accounts.map((a) => a.id));
+    state.accSelected = new Set([...state.accSelected].filter((id) => ids.has(id)));
+    const filterDefs = [ ['all', '全部'], ['enabled', '启用'], ['disabled', '停用'], ['attention', '需关注'] ];
     c.innerHTML = `
-      ${data.legacyKeyConfigured && !list.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
+      ${data.legacyKeyConfigured && !state.accounts.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
       <div class="card">
         <div class="card-head">
-          <div><h2>豆包账号池</h2><div class="desc">账号按“主账号优先 + 轮询”分配请求；某个账号在输出任何文本前失败会自动切换，输出开始后不重试以避免流式内容错位。</div></div>
+          <div><h2>豆包账号池</h2><div class="desc">按主账号与排序顺位分配请求；失败切换、最大尝试次数、冷却时间与路由策略可在「网关配置 → 高级设置」中调整。</div></div>
           <div class="row">
             <button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
             <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>
           </div>
         </div>
-        <div class="account-grid">${cards}</div>
+        <div class="acc-summary" id="accSummary"></div>
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="search-box">${icon('search', 'sm')}<input id="accSearch" type="text" placeholder="搜索备注 / ID / profile" value="${esc(state.accQuery)}" aria-label="搜索账号"></div>
+            <div class="segmented" id="accFilterSeg" role="tablist" aria-label="账号筛选">
+              ${filterDefs.map(([v, label]) => `<button type="button" class="seg-btn ${state.accFilter === v ? 'active' : ''}" data-filter="${v}" role="tab" aria-selected="${state.accFilter === v}">${label}</button>`).join('')}
+            </div>
+          </div>
+          <label class="chip-check"><input type="checkbox" id="accSelectAll"> 全选当前结果</label>
+        </div>
+        <div id="accBulk"></div>
+        <div class="account-grid" id="accountGrid"></div>
       </div>
       <div class="card" style="margin-top:16px">
         <div class="details-card">
@@ -662,7 +777,7 @@ dcd doctor</div>
               <form id="accountForm" class="stack">
                 <div class="inline">
                   <div class="field"><label for="accLabel">账号备注</label><input id="accLabel" type="text" placeholder="例如：主账号 / 备用账号" maxlength="80"></div>
-                  <div class="field" style="flex:0 0 auto;min-width:auto"><label>启用</label><label class="chip-check"><input id="accEnabled" type="checkbox" checked> 添加后立即参与轮询</label></div>
+                  <div class="field" style="flex:0 0 auto;min-width:auto"><label>启用</label><label class="chip-check"><input id="accEnabled" type="checkbox" checked> 添加后立即参与路由</label></div>
                 </div>
                 <div class="field"><label for="accCookie">Cookie 登录态</label><textarea id="accCookie" placeholder="粘贴 doubao.com 的 Cookie 头字符串，或 {&quot;sessionid&quot;:&quot;...&quot;} 形式的 JSON 对象" required></textarea><div class="help">需要包含 sessionid / sessionid_ss 等登录字段；添加前会校验格式并只返回脱敏摘要。</div></div>
                 <div class="row"><button class="btn primary" type="submit" id="accAddBtn">添加账号</button></div>
@@ -671,18 +786,156 @@ dcd doctor</div>
           </details>
         </div>
       </div>`;
-    bindAccountEvents(c);
+
+    function filteredList() { return state.accounts.filter(accountMatchesFilter); }
+    function bulkBarHtml() {
+      if (!state.accSelected.size) return '';
+      return `<div class="bulk-bar"><span>已选 <b>${state.accSelected.size}</b> 个账号</span><div class="row">
+        <button class="btn sm" type="button" data-bulk="enable">批量启用</button>
+        <button class="btn sm" type="button" data-bulk="disable">批量停用</button>
+        <button class="btn sm danger" type="button" data-bulk="delete">${icon('trash', 'sm')}批量删除</button>
+        <button class="btn sm ghost" type="button" data-bulk="clear">取消选择</button>
+      </div></div>`;
+    }
+    function paint(c) {
+      const list = state.accounts;
+      const enabled = list.filter((a) => a.enabled).length;
+      const sessionOk = list.filter((a) => a.hasSession).length;
+      const cooling = list.filter((a) => a.cooldowns && a.cooldowns.length).length;
+      $('#accSummary', c).innerHTML = `
+        <div class="acc-sum-item"><div><div class="k">全部账号</div><div class="v">${list.length}</div></div><div class="stat-icon brand">${icon('accounts', 'sm')}</div></div>
+        <div class="acc-sum-item"><div><div class="k">启用 / 停用</div><div class="v">${enabled}<small> / ${list.length - enabled}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
+        <div class="acc-sum-item"><div><div class="k">登录态正常</div><div class="v">${sessionOk}<small> / ${list.length}</small></div></div><div class="stat-icon warn">${icon('qr', 'sm')}</div></div>
+        <div class="acc-sum-item"><div><div class="k">冷却中账号</div><div class="v">${cooling}</div></div><div class="stat-icon danger">${icon('clock', 'sm')}</div></div>`;
+      $$('#accFilterSeg .seg-btn', c).forEach((b) => { const on = b.dataset.filter === state.accFilter; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+      const filtered = filteredList();
+      const grid = $('#accountGrid', c);
+      if (!list.length) {
+        grid.innerHTML = `<div class="empty" style="border:1px dashed var(--line-strong);border-radius:14px;padding:42px 18px;grid-column:1/-1">
+          <div style="font-size:14px;color:#344054;font-weight:600;margin-bottom:6px">还没有豆包账号</div>
+          <div style="margin-bottom:14px">点击「扫码登录」用豆包 App 登录，登录态会自动写入账号池</div>
+          <button class="btn primary" type="button" data-action="qr-add">${icon('qr', 'sm')}扫码登录添加账号</button>
+        </div>`;
+      } else if (!filtered.length) {
+        grid.innerHTML = `<div class="empty" style="border:1px dashed var(--line-strong);border-radius:14px;padding:36px 18px;grid-column:1/-1">没有匹配当前搜索或筛选的账号<br><button class="btn sm" type="button" data-action="clear-filters" style="margin-top:10px">清除筛选</button></div>`;
+      } else {
+        grid.innerHTML = filtered.map((a) => {
+          const idx = list.findIndex((x) => x.id === a.id);
+          const checked = state.accSelected.has(a.id);
+          const cooldownHtml = a.cooldowns && a.cooldowns.length
+            ? '<br><span class="badge warn">冷却：' + a.cooldowns.map((x) => esc(x.key.split(':').slice(1).join(':') + ' ' + fmtDuration(x.remainingMs))).join(' / ') + '</span>'
+            : '';
+          return `
+          <div class="account-card ${checked ? 'selected' : ''}" data-id="${esc(a.id)}">
+            <div class="acc-head">
+              <label class="select-check" title="选择账号"><input type="checkbox" data-select-id="${esc(a.id)}" ${checked ? 'checked' : ''} aria-label="选择账号 ${esc(a.label)}"></label>
+              <div class="avatar">${esc(String(a.label || '豆').slice(0, 1).toUpperCase())}</div>
+              <div style="min-width:0;flex:1">
+                <div class="acc-title"><span class="rank-chip">#${idx + 1}</span><span>${esc(a.label)}</span>${a.primary ? '<span class="badge brand">主账号</span>' : ''}<span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span>${a.profile ? `<span class="badge brand">${esc(a.profile)}</span>` : ''}</div>
+                <div class="acc-sub">ID <span class="mono">${esc(a.id)}</span> · 优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))}</div>
+              </div>
+            </div>
+            <div class="acc-meta">
+              <div><div class="k">登录态</div><div class="v"><span class="badge ${a.hasSession ? 'ok' : 'warn'}" style="padding:1px 6px">${a.hasSession ? '有效 sessionid' : '缺少 sessionid'}</span></div></div>
+              <div><div class="k">通道 profile</div><div class="v">${a.profile ? esc(a.profile) : '跟随全局'}</div></div>
+              <div><div class="k">最近使用</div><div class="v">${a.stats?.lastUsedAt ? esc(fmtTime(a.stats.lastUsedAt)) : '尚未调用'}</div></div>
+            </div>
+            <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${cooldownHtml}</div>
+            <div class="acc-actions">
+              <button class="btn sm icon-only" type="button" data-action="move-up" data-id="${esc(a.id)}" title="上移" aria-label="上移" ${idx === 0 ? 'disabled' : ''}>${icon('up', 'sm')}</button>
+              <button class="btn sm icon-only" type="button" data-action="move-down" data-id="${esc(a.id)}" title="下移" aria-label="下移" ${idx === list.length - 1 ? 'disabled' : ''}>${icon('down', 'sm')}</button>
+              <button class="btn sm soft" type="button" data-action="edit" data-id="${esc(a.id)}">${icon('edit', 'sm')}编辑</button>
+              ${a.cooldowns && a.cooldowns.length ? `<button class="btn sm soft" type="button" data-action="clear-cd" data-id="${esc(a.id)}">清除冷却</button>` : ''}
+              <span class="spacer"></span>
+              ${a.primary ? '' : `<button class="btn sm" type="button" data-action="primary" data-id="${esc(a.id)}">设为主账号</button>`}
+              <button class="btn sm" type="button" data-action="toggle" data-id="${esc(a.id)}" data-enabled="${a.enabled ? '0' : '1'}">${a.enabled ? '停用' : '启用'}</button>
+            </div>
+            <div class="acc-actions" style="margin-top:9px;padding-top:9px">
+              <button class="btn sm soft" type="button" data-action="qr-update" data-id="${esc(a.id)}" data-label="${esc(a.label)}">${icon('qr', 'sm')}扫码续期</button>
+              <button class="btn sm" type="button" data-action="test" data-id="${esc(a.id)}">测试连通</button>
+              <span class="spacer"></span>
+              <button class="btn sm icon-only danger" type="button" data-action="delete" data-id="${esc(a.id)}" data-label="${esc(a.label)}" title="删除账号" aria-label="删除账号">${icon('trash', 'sm')}</button>
+            </div>
+          </div>`;
+        }).join('');
+      }
+      $('#accBulk', c).innerHTML = bulkBarHtml();
+      updateSelectAll(c);
+    }
+    function updateSelectAll(c) {
+      const box = $('#accSelectAll', c); if (!box) return;
+      const visible = filteredList(); const picked = visible.filter((a) => state.accSelected.has(a.id)).length;
+      box.checked = visible.length > 0 && picked === visible.length;
+      box.indeterminate = picked > 0 && picked < visible.length;
+    }
+    function updateSelectionUI(c) {
+      $$('.account-card', c).forEach((card) => {
+        const id = card.dataset.id, cb = $('[data-select-id]', card);
+        const on = state.accSelected.has(id);
+        card.classList.toggle('selected', on);
+        if (cb) cb.checked = on;
+      });
+      $('#accBulk', c).innerHTML = bulkBarHtml();
+      updateSelectAll(c);
+    }
+    paint(c);
+    bindAccountEvents(c, paint, updateSelectionUI);
+
+    const search = $('#accSearch', c);
+    search.addEventListener('input', () => { state.accQuery = search.value; state.accSelected.clear(); paint(c); });
+    $('#accFilterSeg', c).addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]'); if (!btn) return;
+      state.accFilter = btn.dataset.filter; state.accSelected.clear(); paint(c);
+    });
+    $('#accSelectAll', c).addEventListener('change', (e) => {
+      const visible = filteredList();
+      if (e.target.checked) visible.forEach((a) => state.accSelected.add(a.id));
+      else visible.forEach((a) => state.accSelected.delete(a.id));
+      updateSelectionUI(c);
+    });
+    $('#accountGrid', c).addEventListener('change', (e) => {
+      const cb = e.target.closest('[data-select-id]'); if (!cb) return;
+      if (cb.checked) state.accSelected.add(cb.dataset.selectId); else state.accSelected.delete(cb.dataset.selectId);
+      updateSelectionUI(c);
+    });
   }
 
-  function bindAccountEvents(c) {
+  function bindAccountEvents(c, repaint, updateSelectionUI) {
     const addBtn = $('#qrAddBtn', c); if (addBtn) addBtn.addEventListener('click', () => openQrDialog({}));
     const reload = $('#accReloadBtn', c); if (reload) reload.addEventListener('click', () => loadTab('accounts'));
     c.onclick = async (e) => {
+      const bulkBtn = e.target.closest('button[data-bulk]');
+      if (bulkBtn) {
+        const action = bulkBtn.dataset.bulk;
+        if (action === 'clear') { state.accSelected.clear(); updateSelectionUI(c); return; }
+        const ids = [...state.accSelected]; if (!ids.length) return;
+        if (action === 'delete' && !confirm('确认批量删除选中的 ' + ids.length + ' 个账号？此操作不可撤销。')) return;
+        bulkBtn.disabled = true;
+        try {
+          await api('/accounts/batch', { method: 'POST', body: { action, ids } });
+          toast(action === 'delete' ? '已删除 ' + ids.length + ' 个账号' : '已批量' + (action === 'enable' ? '启用' : '停用') + ' ' + ids.length + ' 个账号');
+          state.accSelected.clear(); await loadTab('accounts');
+        } catch (err) { showToastError(err); bulkBtn.disabled = false; }
+        return;
+      }
       const btn = e.target.closest('button[data-action]'); if (!btn) return;
       const id = btn.dataset.id, action = btn.dataset.action;
       if (action === 'qr-add') { openQrDialog({}); return; }
       if (action === 'qr-update') { openQrDialog({ accountId: id, label: btn.dataset.label || '' }); return; }
-      if (action === 'toggle') {
+      if (action === 'clear-filters') { state.accQuery = ''; state.accFilter = 'all'; state.accSelected.clear(); repaint(c); const s = $('#accSearch', c); if (s) s.value = ''; return; }
+      if (action === 'edit') { const acc = state.accounts.find((a) => a.id === id); if (acc) openAccountEditDialog(acc); return; }
+      if (action === 'move-up' || action === 'move-down') {
+        const list = state.accounts.map((a) => a.id); const i = list.indexOf(id); const j = action === 'move-up' ? i - 1 : i + 1;
+        if (i < 0 || j < 0 || j >= list.length) return;
+        [list[i], list[j]] = [list[j], list[i]];
+        btn.disabled = true;
+        try { await api('/accounts/reorder', { method: 'POST', body: { ids: list } }); toast('账号顺序已更新'); await loadTab('accounts'); }
+        catch (err) { showToastError(err); btn.disabled = false; }
+      } else if (action === 'clear-cd') {
+        btn.disabled = true;
+        try { await api('/accounts/' + encodeURIComponent(id) + '/clear-cooldowns', { method: 'POST' }); toast('已清除该账号冷却'); await loadTab('accounts'); }
+        catch (err) { showToastError(err); btn.disabled = false; }
+      } else if (action === 'toggle') {
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: btn.dataset.enabled === '1' } }); toast('已更新账号状态'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }
@@ -838,6 +1091,12 @@ dcd doctor</div>
     renderSelected();
   }
 
+  function cliQuote(v) {
+    const s = String(v == null ? '' : v);
+    if (s === '') return "''";
+    return /^[A-Za-z0-9_.:\/-]+$/.test(s) ? s : "'" + s.replace(/'/g, "'\\''") + "'";
+  }
+
   async function renderConfig(c) {
     const [cfgRes, modelsRes] = await Promise.all([
       api('/config'),
@@ -846,60 +1105,137 @@ dcd doctor</div>
     state.config = cfgRes; state.models = modelsRes.models;
     const gw = cfgRes.gateway || {}; const fallback = Array.isArray(gw.fallbackProfiles) ? gw.fallbackProfiles : [];
     const profiles = ['auto', 'desktop', 'mac', 'ios', 'android']; const fallbackOpts = ['desktop', 'mac', 'ios', 'android'];
+    const on = (v, def = true) => (v === undefined || v === null ? def : !!v);
+    const num = (v, def) => (v === undefined || v === null || Number.isNaN(Number(v)) ? def : Number(v));
+    const routing = gw.routingStrategy === 'priority' ? 'priority' : 'round_robin';
     c.innerHTML = `
       ${cfgRes.restartRequired ? '<div class="alert warn" style="margin-bottom:14px">监听地址或端口已修改（当前进程仍绑定 ' + esc(cfgRes.bound.host) + ':' + esc(cfgRes.bound.port) + '），保存后需重启网关进程才生效。</div>' : ''}
       <div class="grid two-col">
         <div class="card">
-          <div class="card-head"><div><h2>运行配置</h2><div class="desc">模型 / profile / fallback / 超时保存后热生效；host / port 需重启</div></div></div>
-          <form id="configForm" class="stack">
-            <div class="form-section">
-              <h3 style="margin-bottom:12px">网络</h3>
-              <div class="form-grid">
-                <div class="field"><label for="cfgHost">监听地址</label><input id="cfgHost" type="text" value="${esc(gw.host)}" placeholder="127.0.0.1"><div class="help">对外暴露请配合鉴权；默认建议 127.0.0.1</div></div>
-                <div class="field"><label for="cfgPort">端口</label><input id="cfgPort" type="number" min="1" max="65535" value="${esc(gw.port)}"></div>
-              </div>
-            </div>
-            <div class="form-section">
-              <h3 style="margin-bottom:12px">模型与路由</h3>
-              <div class="stack">
-                <div class="field">
-                  <label>默认模型</label>
-                  ${comboboxHtml('cfgModel', modelsRes.models, gw.defaultModel || '', '留空则使用模型目录第一项')}
-                  <div class="help">${modelsRes.ok ? '可选模型来自当前豆包账号目录（' + modelsRes.models.length + ' 个）；也可以输入任意模型 ID。' : '暂时无法读取模型目录：' + esc(modelsRes.error || '请先配置账号') + '。仍可手动填写模型 ID。'}</div>
+          <div class="card-head"><div><h2>运行配置</h2><div class="desc">基础项常改；高级项覆盖流式、路由、协议端点与请求限制，均支持页面与 CLI 配置</div></div><span class="badge brand" id="cfgModeBadge">基础设置</span></div>
+          <div class="mode-tabs" id="cfgModeTabs" role="tablist" aria-label="配置模式">
+            <button type="button" class="mode-tab" data-cfg-mode="basic" role="tab"><b>${icon('overview', 'sm')}基础设置</b><span>网络、默认模型、通道 profile、超时</span></button>
+            <button type="button" class="mode-tab" data-cfg-mode="advanced" role="tab"><b>${icon('config', 'sm')}高级设置</b><span>流式输出、路由策略、故障切换、协议端点、请求限制</span></button>
+          </div>
+          <form id="configForm" class="stack" novalidate>
+            <div id="cfgBasic">
+              <div class="form-section">
+                <h3 style="margin-bottom:12px">网络</h3>
+                <div class="form-grid">
+                  <div class="field"><label for="cfgHost">监听地址</label><input id="cfgHost" type="text" value="${esc(gw.host)}" placeholder="127.0.0.1"><div class="help">对外暴露请配合鉴权；默认建议 127.0.0.1</div></div>
+                  <div class="field"><label for="cfgPort">端口</label><input id="cfgPort" type="number" min="1" max="65535" value="${esc(gw.port)}"></div>
                 </div>
-                <div class="field">
-                  <label>默认通道 profile</label>
-                  <input type="hidden" id="cfgProfile" value="${esc(gw.profile || 'auto')}">
-                  <div class="segmented" id="profileSeg" role="radiogroup" aria-label="默认通道 profile">
-                    ${profiles.map((p) => `<button type="button" class="seg-btn ${p === gw.profile ? 'active' : ''}" data-profile="${p}" role="radio" aria-checked="${p === gw.profile}">${p}</button>`).join('')}
+              </div>
+              <div class="form-section">
+                <h3 style="margin-bottom:12px">模型与路由</h3>
+                <div class="stack">
+                  <div class="field">
+                    <label>默认模型</label>
+                    ${comboboxHtml('cfgModel', modelsRes.models, gw.defaultModel || '', '留空则使用模型目录第一项')}
+                    <div class="help">${modelsRes.ok ? '可选模型来自当前豆包账号目录（' + modelsRes.models.length + ' 个）；也可以输入任意模型 ID。' : '暂时无法读取模型目录：' + esc(modelsRes.error || '请先配置账号') + '。仍可手动填写模型 ID。'}</div>
                   </div>
-                  <div class="help">auto 会按下面的故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道及其后备。</div>
+                  <div class="field">
+                    <label>默认通道 profile</label>
+                    <input type="hidden" id="cfgProfile" value="${esc(gw.profile || 'auto')}">
+                    <div class="segmented" id="profileSeg" role="radiogroup" aria-label="默认通道 profile">
+                      ${profiles.map((p) => `<button type="button" class="seg-btn ${p === gw.profile ? 'active' : ''}" data-profile="${p}" role="radio" aria-checked="${p === gw.profile}">${p}</button>`).join('')}
+                    </div>
+                    <div class="help">auto 会按下面的故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道及其后备。</div>
+                  </div>
+                  <div class="field">
+                    <label>故障切换通道（auto 模式下依次尝试）</label>
+                    <div class="row" id="fallbackGroup">${fallbackOpts.map((p) => `<label class="chip-check"><input type="checkbox" class="cfgFallback" value="${p}" ${fallback.includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div>
+                    <div class="help">不勾选时沿用默认通道链路；勾选后保存为显式 fallbackProfiles 列表。</div>
+                  </div>
                 </div>
-                <div class="field">
-                  <label>故障切换通道（auto 模式下依次尝试）</label>
-                  <div class="row" id="fallbackGroup">${fallbackOpts.map((p) => `<label class="chip-check"><input type="checkbox" class="cfgFallback" value="${p}" ${fallback.includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div>
-                  <div class="help">不勾选时沿用默认通道链路；勾选后保存为显式 fallbackProfiles 列表。</div>
+              </div>
+              <div class="form-section">
+                <h3 style="margin-bottom:12px">超时</h3>
+                <div class="form-grid">
+                  <div class="field"><label for="cfgTimeout">上游超时</label><div class="input-suffix"><input id="cfgTimeout" type="number" min="1" max="86400" value="${esc(gw.timeoutSec)}"><span>秒</span></div></div>
                 </div>
               </div>
             </div>
-            <div class="form-section">
-              <h3 style="margin-bottom:12px">超时</h3>
-              <div class="form-grid">
-                <div class="field"><label for="cfgTimeout">上游超时</label><div class="input-suffix"><input id="cfgTimeout" type="number" min="1" max="86400" value="${esc(gw.timeoutSec)}"><span>秒</span></div></div>
+            <div id="cfgAdvanced" class="config-advanced">
+              <div class="form-section">
+                <div class="section-kicker">Streaming</div>
+                <h3 style="margin-bottom:12px">流式与输出</h3>
+                <div class="setting-grid">
+                  <div class="switch-row"><div><div class="sw-title">允许流式输出（SSE）</div><div class="sw-desc">关闭后，请求 stream=true 会返回 400 streaming_disabled。</div></div><label class="switch"><input type="checkbox" id="cfgStreamEnabled" ${on(gw.streamEnabled, true) ? 'checked' : ''} aria-label="允许流式输出"></label></div>
+                  <div class="switch-row"><div><div class="sw-title">允许非流式输出</div><div class="sw-desc">关闭后，stream=false 或未传 stream 的请求会返回 400 non_streaming_disabled。</div></div><label class="switch"><input type="checkbox" id="cfgNonStreamEnabled" ${on(gw.nonStreamEnabled, true) ? 'checked' : ''} aria-label="允许非流式输出"></label></div>
+                  <div class="field">
+                    <label for="cfgKeepalive">SSE 心跳间隔</label>
+                    <div class="input-suffix"><input id="cfgKeepalive" type="number" min="0" max="300000" step="500" value="${esc(num(gw.streamKeepaliveMs, 15000))}"><span>ms</span></div>
+                    <div class="help">流式响应长时间无输出时发送 : keepalive 心跳；0 表示关闭心跳。</div>
+                  </div>
+                  <div class="switch-row"><div><div class="sw-title">Chat 流式强制附带 usage</div><div class="sw-desc">对 OpenAI Chat Completions 流式响应强制带上 stream_options.include_usage 的统计块。</div></div><label class="switch"><input type="checkbox" id="cfgIncludeUsage" ${on(gw.chatStreamIncludeUsage, false) ? 'checked' : ''} aria-label="Chat 流式强制附带 usage"></label></div>
+                </div>
+              </div>
+              <div class="form-section">
+                <div class="section-kicker">Routing &amp; Failover</div>
+                <h3 style="margin-bottom:12px">账号路由与故障切换</h3>
+                <div class="stack">
+                  <div class="field">
+                    <label>账号路由策略</label>
+                    <input type="hidden" id="cfgRoutingStrategy" value="${routing}">
+                    <div class="segmented" id="routingSeg" role="radiogroup" aria-label="账号路由策略">
+                      <button type="button" class="seg-btn ${routing === 'round_robin' ? 'active' : ''}" data-strategy="round_robin" role="radio" aria-checked="${routing === 'round_robin'}">轮询 round_robin</button>
+                      <button type="button" class="seg-btn ${routing === 'priority' ? 'active' : ''}" data-strategy="priority" role="radio" aria-checked="${routing === 'priority'}">主账号优先 priority</button>
+                    </div>
+                    <div class="help">round_robin：在启用的账号间轮流分配；priority：每次按主账号与排序顺位优先尝试。</div>
+                  </div>
+                  <div class="setting-grid">
+                    <div class="switch-row"><div><div class="sw-title">账号失败自动切换</div><div class="sw-desc">关闭后每个请求只尝试一个账号；输出开始后仍不会重试，避免流式内容错位。</div></div><label class="switch"><input type="checkbox" id="cfgFailoverEnabled" ${on(gw.failoverEnabled, true) ? 'checked' : ''} aria-label="账号失败自动切换"></label></div>
+                    <div class="field">
+                      <label for="cfgMaxAttempts">单请求最大尝试账号数</label>
+                      <div class="input-suffix"><input id="cfgMaxAttempts" type="number" min="0" max="100" step="1" value="${esc(num(gw.maxAccountAttempts, 0))}"><span>个</span></div>
+                      <div class="help">0 表示不限制，按可用账号持续故障切换。</div>
+                    </div>
+                    <div class="field">
+                      <label for="cfgCooldownSec">限流 / 验证冷却时间</label>
+                      <div class="input-suffix"><input id="cfgCooldownSec" type="number" min="0" max="86400" step="1" value="${esc(num(gw.cooldownSec, 0))}"><span>秒</span></div>
+                      <div class="help">0 表示沿用内置默认值（限流 30 分钟、验证类 10 分钟）；retryAfter 优先。</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="form-section">
+                <div class="section-kicker">Protocols</div>
+                <h3 style="margin-bottom:12px">协议端点开关</h3>
+                <div class="setting-grid">
+                  <div class="switch-row"><div><div class="sw-title">OpenAI Responses</div><div class="sw-desc"><span class="mono">/v1/responses</span> · Codex 等客户端</div></div><label class="switch"><input type="checkbox" id="cfgEnableResponses" ${on(gw.enableResponses, true) ? 'checked' : ''} aria-label="启用 Responses 协议"></label></div>
+                  <div class="switch-row"><div><div class="sw-title">OpenAI Chat Completions</div><div class="sw-desc"><span class="mono">/v1/chat/completions</span> · 通用 OpenAI 兼容客户端</div></div><label class="switch"><input type="checkbox" id="cfgEnableChat" ${on(gw.enableChatCompletions, true) ? 'checked' : ''} aria-label="启用 Chat Completions 协议"></label></div>
+                  <div class="switch-row"><div><div class="sw-title">Anthropic Messages</div><div class="sw-desc"><span class="mono">/v1/messages</span> · Claude 兼容客户端</div></div><label class="switch"><input type="checkbox" id="cfgEnableAnthropic" ${on(gw.enableAnthropic, true) ? 'checked' : ''} aria-label="启用 Anthropic Messages 协议"></label></div>
+                </div>
+              </div>
+              <div class="form-section">
+                <div class="section-kicker">Limits</div>
+                <h3 style="margin-bottom:12px">请求限制</h3>
+                <div class="form-grid">
+                  <div class="field">
+                    <label for="cfgMaxBodyMb">请求体大小上限</label>
+                    <div class="input-suffix"><input id="cfgMaxBodyMb" type="number" min="1" max="200" step="1" value="${esc(num(gw.maxBodyMb, 20))}"><span>MB</span></div>
+                    <div class="help">超过上限的请求直接返回 413，避免大请求占用内存。</div>
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="form-actions"><button class="btn primary" type="submit" id="cfgSaveBtn">保存配置</button><span class="muted small">保存后立即写入本机配置并热生效</span></div>
+            <div class="form-actions"><button class="btn primary" type="submit" id="cfgSaveBtn">保存配置</button><span class="muted small">保存后立即写入本机配置并热生效；监听地址/端口除外</span></div>
           </form>
         </div>
         <div class="stack">
           <div class="card tight">
-            <h2>配置说明</h2>
-            <dl class="kv">
-              <dt>监听地址</dt><dd>当前进程绑定 <span class="mono">${esc(cfgRes.bound.host)}:${esc(cfgRes.bound.port)}</span></dd>
+            <h2>当前配置摘要</h2>
+            <div class="cfg-summary-pills" id="cfgSummaryPills"></div>
+            <dl class="kv" style="margin-top:14px">
+              <dt>监听地址</dt><dd>当前进程绑定 <span class="mono">${esc(cfgRes.bound?.host || gw.host)}:${esc(cfgRes.bound?.port || gw.port)}</span></dd>
               <dt>配置目录</dt><dd class="mono">${esc(state.overview?.configDir || '~/.config/doubao-cloud-dispatch')}</dd>
-              <dt>默认模型</dt><dd>留空时自动使用动态模型目录的第一项</dd>
-              <dt>通道切换</dt><dd>账号在输出前失败会自动切换通道/账号，输出开始后不重试</dd>
+              <dt>通道切换</dt><dd>账号在输出前失败可自动切换；输出开始后不重试</dd>
             </dl>
+          </div>
+          <div class="card tight">
+            <div class="card-head" style="margin-bottom:8px"><div><h2>等效 CLI 命令</h2><div class="desc">页面保存的参数都可以用 CLI 一键配置</div></div><button class="btn sm" type="button" id="cfgCopyCli">${icon('copy', 'sm')}复制</button></div>
+            <div class="cfg-preview" id="cfgCliPreview"></div>
           </div>
           <div class="card tight">
             <h2>当前模型目录</h2>
@@ -907,17 +1243,81 @@ dcd doctor</div>
           </div>
         </div>
       </div>`;
+
     initCombobox($('#configForm', c), modelsRes.models, { allowCustom: true });
+    function paintMode() {
+      const advanced = state.configMode === 'advanced';
+      $('#cfgBasic', c).classList.toggle('hidden', advanced);
+      $('#cfgAdvanced', c).classList.toggle('hidden', !advanced);
+      $('#cfgModeBadge', c).textContent = advanced ? '高级设置' : '基础设置';
+      $$('#cfgModeTabs .mode-tab', c).forEach((b) => { const active = b.dataset.cfgMode === state.configMode; b.classList.toggle('active', active); b.setAttribute('aria-selected', active ? 'true' : 'false'); });
+    }
+    function collectCli() {
+      const host = $('#cfgHost', c).value.trim(), port = $('#cfgPort', c).value.trim(), model = $('#cfgModel', c).value.trim();
+      const profile = $('#cfgProfile', c).value;
+      const fb = $$('.cfgFallback:checked', c).map((x) => x.value);
+      return [
+        ['--host', host], ['--port', port], ['--default-model', model], ['--profile', profile], ['--fallback-profiles', fb.join(',')],
+        ['--timeout', $('#cfgTimeout', c).value.trim()],
+        ['--stream-enabled', $('#cfgStreamEnabled', c).checked ? 'true' : 'false'],
+        ['--non-stream-enabled', $('#cfgNonStreamEnabled', c).checked ? 'true' : 'false'],
+        ['--stream-keepalive-ms', $('#cfgKeepalive', c).value.trim()],
+        ['--chat-stream-include-usage', $('#cfgIncludeUsage', c).checked ? 'true' : 'false'],
+        ['--routing-strategy', $('#cfgRoutingStrategy', c).value],
+        ['--failover-enabled', $('#cfgFailoverEnabled', c).checked ? 'true' : 'false'],
+        ['--max-account-attempts', $('#cfgMaxAttempts', c).value.trim()],
+        ['--cooldown-sec', $('#cfgCooldownSec', c).value.trim()],
+        ['--enable-responses', $('#cfgEnableResponses', c).checked ? 'true' : 'false'],
+        ['--enable-chat-completions', $('#cfgEnableChat', c).checked ? 'true' : 'false'],
+        ['--enable-anthropic', $('#cfgEnableAnthropic', c).checked ? 'true' : 'false'],
+        ['--max-body-mb', $('#cfgMaxBodyMb', c).value.trim()],
+      ];
+    }
+    function updateCliPreview() {
+      const pairs = collectCli().filter(([, v]) => v !== undefined && v !== null && v !== '');
+      const lines = pairs.map(([k, v], i) => k + ' ' + cliQuote(v) + (i < pairs.length - 1 ? ' \\' : ''));
+      $('#cfgCliPreview', c).textContent = 'dcd config set \\\n  ' + lines.join('\n  ');
+      const protocolCount = ['#cfgEnableResponses', '#cfgEnableChat', '#cfgEnableAnthropic'].filter((sel) => $(sel, c).checked).length;
+      const pills = [
+        ['流式输出', $('#cfgStreamEnabled', c).checked ? '已开启' : '已关闭', $('#cfgStreamEnabled', c).checked],
+        ['非流式输出', $('#cfgNonStreamEnabled', c).checked ? '已开启' : '已关闭', $('#cfgNonStreamEnabled', c).checked],
+        ['路由策略', $('#cfgRoutingStrategy', c).value === 'priority' ? '优先级' : '轮询', true],
+        ['故障切换', $('#cfgFailoverEnabled', c).checked ? '开启' : '关闭', $('#cfgFailoverEnabled', c).checked],
+        ['协议端点', protocolCount + ' / 3', protocolCount > 0],
+      ];
+      $('#cfgSummaryPills', c).innerHTML = pills.map(([k, v, ok]) => `<span class="summary-pill"><span class="dot ${ok ? 'ok' : 'warn'}"></span>${esc(k)}：${esc(v)}</span>`).join('');
+    }
+    paintMode(); updateCliPreview();
+    $('#cfgModeTabs', c).addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cfg-mode]'); if (!btn) return;
+      state.configMode = btn.dataset.cfgMode; paintMode();
+    });
     $('#profileSeg', c).addEventListener('click', (e) => {
       const btn = e.target.closest('[data-profile]'); if (!btn) return;
       $('#cfgProfile', c).value = btn.dataset.profile;
       $$('.seg-btn', $('#profileSeg', c)).forEach((b) => { b.classList.toggle('active', b === btn); b.setAttribute('aria-checked', b === btn ? 'true' : 'false'); });
+      updateCliPreview();
     });
+    $('#routingSeg', c).addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-strategy]'); if (!btn) return;
+      $('#cfgRoutingStrategy', c).value = btn.dataset.strategy;
+      $$('.seg-btn', $('#routingSeg', c)).forEach((b) => { b.classList.toggle('active', b === btn); b.setAttribute('aria-checked', b === btn ? 'true' : 'false'); });
+      updateCliPreview();
+    });
+    $('#configForm', c).addEventListener('input', updateCliPreview);
+    $('#configForm', c).addEventListener('change', updateCliPreview);
+    $('#cfgCopyCli', c).addEventListener('click', () => copyText($('#cfgCliPreview', c).textContent));
     $('#configForm', c).addEventListener('submit', async (e) => {
       e.preventDefault(); const btn = $('#cfgSaveBtn', c); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
       const payload = {
         host: $('#cfgHost', c).value.trim(), port: Number($('#cfgPort', c).value), defaultModel: $('#cfgModel', c).value.trim(),
         profile: $('#cfgProfile', c).value, fallbackProfiles: $$('.cfgFallback:checked', c).map((x) => x.value), timeoutSec: Number($('#cfgTimeout', c).value),
+        streamEnabled: $('#cfgStreamEnabled', c).checked, nonStreamEnabled: $('#cfgNonStreamEnabled', c).checked,
+        streamKeepaliveMs: Number($('#cfgKeepalive', c).value), chatStreamIncludeUsage: $('#cfgIncludeUsage', c).checked,
+        routingStrategy: $('#cfgRoutingStrategy', c).value, failoverEnabled: $('#cfgFailoverEnabled', c).checked,
+        maxAccountAttempts: Number($('#cfgMaxAttempts', c).value), cooldownSec: Number($('#cfgCooldownSec', c).value),
+        enableResponses: $('#cfgEnableResponses', c).checked, enableChatCompletions: $('#cfgEnableChat', c).checked, enableAnthropic: $('#cfgEnableAnthropic', c).checked,
+        maxBodyMb: Number($('#cfgMaxBodyMb', c).value),
       };
       try { await api('/config', { method: 'PUT', body: { gateway: payload } }); toast('配置已保存'); await loadTab('config'); }
       catch (err) { showToastError(err); btn.disabled = false; btn.textContent = '保存配置'; }
@@ -1001,6 +1401,61 @@ dcd doctor</div>
       try { await api('/status/clear-cooldowns', { method: 'POST', body: { key: b.dataset.clear } }); toast('已清除该条冷却'); await loadTab('status'); } catch (err) { showToastError(err); b.disabled = false; }
     };
   }
+
+  // ---- account edit dialog ----
+  const accountEditDialog = $('#accountEditDialog');
+  function syncEditProfileSeg() {
+    const cur = $('#editAccountProfile').value;
+    $$('#editProfileSeg .seg-btn', accountEditDialog).forEach((b) => {
+      const active = (b.dataset.profile || '') === (cur || '');
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+  function openAccountEditDialog(account) {
+    state.editingAccountId = account.id;
+    $('#accountEditTitle').textContent = '编辑账号 · ' + account.label;
+    $('#editAccountLabel').value = account.label || '';
+    $('#editAccountPriority').value = account.priority != null ? account.priority : 0;
+    $('#editAccountProfile').value = account.profile || '';
+    $('#editAccountEnabled').checked = !!account.enabled;
+    const primaryBox = $('#editAccountPrimary');
+    primaryBox.checked = !!account.primary;
+    primaryBox.disabled = !!account.primary;
+    $('#editAccountMeta').textContent = '账号 ID：' + account.id + ' · 登录态：' + (account.hasSession ? '有效' : '缺少 sessionid') + ' · Cookie 字段 ' + account.cookieCount + ' 个';
+    syncEditProfileSeg();
+    accountEditDialog.showModal();
+  }
+  $('#accountEditCloseBtn').addEventListener('click', () => accountEditDialog.close());
+  $('#accountEditCancelBtn').addEventListener('click', () => accountEditDialog.close());
+  $('#editProfileSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-profile]'); if (!btn) return;
+    $('#editAccountProfile').value = btn.dataset.profile || '';
+    syncEditProfileSeg();
+  });
+  $('#accountEditForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const id = state.editingAccountId; const acc = state.accounts.find((a) => a.id === id);
+    if (!id || !acc) return;
+    const label = $('#editAccountLabel').value.trim();
+    if (!label) { toast('账号备注不能为空', true); return; }
+    const payload = {
+      label,
+      priority: Number($('#editAccountPriority').value),
+      profile: $('#editAccountProfile').value,
+      enabled: $('#editAccountEnabled').checked,
+    };
+    if ($('#editAccountPrimary').checked && !acc.primary) payload.primary = true;
+    const btn = $('#accountEditSaveBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
+    try {
+      await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: payload });
+      accountEditDialog.close();
+      toast('账号设置已更新');
+      await loadTab('accounts');
+    } catch (err) {
+      showToastError(err); btn.disabled = false; btn.textContent = '保存修改';
+    }
+  });
 
   // ---- QR login dialog ----
   const qrState = { id: '', targetId: '', targetLabel: '', label: '', timer: null, active: false };

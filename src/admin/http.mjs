@@ -249,13 +249,43 @@ export function createAdminHandler({
       if (sub === '/accounts' && req.method === 'POST') {
         const body = await readBody(req);
         try {
-          const account = store.addAccount({ label: body.label, cookie: body.cookie, enabled: body.enabled, primary: body.primary });
+          const account = store.addAccount({
+            label: body.label, cookie: body.cookie, enabled: body.enabled, primary: body.primary,
+            priority: body.priority, profile: body.profile,
+          });
           return sendJson(res, 201, { ok: true, account }), true;
         } catch (err) {
           return sendJson(res, 400, { error: { message: String(err?.message || err) } }), true;
         }
       }
-      const accountMatch = sub.match(/^\/accounts\/([^/]+)(?:\/(primary|test))?$/);
+      if (sub === '/accounts/batch' && req.method === 'POST') {
+        const body = await readBody(req);
+        const ids = Array.isArray(body.ids) ? body.ids : [];
+        const action = String(body.action || '').trim();
+        try {
+          if (action === 'enable' || action === 'disable') {
+            const result = store.batchUpdateAccounts(ids, { enabled: action === 'enable' });
+            return sendJson(res, 200, { ok: true, action, ...result }), true;
+          }
+          if (action === 'delete') {
+            const result = store.batchRemoveAccounts(ids);
+            return sendJson(res, 200, { ok: true, action, ...result }), true;
+          }
+          return sendJson(res, 400, { error: { message: 'action must be enable, disable or delete' } }), true;
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, { error: { message: String(err?.message || err) } }), true;
+        }
+      }
+      if (sub === '/accounts/reorder' && req.method === 'POST') {
+        const body = await readBody(req);
+        try {
+          const result = store.reorderAccounts(body.ids);
+          return sendJson(res, 200, { ok: true, ...result }), true;
+        } catch (err) {
+          return sendJson(res, 400, { error: { message: String(err?.message || err) } }), true;
+        }
+      }
+      const accountMatch = sub.match(/^\/accounts\/([^/]+)(?:\/(primary|test|clear-cooldowns))?$/);
       if (accountMatch) {
         const id = decodeURIComponent(accountMatch[1]);
         const action = accountMatch[2] || '';
@@ -272,6 +302,14 @@ export function createAdminHandler({
         if (action === 'primary' && req.method === 'POST') {
           try { return sendJson(res, 200, { ok: true, account: store.updateAccount(id, { primary: true }) }), true; }
           catch (err) { return sendJson(res, err.statusCode || 400, { error: { message: err.message } }), true; }
+        }
+        if (action === 'clear-cooldowns' && req.method === 'POST') {
+          const account = store.getAccount(id);
+          if (!account) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+          const keys = rateLimitEntries(store).filter((x) => x.key.startsWith(`${id}:`)).map((x) => x.key);
+          let cleared = 0;
+          for (const key of keys) if (clearCooldownEntry(key, { file: store.paths.rateLimit })) cleared += 1;
+          return sendJson(res, 200, { ok: true, cleared }), true;
         }
         if (req.method === 'PATCH' && !action) {
           const body = await readBody(req);

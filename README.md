@@ -91,9 +91,9 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 页签 | 能力 |
 | --- | --- |
 | 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
-| 账号池 | 扫码登录添加账号，或对已有账号扫码更新登录态（二维码过期可一键刷新）；启用/停用、设主账号、测试模型目录连通性、删除；手动粘贴 Cookie 收在「高级」折叠区；展示登录态摘要与冷却状态，不回显 Cookie 原文 |
+| 账号池 | 扫码登录添加账号或扫码续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
-| 网关配置 | 修改 `host`、`port`、`defaultModel`（可搜索模型选择器，支持自定义 ID 或留空）、`profile`（分段选择）、`fallbackProfiles`（多选标签）、`timeoutSec`；`host/port` 保存后需重启网关，其余热生效 |
+| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、冷却时间、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 读取当前启用账号的动态模型目录，支持强制刷新（`?refresh=1`） |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
 | 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却台账，可单条或全部清理 |
@@ -105,6 +105,13 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 - `POST /api/admin/accounts/qr`：创建扫码会话。body 可传 `{ "label": "主账号" }` 新增账号，或 `{ "accountId": "...", "label": "..." }` 更新已有账号登录态。返回一次性二维码 data URL、会话 id 与过期时间；二维码和登录态 Cookie 不会出现在列表接口之外，Cookie 明文不会回传浏览器。
 - `GET /api/admin/accounts/qr/:id`：轮询扫码状态（`waiting_scan` / `scanned` / `confirmed` / `expired` / `error`）。确认后服务端自动写入账号池。
 - `DELETE /api/admin/accounts/qr/:id`：取消扫码会话并清理内存中的临时登录态。
+
+多账号管理接口：
+
+- `PATCH /api/admin/accounts/:id`：编辑 `label` / `enabled` / `primary` / `priority` / `profile`（`''` 跟随全局，或 `auto|desktop|mac|ios|android`）/ `cookie`
+- `POST /api/admin/accounts/batch`：body `{ "action": "enable" | "disable" | "delete", "ids": ["..."] }` 批量操作
+- `POST /api/admin/accounts/reorder`：body `{ "ids": ["..."] }` 传入全部账号并按顺序重排 `priority`，首位自动设为主账号
+- `POST /api/admin/accounts/:id/clear-cooldowns`：清除该账号名下的冷却记录
 
 ## CLI
 
@@ -121,6 +128,9 @@ dcd admin status | url | reset-token
 # 账号池
 dcd accounts list
 dcd accounts add --label main [--cookie <value> | --cookie-file <path>] [--primary] [--disabled]
+               [--priority <n>] [--profile <inherit|auto|desktop|mac|ios|android>]
+dcd accounts update <id|label> [--label <name>] [--priority <n>] [--profile <inherit|auto|desktop|mac|ios|android>] [--enable|--disable] [--primary]
+dcd accounts reorder <id,id,...>      # 传入全部账号并重排尝试顺位，首位为主账号
 dcd accounts enable|disable|primary|remove|test <id|label>
 
 # API 密钥
@@ -133,6 +143,9 @@ dcd keys rename <id|label> <new-label>
 dcd config show [--json]
 dcd config set [--host <host>] [--port <port>] [--default-model <id>]
                [--profile auto|desktop|mac|ios|android] [--fallback-profiles <csv>] [--timeout <seconds>]
+               [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
+               [--routing-strategy <round_robin|priority>] [--failover-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>]
+               [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
 
 # 限流冷却
 dcd cooldown list
@@ -270,12 +283,27 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 
 | 文件 | 内容 |
 | --- | --- |
-| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `profile` / `fallbackProfiles` / `timeoutSec`；`admin`: 管理员令牌哈希与签名密钥 |
-| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `createdAt` / `updatedAt` |
+| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `maxAccountAttempts` / `cooldownSec` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
+| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `createdAt` / `updatedAt` |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
 | `rate-limit.json` | 按 `accountId:profile` 隔离的限流冷却台账 |
 | `sessions.json` | 云派单续聊状态 |
+
+`gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `streamEnabled` | `true` | 允许流式输出；关闭后 `stream: true` 请求返回 400 `streaming_disabled` |
+| `nonStreamEnabled` | `true` | 允许非流式输出；关闭后 `stream: false` / 未传 stream 返回 400 `non_streaming_disabled` |
+| `streamKeepaliveMs` | `15000` | SSE `: keepalive` 心跳间隔（0–300000，0 关闭） |
+| `chatStreamIncludeUsage` | `false` | 为 true 时 Chat Completions 流式强制附带 usage 统计块 |
+| `routingStrategy` | `round_robin` | `round_robin` 轮询启用账号；`priority` 按主账号与排序顺位优先 |
+| `failoverEnabled` | `true` | 账号在输出前失败时是否切换下一个账号 |
+| `maxAccountAttempts` | `0` | 单请求最多尝试账号数，0 为不限制（0–100） |
+| `cooldownSec` | `0` | 覆盖限流/验证类冷却秒数；0 沿用内置默认值，`retryAfter` 优先（0–86400） |
+| `enableResponses` / `enableChatCompletions` / `enableAnthropic` | `true` | 对应协议端点开关；关闭后返回 404 `endpoint_disabled` |
+| `maxBodyMb` | `20` | 网关请求体上限（1–200 MB），超限返回 413 |
 
 环境变量作为兼容/兜底配置保留，推荐优先使用 `dcd setup`、`dcd config set` 或管理后台页面：
 

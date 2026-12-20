@@ -27,11 +27,14 @@ function readBody(req, maxBytes = 20 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let tooLarge = false;
     req.on('data', (chunk) => {
+      if (tooLarge) return;
       size += chunk.length;
       if (size > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
         reject(Object.assign(new Error('request body too large'), { statusCode: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(chunk);
@@ -107,7 +110,9 @@ function parseJsonBody(raw, family, res) {
 }
 
 function writeKeepAlive(res, ms = 15000) {
-  return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, ms);
+  const interval = Number(ms);
+  if (!Number.isFinite(interval) || interval <= 0) return null;
+  return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, interval);
 }
 
 export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = createModelCatalogClient(), adminStore = null, accountStats = null, qrFetch = null } = {}) {
@@ -196,7 +201,13 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       if (req.method === 'GET' && (path === '/health' || path === '/v1/health')) {
         return sendJson(res, 200, {
           ok: true, service: 'doubao-cloud-gateway', model: liveCfg.defaultModel || null, catalog: 'dynamic',
-          protocols: SUPPORTED_PROTOCOLS, profile: liveCfg.profile, uptimeSec: Math.round(process.uptime()),
+          protocols: SUPPORTED_PROTOCOLS.filter((p) => {
+            if (p === 'openai-responses') return liveCfg.enableResponses !== false;
+            if (p === 'openai-chat-completions') return liveCfg.enableChatCompletions !== false;
+            return liveCfg.enableAnthropic !== false;
+          }), profile: liveCfg.profile, uptimeSec: Math.round(process.uptime()),
+          streaming: { enabled: liveCfg.streamEnabled !== false, nonStreamEnabled: liveCfg.nonStreamEnabled !== false, keepaliveMs: Number(liveCfg.streamKeepaliveMs ?? 15000) },
+          routingStrategy: liveCfg.routingStrategy || 'round_robin',
           admin: Boolean(adminStore), accounts: adminStore ? adminStore.listAccounts().length : 0,
         });
       }
@@ -204,6 +215,17 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       const needsAuth = path.startsWith('/v1/') || ['/models', '/responses', '/chat/completions', '/messages', '/health'].includes(path);
       if (needsAuth && authConfigured() && !authorized(req, apiKeys())) {
         return sendProtocolError(res, 401, family, { message: 'invalid api key', type: 'authentication_error' });
+      }
+      const maxBodyBytes = Math.max(1, Number(liveCfg.maxBodyMb) || 20) * 1024 * 1024;
+      const streamKeepaliveMs = Number(liveCfg.streamKeepaliveMs ?? 15000);
+      if (isResponses && liveCfg.enableResponses === false) {
+        return sendProtocolError(res, 404, 'openai', { message: 'OpenAI Responses endpoint is disabled by gateway configuration', type: 'invalid_request_error', code: 'endpoint_disabled' });
+      }
+      if (isChat && liveCfg.enableChatCompletions === false) {
+        return sendProtocolError(res, 404, 'openai', { message: 'OpenAI Chat Completions endpoint is disabled by gateway configuration', type: 'invalid_request_error', code: 'endpoint_disabled' });
+      }
+      if (isMessages && liveCfg.enableAnthropic === false) {
+        return sendProtocolError(res, 404, 'anthropic', { message: 'Anthropic Messages endpoint is disabled by gateway configuration', type: 'invalid_request_error', code: 'endpoint_disabled' });
       }
 
       if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
@@ -223,9 +245,16 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       }
 
       if (req.method === 'POST' && isResponses) {
-        const raw = await readBody(req);
+        const raw = await readBody(req, maxBodyBytes);
         const body = parseJsonBody(raw, 'openai', res);
         if (!body) return;
+        const stream = body.stream === true;
+        if (stream && liveCfg.streamEnabled === false) {
+          return sendProtocolError(res, 400, 'openai', { message: 'streaming is disabled by gateway configuration', type: 'invalid_request_error', code: 'streaming_disabled' });
+        }
+        if (!stream && liveCfg.nonStreamEnabled === false) {
+          return sendProtocolError(res, 400, 'openai', { message: 'non-streaming responses are disabled by gateway configuration', type: 'invalid_request_error', code: 'non_streaming_disabled' });
+        }
         const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
@@ -235,7 +264,6 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         }
         const model = route.model;
         const id = newId('resp');
-        const stream = body.stream === true;
         if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
         const { prompt, toolMap, allowTools } = buildGatewayPrompt(body);
         const allowed = allowTools ? toolMap : new Map();
@@ -247,7 +275,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             connection: 'keep-alive',
             'x-accel-buffering': 'no',
           });
-          const keepalive = writeKeepAlive(res);
+          const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
             await streamGatewayChat({
               family: 'openai-responses', res, id, model, allowedTools: allowed, chat: effectiveChat,
@@ -270,11 +298,18 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       }
 
       if (req.method === 'POST' && isChat) {
-        const raw = await readBody(req);
+        const raw = await readBody(req, maxBodyBytes);
         const body = parseJsonBody(raw, 'openai', res);
         if (!body) return;
         if (!Array.isArray(body.messages) || body.messages.length === 0) {
           return sendProtocolError(res, 400, 'openai', { message: 'messages: field required and must be a non-empty array', type: 'invalid_request_error' });
+        }
+        const stream = body.stream === true;
+        if (stream && liveCfg.streamEnabled === false) {
+          return sendProtocolError(res, 400, 'openai', { message: 'streaming is disabled by gateway configuration', type: 'invalid_request_error', code: 'streaming_disabled' });
+        }
+        if (!stream && liveCfg.nonStreamEnabled === false) {
+          return sendProtocolError(res, 400, 'openai', { message: 'non-streaming responses are disabled by gateway configuration', type: 'invalid_request_error', code: 'non_streaming_disabled' });
         }
         const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
         if (!route.ok) {
@@ -286,7 +321,6 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const model = route.model;
         const id = newId('chatcmpl');
         const created = Math.floor(Date.now() / 1000);
-        const stream = body.stream === true;
         if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
         const { prompt, toolMap, allowTools } = buildGatewayPrompt(chatRequestToCanonical(body));
         const allowed = allowTools ? toolMap : new Map();
@@ -298,11 +332,11 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             connection: 'keep-alive',
             'x-accel-buffering': 'no',
           });
-          const keepalive = writeKeepAlive(res);
+          const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
             await streamGatewayChat({
               family: 'openai-chat', res, id, model, created,
-              includeUsage: body.stream_options?.include_usage === true,
+              includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
               allowedTools: allowed, chat: effectiveChat,
               chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg },
               logger, reqId, path, startedAt,
@@ -322,12 +356,19 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       }
 
       if (req.method === 'POST' && isMessages) {
-        const raw = await readBody(req);
+        const raw = await readBody(req, maxBodyBytes);
         const body = parseJsonBody(raw, 'anthropic', res);
         if (!body) return;
         const validationError = validateAnthropicRequest(body);
         if (validationError) {
           return sendProtocolError(res, 400, 'anthropic', { message: validationError, type: 'invalid_request_error' });
+        }
+        const stream = body.stream === true;
+        if (stream && liveCfg.streamEnabled === false) {
+          return sendProtocolError(res, 400, 'anthropic', { message: 'streaming is disabled by gateway configuration', type: 'invalid_request_error', code: 'streaming_disabled' });
+        }
+        if (!stream && liveCfg.nonStreamEnabled === false) {
+          return sendProtocolError(res, 400, 'anthropic', { message: 'non-streaming responses are disabled by gateway configuration', type: 'invalid_request_error', code: 'non_streaming_disabled' });
         }
         const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
         if (!route.ok) {
@@ -338,7 +379,6 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         }
         const model = route.model;
         const id = newId('msg');
-        const stream = body.stream === true;
         if (process.env.DOUBAO_GATEWAY_DUMP_REQUEST) fs.writeFileSync(process.env.DOUBAO_GATEWAY_DUMP_REQUEST, raw);
         const { prompt, toolMap, allowTools } = buildGatewayPrompt(anthropicRequestToCanonical(body));
         const allowed = allowTools ? toolMap : new Map();
@@ -350,7 +390,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             connection: 'keep-alive',
             'x-accel-buffering': 'no',
           });
-          const keepalive = writeKeepAlive(res);
+          const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
             await streamGatewayChat({
               family: 'anthropic', res, id, model, allowedTools: allowed, chat: effectiveChat,

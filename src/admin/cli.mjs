@@ -15,7 +15,9 @@ Usage:
   dcd setup [options]                 initialize config, admin token, API key and account pool
   dcd doctor [--offline]              check local setup and model access
   dcd accounts list
-  dcd accounts add [--label <name>] [--cookie <value> | --cookie-file <path>] [--primary] [--disabled]
+  dcd accounts add [--label <name>] [--cookie <value> | --cookie-file <path>] [--primary] [--disabled] [--priority <n>] [--profile <inherit|auto|desktop|mac|ios|android>]
+  dcd accounts update <id|label> [--label <name>] [--priority <n>] [--profile <inherit|auto|desktop|mac|ios|android>] [--enable|--disable] [--primary]
+  dcd accounts reorder <id,id,...>
   dcd accounts remove|enable|disable|primary <id|label>
   dcd accounts test <id|label>
   dcd keys list [--show]
@@ -24,6 +26,9 @@ Usage:
   dcd keys rename <id|label> <new label>
   dcd config show [--json]
   dcd config set [--host <host>] [--port <port>] [--default-model <id>] [--profile <auto|desktop|mac|ios|android>] [--fallback-profiles <csv>] [--timeout <seconds>]
+                 [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
+                 [--routing-strategy <round_robin|priority>] [--failover-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>]
+                 [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
   dcd admin status
   dcd admin reset-token
   dcd admin url
@@ -121,6 +126,40 @@ function defaultLegacyCookieFile(env = process.env) {
   return env.DCD_COOKIE_FILE || path.join(env.HOME || process.env.HOME || '', '.config', 'doubao-cloud-dispatch', 'cookies.json');
 }
 
+const CONFIG_FLAG_MAP = {
+  'stream-enabled': ['streamEnabled', 'bool'],
+  'non-stream-enabled': ['nonStreamEnabled', 'bool'],
+  'stream-keepalive-ms': ['streamKeepaliveMs', 'number'],
+  'chat-stream-include-usage': ['chatStreamIncludeUsage', 'bool'],
+  'routing-strategy': ['routingStrategy', 'string'],
+  'failover-enabled': ['failoverEnabled', 'bool'],
+  'max-account-attempts': ['maxAccountAttempts', 'number'],
+  'cooldown-sec': ['cooldownSec', 'number'],
+  'enable-responses': ['enableResponses', 'bool'],
+  'enable-chat-completions': ['enableChatCompletions', 'bool'],
+  'enable-anthropic': ['enableAnthropic', 'bool'],
+  'max-body-mb': ['maxBodyMb', 'number'],
+};
+
+function configFlagsToPatch(flags) {
+  const patch = {};
+  for (const [flag, [key, type]] of Object.entries(CONFIG_FLAG_MAP)) {
+    if (flags[flag] === undefined) continue;
+    const value = flags[flag];
+    if (type === 'number' && (value === true || String(value).trim() === '')) throw new ArgError(`--${flag} requires a numeric value`);
+    if (type === 'bool' && value === true) { patch[key] = true; continue; }
+    patch[key] = type === 'number' ? Number(value) : value;
+  }
+  return patch;
+}
+
+function validateAccountProfileFlag(value) {
+  if (value === undefined) return undefined;
+  const p = String(value || '').trim().toLowerCase();
+  if (!p || p === 'inherit' || p === 'global' || p === 'follow') return '';
+  return p;
+}
+
 function adminUrlFromConfig(cfg) {
   const port = Number(cfg.port) || 18787;
   let host = String(cfg.host || '127.0.0.1');
@@ -159,6 +198,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
     if (patch.profile !== undefined) mapped.profile = patch.profile;
     if (patch['fallback-profiles'] !== undefined) mapped.fallbackProfiles = patch['fallback-profiles'];
     if (patch.timeout !== undefined) mapped.timeoutSec = Number(patch.timeout);
+    Object.assign(mapped, configFlagsToPatch(flags));
     if (Object.keys(mapped).length) config = store.saveGatewayConfig(mapped);
 
     let adminToken = null;
@@ -258,7 +298,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       void rawStatsPath;
       if (!accounts.length) { stdout('没有账号。使用 dcd accounts add --label 主账号 添加。'); return 0; }
       for (const a of accounts) {
-        stdout(`${a.id}  ${a.label}${a.primary ? ' [primary]' : ''}  ${a.enabled ? 'enabled' : 'disabled'}  cookieFields=${a.cookieCount}  session=${a.hasSession ? 'yes' : 'no'}  updated=${a.updatedAt}`);
+        stdout(`${a.id}  ${a.label}${a.primary ? ' [primary]' : ''}  ${a.enabled ? 'enabled' : 'disabled'}  rank=${a.priority}  profile=${a.profile || 'inherit'}  cookieFields=${a.cookieCount}  session=${a.hasSession ? 'yes' : 'no'}  updated=${a.updatedAt}`);
       }
       void stats;
       return 0;
@@ -270,6 +310,8 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
         cookie,
         enabled: flags.disabled ? false : true,
         primary: Boolean(flags.primary),
+        priority: flags.priority === undefined || flags.priority === true ? undefined : Number(flags.priority),
+        profile: validateAccountProfileFlag(flags.profile),
       });
       stdout(`已添加账号: ${account.id}  ${account.label}${account.primary ? ' [primary]' : ''}  cookieFields=${account.cookieCount}`);
       stdout('Cookie 已写入本机 0600 文件，任何接口都不会返回明文。');
@@ -291,6 +333,36 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       const account = resolveAccountOrThrow(store, positional[2]);
       const updated = store.updateAccount(account.id, { primary: true });
       stdout(`账号 ${updated.label} 已设为主账号`);
+      return 0;
+    }
+    if (action === 'update' || action === 'set') {
+      const account = resolveAccountOrThrow(store, positional[2]);
+      const patch = {};
+      if (flags.label !== undefined) {
+        if (flags.label === true) throw new ArgError('--label requires a value');
+        patch.label = String(flags.label);
+      }
+      if (flags.priority !== undefined) {
+        if (flags.priority === true || !Number.isFinite(Number(flags.priority))) throw new ArgError('--priority requires a number');
+        patch.priority = Number(flags.priority);
+      }
+      if (flags.profile !== undefined) patch.profile = validateAccountProfileFlag(flags.profile);
+      if (flags.enable) patch.enabled = true;
+      if (flags.disable) patch.enabled = false;
+      if (flags.primary) patch.primary = true;
+      if (!Object.keys(patch).length) throw new ArgError('nothing to update');
+      const updated = store.updateAccount(account.id, patch);
+      stdout(`账号已更新: ${updated.id}  ${updated.label}  ${updated.enabled ? 'enabled' : 'disabled'}  rank=${updated.priority}  profile=${updated.profile || 'inherit'}${updated.primary ? ' [primary]' : ''}`);
+      return 0;
+    }
+    if (action === 'reorder') {
+      const raw = positional.slice(2).join(',');
+      const ids = raw.split(',').map((x) => x.trim()).filter(Boolean);
+      if (!ids.length) throw new ArgError('accounts reorder requires a comma-separated id list');
+      const expanded = ids.map((ref) => resolveAccountOrThrow(store, ref).id);
+      const result = store.reorderAccounts(expanded);
+      stdout('账号顺序已更新:');
+      for (const a of result.accounts) stdout(`  ${a.priority}. ${a.id}  ${a.label}${a.primary ? ' [primary]' : ''}`);
       return 0;
     }
     if (action === 'set-cookie' || action === 'login') {
@@ -377,6 +449,10 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
         stdout(`profile: ${cfg.profile}`);
         stdout(`fallbackProfiles: ${(cfg.fallbackProfiles || []).join(',') || '(default chain)'}`);
         stdout(`timeoutSec: ${cfg.timeoutSec}`);
+        stdout(`streamEnabled: ${cfg.streamEnabled !== false}  nonStreamEnabled: ${cfg.nonStreamEnabled !== false}  streamKeepaliveMs: ${cfg.streamKeepaliveMs}  chatStreamIncludeUsage: ${cfg.chatStreamIncludeUsage === true}`);
+        stdout(`routingStrategy: ${cfg.routingStrategy}  failoverEnabled: ${cfg.failoverEnabled !== false}  maxAccountAttempts: ${cfg.maxAccountAttempts}  cooldownSec: ${cfg.cooldownSec}`);
+        stdout(`protocols: responses=${cfg.enableResponses !== false} chat=${cfg.enableChatCompletions !== false} anthropic=${cfg.enableAnthropic !== false}`);
+        stdout(`maxBodyMb: ${cfg.maxBodyMb}`);
       }
       return 0;
     }
@@ -389,10 +465,12 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       if (flags.profile !== undefined) patch.profile = flags.profile;
       if (flags['fallback-profiles'] !== undefined) patch.fallbackProfiles = flags['fallback-profiles'];
       if (flags.timeout !== undefined) patch.timeoutSec = Number(flags.timeout);
+      Object.assign(patch, configFlagsToPatch(flags));
       if (!Object.keys(patch).length) throw new ArgError('nothing to set');
       const saved = store.saveGatewayConfig(patch);
       stdout(`已保存配置到 ${store.paths.config}`);
       stdout(`host=${saved.host} port=${saved.port} defaultModel=${saved.defaultModel || '(catalog first)'} profile=${saved.profile} fallback=${(saved.fallbackProfiles || []).join(',') || '(default)'} timeout=${saved.timeoutSec}s`);
+      stdout(`stream=${saved.streamEnabled !== false}/${saved.nonStreamEnabled !== false} keepalive=${saved.streamKeepaliveMs}ms routing=${saved.routingStrategy} failover=${saved.failoverEnabled !== false} maxAttempts=${saved.maxAccountAttempts} cooldown=${saved.cooldownSec}s`);
       stdout('提示：host/port 需要重启网关进程生效；其它配置热生效。');
       return 0;
     }

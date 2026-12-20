@@ -86,6 +86,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       fallbackProfiles: cfg.fallbackProfiles,
       timeoutSec: cfg.timeoutSec,
       timeoutMs: cfg.timeoutSec * 1000,
+      cooldownSec: cfg.cooldownSec,
       env,
       ...(cookies ? { cookies } : {}),
       ...(accountId ? { accountId } : {}),

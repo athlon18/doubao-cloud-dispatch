@@ -36,20 +36,34 @@ export function createAccountPoolChat({ baseChat, store, stats = createAccountSt
   if (typeof baseChat !== 'function') throw new Error('createAccountPoolChat: baseChat is required');
   let cursor = 0;
 
-  function pickOrdered(requestedId) {
+  function liveGatewayConfig() {
+    try { return typeof store.getGatewayConfig === 'function' ? store.getGatewayConfig() : {}; } catch { return {}; }
+  }
+
+  function pickOrdered(requestedId, cfg = {}) {
     const enabled = store.getEnabledAccounts();
     if (!enabled.length) return [];
     if (requestedId) {
       const exact = enabled.find((a) => a.id === requestedId || a.label === requestedId);
       return exact ? [exact] : [];
     }
-    const start = cursor % enabled.length;
-    cursor = (cursor + 1) % enabled.length;
-    return enabled.slice(start).concat(enabled.slice(0, start));
+    let ordered;
+    if (cfg.routingStrategy === 'priority') {
+      ordered = enabled.slice();
+    } else {
+      const start = cursor % enabled.length;
+      cursor = (cursor + 1) % enabled.length;
+      ordered = enabled.slice(start).concat(enabled.slice(0, start));
+    }
+    const maxAttempts = Number(cfg.maxAccountAttempts);
+    if (cfg.failoverEnabled === false) ordered = ordered.slice(0, 1);
+    else if (Number.isInteger(maxAttempts) && maxAttempts > 0) ordered = ordered.slice(0, maxAttempts);
+    return ordered;
   }
 
   return async function pooledChat(args = {}) {
-    const ordered = pickOrdered(args.accountId);
+    const cfg = liveGatewayConfig();
+    const ordered = pickOrdered(args.accountId, cfg);
     if (!ordered.length) {
       if (args.accountId) throw new Error(`requested account is not available: ${args.accountId}`);
       return baseChat(args);
@@ -66,12 +80,16 @@ export function createAccountPoolChat({ baseChat, store, stats = createAccountSt
         }
       };
       try {
-        const res = await baseChat({
+        const callArgs = {
           ...args,
           cookies: account.cookieHeader,
           accountId: account.id,
           ...(originalOnEvent ? { onEvent: wrappedOnEvent } : {}),
-        });
+        };
+        if (account.profile) {
+          callArgs.cfg = { ...(args.cfg && typeof args.cfg === 'object' ? args.cfg : {}), profile: account.profile };
+        }
+        const res = await baseChat(callArgs);
         stats.success(account.id, startedAt);
         return {
           ...res,
