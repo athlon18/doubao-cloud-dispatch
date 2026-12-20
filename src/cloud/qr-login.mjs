@@ -394,6 +394,8 @@ export function createQrLoginManager({
       fp: '',
       traceId: '',
       browserInfoEncoded: '',
+      retryAt: 0,
+      rateLimitCount: 0,
     };
     sessions.set(session.id, session);
     logInfo(`start id=${shortId(session.id)} mode=${session.accountId ? 'update' : 'create'} enabled=${session.enabled} primary=${session.primary} label=${session.label ? 'yes' : 'no'}`);
@@ -508,6 +510,7 @@ export function createQrLoginManager({
     if (!session) return null;
     if (session.status === 'confirmed' || session.status === 'expired' || session.status === 'error') return publicView(session);
     if (session.pollPromise) return session.pollPromise;
+    if (session.retryAt && now() < session.retryAt) return publicView(session);
     if (now() >= session.expiresAt) {
       session.status = 'expired';
       session.message = '二维码已过期，请重新生成';
@@ -543,10 +546,22 @@ export function createQrLoginManager({
             return publicView(session);
           }
           const code = errorCode ?? parsed?.error_code ?? 'unknown';
+          if (Number(code) === 7) {
+            session.rateLimitCount = Math.min(5, (session.rateLimitCount || 0) + 1);
+            const delayMs = Math.min(10000, 3000 * session.rateLimitCount);
+            session.retryAt = now() + delayMs;
+            session.message = session.status === 'scanned'
+              ? '已扫码，正在确认登录，请稍候…'
+              : '请求稍显频繁，正在重试…';
+            logInfo(`poll id=${shortId(session.id)} rate_limited backoff=${delayMs}ms count=${session.rateLimitCount}`);
+            return publicView(session);
+          }
           session.message = `扫码服务异常（error_code=${code}${rawDesc ? `：${cleanLogText(rawDesc)}` : ''}），请刷新二维码重试`;
           return publicView(session);
         }
 
+        session.rateLimitCount = 0;
+        session.retryAt = 0;
         const status = rawStatus;
         if (status === 'new') {
           session.status = 'waiting_scan';
