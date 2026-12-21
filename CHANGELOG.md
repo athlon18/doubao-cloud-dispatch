@@ -20,6 +20,7 @@
 
 - 管理后台配置面板与 `dcd admin` 暴露首包超时、流式空闲超时与零额度权重；账号页重启后直接从快照恢复额度/签到并标注快照时间，未刷新签到不再误报异常。
 - `/api/admin/test` 改为经本机网关三协议端点发起，支持系统提示词、SSE 流式与 usage/原始响应展示；仅带 `x-dcd-admin-test: 1` 的请求返回 `x-dcd-*` 通道元数据，普通 `/v1` 响应头保持不变。
+- Windows 测试兼容：desktop-sync 用例显式隔离 `HOME`/`LOCALAPPDATA`/`DCD_*` 本机环境；冷却台账锁与 `markProfileRateLimited` 拆到轻量 `src/cloud/rate-limit-lock.mjs`，测试子进程不再被动加载 signer→jsdom 导致冷启动超时；bundle lifecycle 的 POSIX `0600` 权限断言在 Windows 按平台跳过。
 
 - `README.md` 增加文档索引入口，并在 iOS / Android 离线签名章节链接到总览、版本化 Runbook 与 manifest schema。
 - `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化、总览链接与升级预检工具说明。
