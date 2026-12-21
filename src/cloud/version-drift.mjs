@@ -17,8 +17,15 @@ function uaChromeVersion(ua) {
  * @returns {{ok:boolean, runtime:{version:string,source:string,path?:string}, accountsChecked:number, drifts:Array<object>}}
  */
 export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
-  const resolvedRuntime = resolveSamanthaRuntimeVersionInfo({ env });
-  const hotProfile = readSamanthaVersionProfile(env);
+  const resolvedRuntime = resolveSamanthaRuntimeVersionInfo({ env, surface: 'mac-client' });
+  const runtimesBySurface = {
+    'mac-client': resolvedRuntime,
+    'windows-client': resolveSamanthaRuntimeVersionInfo({ env, surface: 'windows-client' }),
+  };
+  const profilesBySurface = {
+    'mac-client': readSamanthaVersionProfile(env, Date.now(), { surface: 'mac-client' }),
+    'windows-client': readSamanthaVersionProfile(env, Date.now(), { surface: 'windows-client' }),
+  };
   const drifts = [];
   let accountsChecked = 0;
 
@@ -40,7 +47,9 @@ export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
     const meta = CLIENT_SURFACES[surface];
     if (!meta) continue;
     accountsChecked += 1;
-    const expected = (surface === 'mac-client' && hotProfile) ? {
+    const accountRuntime = runtimesBySurface[surface] || resolveSamanthaRuntimeVersionInfo({ env, identity, surface });
+    const hotProfile = profilesBySurface[surface] || null;
+    const expected = hotProfile ? {
       pcVersion: hotProfile.pcVersion || meta.pcVersion,
       chromiumVersion: hotProfile.chromiumVersion || meta.chromiumVersion,
       channel: hotProfile.channel || meta.channel,
@@ -52,9 +61,9 @@ export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
     if (uaVersion(identity.userAgent) !== expected.pcVersion) add(account, surface, 'userAgentVersion', expected.pcVersion, uaVersion(identity.userAgent) || '');
     if (uaChromeVersion(identity.userAgent) !== expectedChrome) add(account, surface, 'userAgentChromeVersion', expectedChrome, uaChromeVersion(identity.userAgent) || '');
     if (identity.chromiumVersion !== expected.chromiumVersion) add(account, surface, 'chromiumVersion', expected.chromiumVersion, identity.chromiumVersion || '');
-    if (identity.runtimeVersion !== resolvedRuntime.version) add(account, surface, 'runtimeVersion', resolvedRuntime.version, identity.runtimeVersion || '');
-    if (identity.samanthaRuntimeVersion && identity.samanthaRuntimeVersion !== resolvedRuntime.version) {
-      add(account, surface, 'samanthaRuntimeVersion', resolvedRuntime.version, identity.samanthaRuntimeVersion);
+    if (identity.runtimeVersion !== accountRuntime.version) add(account, surface, 'runtimeVersion', accountRuntime.version, identity.runtimeVersion || '');
+    if (identity.samanthaRuntimeVersion && identity.samanthaRuntimeVersion !== accountRuntime.version) {
+      add(account, surface, 'samanthaRuntimeVersion', accountRuntime.version, identity.samanthaRuntimeVersion);
     }
     if (identity.channel !== expected.channel) add(account, surface, 'channel', expected.channel, identity.channel || '');
     if (!identity.deviceId || identity.teaUuid !== identity.deviceId) {
@@ -68,6 +77,7 @@ export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
   return {
     ok: drifts.length === 0,
     runtime: resolvedRuntime,
+    runtimes: runtimesBySurface,
     accountsChecked,
     drifts,
   };

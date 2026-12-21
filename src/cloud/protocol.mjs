@@ -29,7 +29,7 @@ export const DEFAULTS = {
   pcVersion: '2.40.20',
   chromiumVersion: '147.0.7727.149',
   runtimeVersion: '3.50.3',
-  desktopMacRuntimeVersion: '3.50.6',
+  desktopMacRuntimeVersion: '3.50.7',
   desktopMacChannel: 'mac_official',
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
@@ -356,7 +356,7 @@ export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };
 //   - 不追加 a_bogus：按实机抓包请求复现当前 Mac 2.41.14 的普通聊天形态。
 // ---------------------------------------------------------------------------
 export const SAMANTHA_DEFAULTS = {
-  runtimeVersion: '3.50.6',
+  runtimeVersion: '3.50.7',
   contentText: 2001,
   messageFrom: 5,
   launchStage: 1,
@@ -429,14 +429,26 @@ export function buildSamanthaPayload(text, opts = {}) {
   return payload;
 }
 
+function samanthaSurfaceFor(identity = {}, opts = {}) {
+  const surface = String(identity.surface || '').trim().toLowerCase();
+  if (surface === 'windows-client') return 'windows-client';
+  if (surface === 'mac-client') return 'mac-client';
+  const platform = String(identity.platform || '').trim().toLowerCase();
+  if (platform === 'windows') return 'windows-client';
+  if (platform === 'macos') return 'mac-client';
+  const profile = String(opts.clientProfile || '').trim().toLowerCase();
+  if (profile === 'desktop') return 'windows-client';
+  return 'mac-client';
+}
+
 export function buildSamanthaQuery(opts = {}) {
   const t = resolveTarget(opts);
   const identity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
-  const isMac = String(identity.surface || '').toLowerCase() === 'mac-client'
-    || String(identity.platform || '').toLowerCase() === 'macos'
-    || ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase());
+  const surface = samanthaSurfaceFor(identity, opts);
+  const isMac = surface === 'mac-client';
   const surfaceDefaults = CLIENT_SURFACES[isMac ? 'mac-client' : 'windows-client'];
-  const hotProfile = isMac ? readSamanthaVersionProfile(opts.env || process.env) : null;
+  const env = opts.env || process.env;
+  const hotProfile = readSamanthaVersionProfile(env, Date.now(), { surface });
   const rawPcVersion = opts.pcVersion || hotProfile?.pcVersion || identity.pcVersion || surfaceDefaults.pcVersion;
   const pcVersion = (isMac && rawPcVersion === LEGACY_MAC_PC_VERSION) ? surfaceDefaults.pcVersion : rawPcVersion;
   const deviceId = t.clientDeviceId;
@@ -446,10 +458,11 @@ export function buildSamanthaQuery(opts = {}) {
   const runtimeVersion = resolveSamanthaRuntimeVersion({
     explicit: opts.samanthaRuntimeVersion,
     identity,
-    env: opts.env || process.env,
+    env,
+    surface,
   });
   const webTabId = resolveWebTabId({ explicit: opts.webTabId, identity, deviceId });
-  const rawChannel = opts.channel || (isMac && hotProfile?.channel) || identity.channel || surfaceDefaults.channel;
+  const rawChannel = opts.channel || hotProfile?.channel || identity.channel || surfaceDefaults.channel;
   const channel = (isMac && rawChannel === LEGACY_MAC_CHANNEL) ? surfaceDefaults.channel : rawChannel;
   const fp = opts.fp || identity.fp || ('verify_' + deviceId);
   const os = opts.os || identity.os || (isMac ? 'macOS' : 'Windows');
@@ -475,7 +488,7 @@ export function buildSamanthaQuery(opts = {}) {
     runtime: opts.runtime || 'web',
     runtime_version: runtimeVersion,
     client_platform: 'pc_client',
-    chromium_version: opts.chromiumVersion || (isMac && hotProfile?.chromiumVersion) || identity.chromiumVersion || surfaceDefaults.chromiumVersion,
+    chromium_version: opts.chromiumVersion || hotProfile?.chromiumVersion || identity.chromiumVersion || surfaceDefaults.chromiumVersion,
     channel,
     fp,
     web_tab_id: webTabId,
@@ -514,14 +527,14 @@ export function buildChromiumBrandList(major, fullVersion, productBrand = 'Douba
  */
 export function buildSamanthaHeaders(opts = {}) {
   const identity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  const surface = samanthaSurfaceFor(identity, opts);
+  const isMac = surface === 'mac-client';
   const chromiumFull = String(opts.chromiumVersion || identity.chromiumVersion || DEFAULTS.chromiumVersion);
   const chromiumMajor = chromiumFull.split('.')[0] || '147';
-  const platform = String(identity.platform || '').toLowerCase() === 'macos' || ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase())
-    ? 'macOS'
-    : 'Windows';
-  const hotProfile = platform === 'macOS' ? readSamanthaVersionProfile(opts.env || process.env) : null;
+  const platform = isMac ? 'macOS' : 'Windows';
+  const hotProfile = readSamanthaVersionProfile(opts.env || process.env, Date.now(), { surface });
   const identityUa = /SamanthaDoubao\//.test(identity.userAgent || '') ? '' : identity.userAgent;
-  const userAgent = identityUa || opts.userAgent || (platform === 'macOS' && hotProfile?.userAgent) || (platform === 'macOS' ? MAC_UA : DEFAULT_UA);
+  const userAgent = identityUa || opts.userAgent || hotProfile?.userAgent || (isMac ? MAC_UA : DEFAULT_UA);
   const brands = buildChromiumBrandList(chromiumMajor, chromiumFull, opts.productBrand || 'Doubao');
   const secChUa = brands.map((x) => `"${x.brand}";v="${x.major}"`).join(', ');
   const fullVersionList = brands.map((x) => `"${x.brand}";v="${x.full}"`).join(', ');

@@ -13,6 +13,7 @@
 - [移动端签名版本化与升级 Runbook](docs/mobile-versioning.md) — 状态定义、manifest/会话包兼容规则、版本适配与回滚
 - [Android 16.2.0 全动态原生签名](docs/android-dynamic-signer.md) / [Android 离线协议与 ChaCha20](docs/android-chacha20-16.2.0.md)
 - [iOS Grace 16.2.1 离线签名](docs/ios-grace-16.2.1.md)
+- [桌面客户端适配器（Windows / macOS）](docs/desktop-client-adapters.md) — 版本矩阵、动态画像、通道映射与升级 Runbook
 - [更新日志](CHANGELOG.md)
 
 ## 特性
@@ -22,8 +23,8 @@
 - **工具调用桥**：支持 `function`、`custom`（freeform）、`namespace` 工具及对应标准事件/历史消息。
 - **本地快照模型目录**：默认从 `config/codex-models.json` 或配置目录 `model-catalog-cache.json` 读取可用模型及参数；只有显式 `?refresh=1` / 后台刷新才用账号当前身份请求官方目录并更新快照，普通聊天启动不会自动拉目录。
 - **账号级独立身份**：扫码登录时按登录端（`mac-client` / `windows-client`）为每个账号生成独立的 `deviceId / iid / fp / UA / channel / 版本参数`，落盘绑定到账号；后续派发只用该账号自己的身份并锁定对应 profile，**禁止同一套 Cookie 在不同 profile/端之间 fallback 复用**。旧账号未绑定身份时仍兼容原全局身份，但建议逐个重新扫码绑定；后台只展示脱敏摘要。
-- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022004` 默认按**通道**（如 `mac:samantha`）熔断，不再把整池账号逐个挂起；`710022002` 默认账号冷却，短时多账号同码失败自动升级为通道熔断并撤销误伤账号冷却。冷却/熔断参数、错误码作用域、通道并发/节流全部存在 SQLite 动态策略中，可在管理后台「风控中心」实时修改。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
-- **Mac 普通聊天通道（2026-12-21 第四轮复核）**：`mac-client` 账号走官方 Mac 2.41.14 内置 worklet 同一形态的 `POST /samantha/chat/completion`（`messages` + `completion_option`、`content_type=2001`、`runtime=web`、`runtime_version=3.50.6`、`os=macOS`、`pc_version`/`doubao_pc_version=2.41.14`、`channel=mac_official`、`client_platform=pc_client`、`chromium_version=147.0.7727.149`、`fp=verify_<deviceId>`、`tea_uuid=deviceId`、`web_tab_id=<进程级 UUID>`；query 不含 `web_id/iid/tz_name`），按实机抓包请求不追加 `a_bogus`。UA 为实机形态 `Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14`；body 补 `is_ai_playground=false`、`is_old_user=false`、`enable_commerce_credit=false`、`evaluate_option:{web_ab_params:""}`、`event_id="0"`、`need_create_conversation=!!local_conversation_id`，并透传 `attachments/references`。版本基线由配置目录 `samantha-hotupdate.json`（runtime 3.50.6 / pc 2.41.14 / chromium 147.0.7727.149 / UA / channel）动态驱动，`npm run check:version` 做漂移检测；gecko `flow_web` 2.22.3 仅作 legacy 兜底。该通道返回的 `conversation_id` 为 `0`（只有 `local_conversation_id`），因此不伪造成可续聊云端会话；会话粘性仍固定账号，但每次请求发送完整上下文。
+- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022004` 默认按**通道**（如 `mac:samantha`、`win:samantha`）熔断，不再把整池账号逐个挂起；`710022002` 默认账号冷却，短时多账号同码失败自动升级为通道熔断并撤销误伤账号冷却。冷却/熔断参数、错误码作用域、通道并发/节流全部存在 SQLite 动态策略中，可在管理后台「风控中心」实时修改。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
+- **桌面客户端适配器（Mac + Windows 官方客户端）**：`mac-client` 与 `windows-client` 账号均按绑定身份走 `POST /samantha/chat/completion`，统一由 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md) 定义的适配器矩阵管理通道、协议与动态版本画像。Mac 2.41.14 内置 worklet 为 3.50.6，核对时 hot_fix/gecko 已热更新到 3.50.7（`pc_version/doubao_pc_version=2.41.14`、`channel=mac_official`、`chromium_version=147.0.7727.149`、UA `Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14`）；Windows 2.40.20 安装包/热更新资源已核对（内置 runtime 3.49.14、gecko runtime 3.50.3、Chromium 147.0.7727.149、资源含 `/samantha/chat/completion` 与公共参数），走 `win:samantha`，当前状态为 `resource-inspected`，尚未完成真实 Windows 线上验收。两端口径：`samantha_web=1`、`use-olympus-account=1`、`client_platform=pc_client`、`fp=verify_<deviceId>`、`tea_uuid=deviceId`、`web_tab_id=<进程级 UUID>`，按页面请求不追加 `a_bogus`；body 保留 `is_ai_playground=false`、`is_old_user=false`、`enable_commerce_credit=false`、`evaluate_option:{web_ab_params:""}`、`event_id="0"`、`need_create_conversation=!!local_conversation_id` 并透传 `attachments/references`。版本画像按端隔离：`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json`（通用 `samantha-hotupdate.json` 只兼容 Mac），也可自动发现本机 `local_webcontents` / `hot_fix` / `gecko_cache`；`npm run check:version` 做漂移检测，`npm run desktop:inventory` 只读盘点本机客户端。Samantha 返回的 `conversation_id` 为 `0`（只有 `local_conversation_id`），因此不伪造成可续聊云端会话；会话粘性仍固定账号，每次请求发送完整上下文。未绑定身份的旧 `profile=desktop` 账号仍保留 `desktop:work` → `/chat/completion` + `a_bogus` 兼容路径。
 - **额度快照**：管理后台显式刷新额度时才持久化账号额度快照；后台不再有每日保活/自动签到轮询。`balanced` 路由按余额占比（权重 4）+ 闲置时长（每小时 +1，封顶 5）+ 72 小时内临期额度（+2）加权抽签，1.0 基线保证零额度账号不被永久饿死。
 - **账号健康与挂起保护**：`/health` 与后台状态返回 `availableAccounts / manualVerificationAccounts / coolingDownAccounts / allAccountsUnavailable`，全部账号不可用时 `ok=false`、`status=all_accounts_unavailable`。后台列表、用量弹窗和用量页只读本地缓存；额度/签到/资料只在管理员显式点击刷新或 `?refresh=1` 时用账号当前绑定身份请求上游。旧的自动签到、额度保活调度器已删除。
 - **多 API 密钥**：可生成、停用、重命名、切换多把网关密钥。
@@ -53,8 +54,9 @@ src/cloud/
   ├─ model-catalog.mjs     本地模型目录快照 + 显式刷新（launch → brief_list）
   ├─ failover.mjs          profile 回退与 per-account 冷却账本
   ├─ cookies.mjs / sse.mjs（含 ReplyAccumulator + SamanthaAccumulator） / sessions.mjs / signer.mjs
-  ├─ samantha-runtime.mjs  热更新清单/本机 worklet 版本解析、动态画像与 web_tab_id
-  ├─ version-drift.mjs     账号身份/UA/版本漂移检测
+  ├─ samantha-runtime.mjs  按 surface 隔离的热更新/本机 worklet 版本解析、动态画像与 web_tab_id
+  ├─ desktop-adapters.mjs  Windows / macOS 官方客户端适配器注册表与后台公开版本矩阵
+  ├─ version-drift.mjs     账号身份/UA/版本漂移检测（按 surface）
   └─ mobile-*.mjs          iOS / Android 离线协议（含 ios-grace.mjs / ios-grace-tables.mjs）
         ▼
 豆包云端（需要有效账号 Cookie）

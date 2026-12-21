@@ -20,7 +20,7 @@ export const CLIENT_VERSION_DEFAULTS = Object.freeze({
   mac: Object.freeze({
     pcVersion: MAC_PC_VERSION,
     chromiumVersion: MAC_CHROMIUM_VERSION,
-    runtimeVersion: '3.50.6',
+    runtimeVersion: '3.50.7',
     channel: 'mac_official',
     userAgent: MAC_UA,
   }),

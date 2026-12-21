@@ -95,7 +95,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
   const clientProfile = boundProfile || cfg.profile;
   const fallbackProfiles = boundProfile ? [] : cfg.fallbackProfiles;
   const clientProfileKey = String(clientProfile || '').trim().toLowerCase();
-  const useSamanthaChat = String(identity?.surface || '') === 'mac-client'
+  const useSamanthaChat = ['mac-client', 'windows-client'].includes(String(identity?.surface || ''))
     || String(identity?.platform || '') === 'macos'
     || ['mac', 'desktop-mac'].includes(clientProfileKey);
   const conversationProfileKey = String(conversationProfile || '').trim().toLowerCase();
@@ -149,7 +149,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
         accountId: res?.accountId || accountId || '',
         transport: res?.transport || (useSamanthaChat ? 'samantha' : 'work'),
         conversationId: res?.conversationId || null,
-        localConversationId: res?.localConversationId || localConversationId || null,
+        localConversationId: res?.localConversationId || null,
         samanthaRuntimeVersion: res?.samanthaRuntimeVersion || '',
         samanthaRuntimeVersionSource: res?.samanthaRuntimeVersionSource || '',
         sectionId: res?.sectionId || res?.lastSectionId || null,

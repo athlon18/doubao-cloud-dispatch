@@ -18,6 +18,7 @@
 | [INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md](INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md) | 人工验证串话事件复盘 | 核对风控/验证状态隔离 |
 | [INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md](INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md) | 共享 `710022004` 风控通道事件复盘 | 理解风控熔断与通道级冷却 |
 | [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
+| [desktop-client-adapters.md](desktop-client-adapters.md) | **桌面客户端适配器（Windows / macOS）**：版本矩阵、surface/通道/接口映射、动态画像与同步清单、升级 Runbook、验证状态与未验证项 | 维护 Windows/Mac 官方客户端适配、升级客户端版本或排查桌面 Samantha 通道 |
 
 ## 移动端文档的权威来源
 
@@ -34,4 +35,4 @@
 - 只写脱敏结论：Cookie、Token、真实 `ee.info`、KDF 密钥、PB 模板、签名输出、真实请求头与设备标识一律不入库；示例值使用 `REPLACE_WITH_*`、`private/...` 或合成测试数据。
 - 新增文档需在本索引登记，并使用相对链接；跨文档引用优先指向权威来源，不复制易过期的完整字段表。
 - 版本状态只能使用 [`mobile-versioning.md`](mobile-versioning.md) 定义的四档：`verified-live`、`verified-offline`、`experimental`、`unadapted`。没有真实服务端验收证据时不得写 `verified-live`。
-- 文档改动的最小验证：`node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-ios-grace.test.mjs`。
+- 文档改动的最小验证：`node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-ios-grace.test.mjs`；桌面适配器相关改动至少运行 `node --test test/cloud-desktop-adapters.test.mjs test/cloud-samantha.test.mjs test/cloud-version-drift.test.mjs`。
