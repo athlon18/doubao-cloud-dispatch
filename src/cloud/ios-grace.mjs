@@ -561,6 +561,104 @@ function writeVarint(value) {
   return Buffer.from(out);
 }
 
+function parseIosGracePbFields(raw) {
+  const fields = [];
+  let i = 0;
+  while (i < raw.length) {
+    const [tag, afterTag] = readVarint(raw, i);
+    const fn = Number(tag >> 3n);
+    const wire = Number(tag & 7n);
+    const field = { fn, wire, start: i };
+    if (wire === 0) {
+      const [v, end] = readVarint(raw, afterTag);
+      field.varint = v;
+      field.end = end;
+    } else if (wire === 2) {
+      const [len, afterLen] = readVarint(raw, afterTag);
+      const n = Number(len);
+      if (!Number.isSafeInteger(n) || n < 0 || afterLen + n > raw.length) throw new Error('protobuf: invalid length-delimited field');
+      field.bytes = raw.subarray(afterLen, afterLen + n);
+      field.end = afterLen + n;
+    } else if (wire === 5) {
+      if (afterTag + 4 > raw.length) throw new Error('protobuf: truncated fixed32 field');
+      field.end = afterTag + 4;
+    } else if (wire === 1) {
+      if (afterTag + 8 > raw.length) throw new Error('protobuf: truncated fixed64 field');
+      field.end = afterTag + 8;
+    } else {
+      throw new Error(`protobuf: unsupported wire type ${wire} for field ${fn}`);
+    }
+    fields.push(field);
+    i = field.end;
+  }
+  return fields;
+}
+
+function getIosGraceTemplateClockOffset(templatePb) {
+  const raw = toBuffer(templatePb, 'templatePb');
+  let fields;
+  try {
+    fields = parseIosGracePbFields(raw);
+  } catch {
+    return null;
+  }
+  const f12 = fields.find((f) => f.fn === 12 && f.wire === 0);
+  const f23 = fields.find((f) => f.fn === 23 && f.wire === 2);
+  if (!f12 || !f23 || (f12.varint & 1n) !== 0n) return null;
+  let inner;
+  try {
+    inner = parseIosGracePbFields(f23.bytes);
+  } catch {
+    return null;
+  }
+  const f1 = inner.find((f) => f.fn === 1 && f.wire === 0);
+  if (!f1) return null;
+  return f12.varint - f1.varint;
+}
+
+/**
+ * Advance the nested telemetry clock `field 23.field 1` in a captured Grace PB
+ * template so it stays consistent with a later signing timestamp.
+ *
+ * Real Grace 16.2.1 PB samples show `field23.field1 = 2*T - C`, where `C` is a
+ * per-process constant. A raw capture therefore satisfies
+ * `C = field12 - field23.field1` because `field12 = 2*T_capture`. The field is
+ * not currently a strict server gate (stale templates have been accepted for
+ * over 1.7 hours), but keeping it aligned is cheap and avoids leaking an
+ * obviously stale monotonic clock when a template is reused.
+ *
+ * Returns the input unchanged when field 23 is absent or is not nested
+ * protobuf (for example, compact synthetic test fixtures or future templates).
+ */
+export function syncIosGracePbClock(templatePb, timestamp) {
+  const raw = toBuffer(templatePb, 'templatePb');
+  const ts = asNonNegativeInt32(timestamp, 'timestamp');
+  const offset = getIosGraceTemplateClockOffset(raw);
+  if (offset === null) return raw;
+  const next = 2n * BigInt(ts) - offset;
+  if (next < 0n || next > 0xffffffffffffffffn) return raw;
+  const fields = parseIosGracePbFields(raw);
+  const chunks = [];
+  for (const field of fields) {
+    if (field.fn !== 23 || field.wire !== 2) {
+      chunks.push(raw.subarray(field.start, field.end));
+      continue;
+    }
+    const inner = parseIosGracePbFields(field.bytes);
+    const innerChunks = [];
+    for (const sub of inner) {
+      if (sub.fn === 1 && sub.wire === 0) {
+        innerChunks.push(writeVarint(0x08), writeVarint(next));
+      } else {
+        innerChunks.push(field.bytes.subarray(sub.start, sub.end));
+      }
+    }
+    const body = Buffer.concat(innerChunks);
+    chunks.push(writeVarint((23 << 3) | 2), writeVarint(body.length), body);
+  }
+  return Buffer.concat(chunks);
+}
+
 export function rewriteIosGracePb(templatePb, updates) {
   const raw = toBuffer(templatePb, 'templatePb');
   if (!updates || typeof updates !== 'object') throw new Error('rewriteIosGracePb: updates object required');
@@ -652,7 +750,9 @@ function setHeaderCaseInsensitive(headers, name, value) {
  * @param {string} args.url
  * @param {Record<string,string>} args.headers
  * @param {string|Buffer} args.body exact request body bytes
- * @param {Buffer|Uint8Array} args.pbTemplate captured PB template containing fields 12/13/14/17
+ * @param {Buffer|Uint8Array} args.pbTemplate captured PB template containing fields 12/13/14/17;
+ *   a raw capture's nested field 23.field1 telemetry clock is advanced to `kh`
+ *   when present, while process-scoped fields (f15/f16/f23 constants/f24) are kept
  * @param {number} [args.nowMs]
  * @param {number} [args.kh] explicit unix seconds override (must match send time)
  * @param {Buffer} [args.pbTemplateRaw] optional pre-decoded alias
@@ -691,7 +791,8 @@ export function signIosGraceRequest({
     17: 2 * timestamp,
   };
   if (randomizeF3) updates[3] = randomBytes(4).readUInt32LE(0);
-  const pb = rewriteIosGracePb(template, updates);
+  const clockSyncedTemplate = syncIosGracePbClock(template, timestamp);
+  const pb = rewriteIosGracePb(clockSyncedTemplate, updates);
 
   const draw32 = () => randomBytes(4).readUInt32LE(0);
   const dyn4 = draw32();

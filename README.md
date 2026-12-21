@@ -466,7 +466,7 @@ try {
 iOS 脱机会话包在原有 `ticketGuard`（REE `bd-ticket-guard-client-data`）基础上，支持通过 `pbTemplateB64` 启用 Grace 16.2.1 全离线动态签名：
 
 - 自动选择 `_rticket` 查询后缀，使 Grace `f13` 命中 variant 12；
-- 重写 PB 的 `f12`、`f13`、`f14`、`f17`（可选随机化 `f3`）；
+- 重写 PB 的 `f12`、`f13`、`f14`、`f17`（可选随机化 `f3`）；模板含嵌套 `f23.field1` 时同步推进该进程时钟字段；
 - 生成 `X-Khronos`、`X-Helios`、`X-Medusa`、`X-Argus`、`X-Ladon`，默认移除旧快照的 `X-Gorgon`；
 - 不提供 `pbTemplateB64` 时保持旧快照兼容路径，不影响既有会话包。
 
@@ -510,7 +510,7 @@ npm run check:legacy                      # 扫描活跃模块是否重新混入
 - **流式粒度**：云端按文本块推送，网关逐块实时转发，不保证逐 token；模型输出 `{"tool_calls":[...]}` 时，单个调用对象闭合即转换发出；代码围栏内的工具 JSON 与 `apply_patch` 补丁需收齐后一次发出。
 - **会话退出**：管理后台 `logout` 清除浏览器 Cookie；会话令牌为无状态 HMAC 令牌，不维护服务端黑名单，泄露时可通过 `dcd admin reset-token` 重置管理员令牌与签名密钥使全部旧会话失效。
 - **超时**：默认 600 秒，可在后台配置或 `dcd config set --timeout` 调整；设备执行过久时云端可能转后台。
-- **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支；PB 的 `f3`、`f15`、`f16`、`f23`、`f24` 仍复用抓包模板（`f3` 可随机化），需要定期更新有效会话包；Android 不在该签名路径内。详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)。
+- **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支（通过 `_rticket` 搜索命中）；PB 的 `f23.field1` 已按 `2*T-C` 同步，`f3` 可随机化，`f15`/`f16`/`f23` 其他子字段/`f24` 仍复用抓包模板。已验证模板抓取 6,406 秒后仍可用，但进程重启后仍应重新抓取有效会话包；Android 不在该签名路径内。详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)。
 
 ## License
 

@@ -19,6 +19,7 @@ import {
   hash32,
   buildIosMedusa,
   buildIosGraceSeed8,
+  syncIosGracePbClock,
   rewriteIosGracePb,
   signIosGraceRequest,
 } from '../src/cloud/ios-grace.mjs';
@@ -127,6 +128,22 @@ test('PB 重写与 X-Medusa 固定向量：26B header + 483B body 逐字节闭�
   const medusa2 = buildIosMedusa(updated, 0x4482c969, FIXTURE_KH, seed8Sel);
   assert.equal(medusa2.header.toString('hex'), 'd96e286bf12567a1951b2528e3db8647fe03e43d69c901025677');
   assert.equal(sha256(medusa2.raw), '2df868779dfe8efd1925b40f13aaffd37678f24be24514dc077cf11346122f6c');
+});
+
+test('syncIosGracePbClock：按模板 f12 推导进程时钟偏移并只推进 f23.field1', () => {
+  // Synthetic nested f23: field1=4406, field2=3, field4=400. Root f12=2*FIXTURE_KH.
+  const clockTemplate = rewriteIosGracePb(FIXTURE_PB, {
+    12: 2 * FIXTURE_KH,
+    23: Buffer.from('08b6221003209003', 'hex'),
+  });
+  assert.deepEqual(syncIosGracePbClock(clockTemplate, FIXTURE_KH), clockTemplate);
+  const expected = rewriteIosGracePb(FIXTURE_PB, {
+    12: 2 * FIXTURE_KH,
+    23: Buffer.from('08ac241003209003', 'hex'), // field1 = 4406 + 2*123 = 4652
+  });
+  assert.deepEqual(syncIosGracePbClock(clockTemplate, FIXTURE_KH + 123), expected);
+  // Non-protobuf/absent f23 in synthetic fixtures must be left untouched.
+  assert.deepEqual(syncIosGracePbClock(FIXTURE_PB, FIXTURE_KH + 123), FIXTURE_PB);
 });
 
 test('signIosGraceRequest：离线生成全部动态头并覆盖旧快照安全头', () => {
