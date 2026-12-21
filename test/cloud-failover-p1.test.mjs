@@ -25,20 +25,30 @@ function tmpDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-p1-'));
 }
 
-function waitForLine(child, needle) {
+function waitForLine(child, needle, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     let buf = '';
-    const timer = setTimeout(() => reject(new Error(`timeout waiting for ${needle}: ${buf}`)), 5000);
+    let err = '';
+    const onErr = (chunk) => { err += chunk.toString(); };
+    const cleanup = () => {
+      clearTimeout(timer);
+      child.stdout.off('data', onData);
+      child.stderr?.off('data', onErr);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`timeout waiting for ${needle}: stdout=${JSON.stringify(buf)} stderr=${JSON.stringify(err.slice(-1000))}`));
+    }, timeoutMs);
     const onData = (chunk) => {
       buf += chunk.toString();
       if (buf.includes(needle)) {
-        clearTimeout(timer);
-        child.stdout.off('data', onData);
+        cleanup();
         resolve(buf);
       }
     };
     child.stdout.on('data', onData);
-    child.once('error', reject);
+    child.stderr?.on('data', onErr);
+    child.once('error', (e) => { cleanup(); reject(e); });
   });
 }
 
@@ -109,8 +119,10 @@ test('bundle lifecycle：expiresAt 过期包拒绝加载与派发，status 提�
   assert.equal(ios.availableNow, false);
   assert.deepEqual(ios.issues, ['MOBILE_OFFLINE_PROFILE_EXPIRED']);
   assert.equal(ios.checks.bundle.expired, true);
-  assert.equal(ios.checks.bundle.mode, '600');
-  assert.equal(ios.checks.bundle.permissionsOk, true);
+  if (process.platform !== 'win32') {
+    assert.equal(ios.checks.bundle.mode, '600');
+    assert.equal(ios.checks.bundle.permissionsOk, true);
+  }
   assert.equal(ios.checks.bundle.ageDays, 3);
 
   // 有效包 + 权限过宽：仍可用但状态给出明确 warning
@@ -124,9 +136,11 @@ test('bundle lifecycle：expiresAt 过期包拒绝加载与派发，status 提�
   ios = status.profiles.find((p) => p.profile === 'ios');
   assert.equal(ios.ready, true);
   assert.equal(ios.availableNow, true);
-  assert.equal(ios.checks.bundle.mode, '644');
-  assert.equal(ios.checks.bundle.permissionsOk, false);
-  assert.equal(ios.warnings.includes('bundle_permissions_not_0600'), true);
+  if (process.platform !== 'win32') {
+    assert.equal(ios.checks.bundle.mode, '644');
+    assert.equal(ios.checks.bundle.permissionsOk, false);
+    assert.equal(ios.warnings.includes('bundle_permissions_not_0600'), true);
+  }
   assert.equal(ios.checks.bundle.ageDays, 2);
 
   // 超过 7 天的快照提示 stale，但未过期仍可用

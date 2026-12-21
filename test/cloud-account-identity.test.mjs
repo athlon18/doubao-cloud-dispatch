@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createAdminStore } from '../src/admin/store.mjs';
 import {
   freshClientIdentity, normalizeAccountIdentity, publicIdentity, profileForSurface,
+  applyTrustedMacHostIdentity, resolveTrustedMacHostIdentity,
 } from '../src/cloud/identity.mjs';
 import { buildQuery } from '../src/cloud/protocol.mjs';
 import { dispatchWithFallback } from '../src/cloud/failover.mjs';
@@ -295,4 +296,24 @@ test('账号池 samantha：同一 sessionKey 固定粘住同一账号与身份�
   assert.equal(store.getAccount(a.id).identity.webId, macA.webId);
   assert.equal(store.getAccount(b.id).identity.webId, macB.webId);
   assert.equal(store.getAccount(c.id).identity.webId, macC.webId);
+});
+
+test('Mac 宿主机设备身份：配置 DCD_MAC_DEVICE_ID/IID 后仅对齐 Mac 账号，账号隔离字段保留', () => {
+  const env = { DCD_MAC_DEVICE_ID: '2861383456918528', DCD_MAC_IID: '982284124832488' };
+  assert.deepEqual(resolveTrustedMacHostIdentity(env), { deviceId: '2861383456918528', iid: '982284124832488' });
+  assert.equal(resolveTrustedMacHostIdentity({ DCD_MAC_DEVICE_ID: 'bad' }), null);
+  const mac = freshClientIdentity('mac-client');
+  const patched = applyTrustedMacHostIdentity(mac, { env });
+  assert.equal(patched.changed, true);
+  assert.equal(patched.identity.deviceId, env.DCD_MAC_DEVICE_ID);
+  assert.equal(patched.identity.iid, env.DCD_MAC_IID);
+  assert.equal(patched.identity.fp, 'verify_' + env.DCD_MAC_DEVICE_ID);
+  assert.equal(patched.identity.teaUuid, env.DCD_MAC_DEVICE_ID);
+  assert.equal(patched.identity.webId, mac.webId);
+  assert.equal(patched.identity.webTabId, mac.webTabId);
+  const win = freshClientIdentity('windows-client');
+  const untouched = applyTrustedMacHostIdentity(win, { env });
+  assert.equal(untouched.changed, false);
+  assert.equal(untouched.identity.deviceId, win.deviceId);
+  assert.equal(untouched.identity.iid, win.iid);
 });

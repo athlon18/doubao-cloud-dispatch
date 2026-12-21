@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 测试用子进程：验证冷却台账跨进程锁。
-import { markProfileRateLimited, withRateLimitLock } from '../../src/cloud/failover.mjs';
+import { markProfileRateLimited, withRateLimitLock } from '../../src/cloud/rate-limit-lock.mjs';
 
 const [mode, file, arg, extra] = process.argv.slice(2);
 if (mode === 'hold') {

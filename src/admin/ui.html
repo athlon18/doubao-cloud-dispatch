@@ -130,7 +130,8 @@ h3{font-size:13.5px;margin:0 0 8px}
 .field{display:grid;gap:6px}
 .field label{font-size:12.5px;font-weight:600;color:#344054}
 .field .help{font-size:11.5px;color:var(--muted);line-height:1.65}
-input[type=text],input[type=password],input[type=number],textarea,.input{width:100%;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:0 12px;height:40px;outline:none;transition:.15s;box-shadow:var(--shadow-sm)}
+input[type=text],input[type=password],input[type=number],textarea,.input,select{width:100%;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:0 12px;height:40px;outline:none;transition:.15s;box-shadow:var(--shadow-sm)}
+select{padding:0 10px}
 textarea{padding:10px 12px;min-height:110px;resize:vertical;line-height:1.6}
 input[type=text]::placeholder,input[type=password]::placeholder,textarea::placeholder{color:#98a2b3}
 input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,textarea:focus,.combobox.open .combobox-trigger{border-color:#84adff;box-shadow:0 0 0 4px var(--brand-ring)}
@@ -224,6 +225,8 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .checkin-pill.todo{background:#fff4e5;color:#b54708}
 .checkin-pill.none{background:#f2f4f7;color:#667085}
 .checkin-pill.error{background:#fef3f2;color:#b42318}
+.checkin-pill.unknown{background:#f2f4f7;color:#667085}
+.acc-quota-fetch{font-size:10.5px;color:var(--muted);margin-top:6px;line-height:1.5}
 .acc-usage-brief{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border-radius:9px;background:#f8fafc;border:1px solid #eef1f5;font-size:11.5px;color:var(--muted)}
 .acc-usage-brief b{color:#344054;font-size:13px;font-variant-numeric:tabular-nums}
 .acc-usage-brief small{margin-left:auto;font-size:11px}
@@ -827,11 +830,19 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     $('#sideVersion').textContent = 'v' + ov.version + ' · 已运行 ' + fmtDuration(ov.uptimeSec * 1000);
     const base = location.origin + '/v1';
     const gw = ov.gateway || {};
+    const pool = ov.accountSummary || {};
+    const usable = Number(pool.usable ?? ov.counts.enabledAccounts) || 0;
+    const cooling = Number(pool.coolingDown ?? ov.counts.activeCooldowns ?? 0) || 0;
+    const manual = Number(pool.manualVerification ?? 0) || 0;
+    const poolAlert = pool.allUnavailable
+      ? '<div class="alert danger" style="margin-bottom:14px">账号池当前全部不可用：' + esc(pool.total || ov.counts.accounts) + ' 个账号没有可用通道，请立即检查「账号池」与「风控中心」。</div>'
+      : ((cooling || manual) ? '<div class="alert warn" style="margin-bottom:14px">账号池有异常：可用 ' + esc(usable) + ' / ' + esc(pool.total || ov.counts.accounts) + '，冷却 ' + esc(cooling) + '，验证挂起 ' + esc(manual) + '。</div>' : '');
     c.innerHTML = `
+      ${poolAlert}
       <div class="grid stats">
         <div class="card stat-card">
           <div class="stat-top"><span class="label">豆包账号</span><span class="stat-icon green">${icon('accounts')}</span></div>
-          <div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 / 总数</div></div>
+          <div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 ${ov.counts.enabledAccounts} / ${ov.counts.accounts} · 可用 ${usable} · 冷却 ${cooling} · 验证 ${manual}</div></div>
         </div>
         <div class="card stat-card">
           <div class="stat-top"><span class="label">网关 API 密钥</span><span class="stat-icon">${icon('keys')}</span></div>
@@ -892,6 +903,8 @@ dcd doctor</div>
       else if (ck.ok) { status = 'todo'; pillText = '今日未签到' + (ck.rewardAmount ? ' · +' + fmtInt(ck.rewardAmount) : ''); }
       else if (ck.authInvalid) { status = 'error'; pillText = '登录态失效'; pillTitle = ck.error || ''; }
       else { status = 'error'; pillText = '签到异常'; pillTitle = ck.error || ''; }
+    } else if (o) {
+      status = 'unknown'; pillText = '签到未刷新'; pillTitle = '点击卡片右上角刷新可读取今日签到状态';
     }
     return { o, quotaOk, total: quotaOk ? o.totalRemaining : null, summaries: quotaOk ? (o.summaries || []) : [], planName: o?.planName || '', status, pillText, pillTitle };
   }
@@ -974,9 +987,10 @@ dcd doctor</div>
       const quotaKnown = partsList.filter((x) => x.p.quotaOk);
       const quotaTotal = quotaKnown.reduce((sum, x) => sum + (Number(x.p.total) || 0), 0);
       const checkedCount = partsList.filter((x) => x.p.status === 'done').length;
+      const checkinKnown = partsList.filter((x) => ['done', 'todo', 'none', 'error'].includes(x.p.status)).length;
       $('#accSummary', c).innerHTML = `
-        <div class="acc-sum-item" title="所有账号当前可用额度之和"><div><div class="k">可用额度合计</div><div class="v">${quotaKnown.length ? fmtInt(quotaTotal) : '—'}<small> 积分 · ${quotaKnown.length}/${list.length} 个账号</small></div></div><div class="stat-icon brand">${icon('chart', 'sm')}</div></div>
-        <div class="acc-sum-item" title="今日已完成签到的账号数"><div><div class="k">今日已签到</div><div class="v">${checkedCount}<small> / ${list.length}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
+        <div class="acc-sum-item" title="所有账号最近一次持久化额度快照之和"><div><div class="k">可用额度合计</div><div class="v">${quotaKnown.length ? fmtInt(quotaTotal) : '—'}<small> 积分 · ${quotaKnown.length}/${list.length} 个账号</small></div></div><div class="stat-icon brand">${icon('chart', 'sm')}</div></div>
+        <div class="acc-sum-item" title="今日已完成签到的账号数（数据来自最近一次显式刷新）"><div><div class="k">今日已签到</div><div class="v">${checkinKnown ? checkedCount : '—'}<small> / ${checkinKnown || list.length}${checkinKnown && checkinKnown < list.length ? ' · 部分未刷新' : (checkinKnown ? '' : ' · 未刷新')}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">全部账号</div><div class="v">${list.length}</div></div><div class="stat-icon brand">${icon('accounts', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">启用 / 停用</div><div class="v">${enabled}<small> / ${list.length - enabled}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">登录态正常</div><div class="v">${sessionOk}<small> / ${list.length}</small></div></div><div class="stat-icon warn">${icon('qr', 'sm')}</div></div>
@@ -1022,12 +1036,13 @@ dcd doctor</div>
                 <div class="acc-quota-main">
                   <div class="acc-quota-label"><span class="dot"></span>可用额度</div>
                   <div class="acc-quota-value">${qp.quotaOk ? fmtInt(qp.total) + '<small>积分</small>' : '暂不可用'}</div>
-                  <div class="acc-quota-sub">${subHtml || (qp.quotaOk ? '<span>暂无套餐分项</span>' : `<span>${esc(qp.o?.quotaError || '正在读取…')}</span>`)}</div>
+                  <div class="acc-quota-sub">${subHtml || (qp.quotaOk ? '<span>暂无套餐分项</span>' : `<span>${esc(qp.o ? (qp.o.quotaError || '额度读取失败') : '尚未刷新 · 点右上角刷新')}</span>`)}</div>
                 </div>
                 <div class="acc-quota-side">
                   <span class="checkin-pill ${qp.status}" title="${esc(qp.pillTitle)}">${esc(qp.pillText)}</span>
                 </div>
-              </div>`;
+              </div>
+              ${qp.o?.fetchedAt ? `<div class="acc-quota-fetch">快照时间 ${esc(fmtTime(qp.o.fetchedAt))}</div>` : ''}`;
             })()}
             <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${cooldownHtml}</div>
             <div class="acc-usage-brief"><span>Token 消耗（估算）</span><b>${fmtInt(a.usage?.totals?.totalTokens || 0)}</b><small>${fmtInt(a.usage?.totals?.requests || 0)} 次成功请求</small></div>
@@ -1382,6 +1397,16 @@ dcd doctor</div>
                     <div class="input-suffix"><input id="cfgKeepalive" type="number" min="0" max="300000" step="500" value="${esc(num(gw.streamKeepaliveMs, 15000))}"><span>ms</span></div>
                     <div class="help">流式响应长时间无输出时发送 : keepalive 心跳；0 表示关闭心跳。</div>
                   </div>
+                  <div class="field">
+                    <label for="cfgFirstByteTimeout">首包/首事件超时</label>
+                    <div class="input-suffix"><input id="cfgFirstByteTimeout" type="number" min="0" max="600" step="1" value="${esc(num(gw.firstByteTimeoutSec, 45))}"><span>秒</span></div>
+                    <div class="help">单个账号超过该时间没有任何响应事件即中止并切换下一个账号；0 表示不限制。非流式请求按整次请求耗时计算。</div>
+                  </div>
+                  <div class="field">
+                    <label for="cfgStreamIdleTimeout">流式空闲超时</label>
+                    <div class="input-suffix"><input id="cfgStreamIdleTimeout" type="number" min="0" max="600" step="1" value="${esc(num(gw.streamIdleTimeoutSec, 60))}"><span>秒</span></div>
+                    <div class="help">流式已开始输出后，事件间超过该时间仍无新事件则中止当前账号并切换下一个账号；0 表示不限制。</div>
+                  </div>
                   <div class="switch-row"><div><div class="sw-title">Chat 流式附带 usage 统计</div><div class="sw-desc">仅影响 /v1/chat/completions 流式响应：开启后末尾追加一个只含 usage 的统计分片（类似 stream_options.include_usage），方便客户端统计 token；部分客户端可能不识别该分片，默认关闭。Responses / Anthropic 协议不受影响。</div></div><label class="switch"><input type="checkbox" id="cfgIncludeUsage" ${on(gw.chatStreamIncludeUsage, false) ? 'checked' : ''} aria-label="Chat 流式附带 usage 统计"></label></div>
                 </div>
               </div>
@@ -1407,6 +1432,11 @@ dcd doctor</div>
                       <label for="cfgMaxAttempts">单请求最大尝试账号数</label>
                       <div class="input-suffix"><input id="cfgMaxAttempts" type="number" min="0" max="100" step="1" value="${esc(num(gw.maxAccountAttempts, 0))}"><span>个</span></div>
                       <div class="help">0 表示不限制，按可用账号持续故障切换。</div>
+                    </div>
+                    <div class="field">
+                      <label for="cfgZeroQuotaWeight">零额度账号权重（balanced）</label>
+                      <div class="input-suffix"><input id="cfgZeroQuotaWeight" type="number" min="0" max="20" step="0.1" value="${esc(num(gw.zeroQuotaWeight, 0.1))}"><span>权重</span></div>
+                      <div class="help">额度均衡策略下已知剩余额度为 0 的账号权重。默认 0.1 仅兜底；调高后无订阅但仍可聊天的账号也会参与轮转。</div>
                     </div>
                     <div class="field">
                       <label for="cfgCooldownSec">限流冷却基准时间</label>
@@ -1592,9 +1622,10 @@ dcd doctor</div>
         profile: $('#cfgProfile', c).value, fallbackProfiles: $$('.cfgFallback:checked', c).map((x) => x.value), timeoutSec: Number($('#cfgTimeout', c).value),
         streamEnabled: $('#cfgStreamEnabled', c).checked, nonStreamEnabled: $('#cfgNonStreamEnabled', c).checked,
         streamKeepaliveMs: Number($('#cfgKeepalive', c).value), chatStreamIncludeUsage: $('#cfgIncludeUsage', c).checked,
+        firstByteTimeoutSec: Number($('#cfgFirstByteTimeout', c).value), streamIdleTimeoutSec: Number($('#cfgStreamIdleTimeout', c).value),
         routingStrategy: $('#cfgRoutingStrategy', c).value, failoverEnabled: $('#cfgFailoverEnabled', c).checked,
         sessionStickyEnabled: $('#cfgSessionSticky', c).checked, contextReuseEnabled: $('#cfgContextReuse', c).checked,
-        maxAccountAttempts: Number($('#cfgMaxAttempts', c).value), cooldownSec: Number($('#cfgCooldownSec', c).value),
+        maxAccountAttempts: Number($('#cfgMaxAttempts', c).value), zeroQuotaWeight: Number($('#cfgZeroQuotaWeight', c).value), cooldownSec: Number($('#cfgCooldownSec', c).value),
         accountMinIntervalMs: Number($('#cfgAccountMinInterval', c).value),
         enableResponses: $('#cfgEnableResponses', c).checked, enableChatCompletions: $('#cfgEnableChat', c).checked, enableAnthropic: $('#cfgEnableAnthropic', c).checked,
         maxBodyMb: Number($('#cfgMaxBodyMb', c).value),
@@ -1623,33 +1654,169 @@ dcd doctor</div>
     if (!models?.length) { try { const r = await api('/models'); models = r.models || []; state.models = models; } catch { models = []; } }
     const defaultModel = state.overview?.gateway?.defaultModel || models[0]?.id || '';
     const selectedModel = models.some((m) => m.id === defaultModel) ? defaultModel : (models[0]?.id || '');
+    const gw = state.overview?.gateway || {};
+    const protocolOptions = [
+      ['openai-chat-completions', 'OpenAI Chat Completions', '/v1/chat/completions'],
+      ['openai-responses', 'OpenAI Responses', '/v1/responses'],
+      ['anthropic-messages', 'Anthropic Messages', '/v1/messages'],
+    ];
     c.innerHTML = `
       <div class="grid two-even">
         <div class="card">
-          <div class="card-head"><div><h2>发送真实测试消息</h2><div class="desc">会真实调用云端模型并计入限流/账号统计</div></div></div>
+          <div class="card-head"><div><h2>真实协议测试</h2><div class="desc">通过本机网关真实 /v1 端点发起请求，完整经过鉴权、账号池路由与协议层，会计入账号统计和限流；支持系统提示词、三种协议和 SSE 流式。</div></div></div>
           <form id="testForm" class="stack">
-            <div class="field"><label>模型</label>${comboboxHtml('testModel', models, selectedModel, models.length ? '选择测试模型…' : '（未读取到模型，请先配置账号）')}</div>
-            <div class="field"><label for="testMessage">消息内容</label><textarea id="testMessage" placeholder="你好，请用一句话介绍自己">你好，请用一句话介绍自己</textarea></div>
-            <div class="row"><button class="btn primary" type="submit" id="testSendBtn">${icon('test', 'sm')}发送测试</button><span class="muted small">使用当前默认账号池路由</span></div>
+            <div class="form-grid">
+              <div class="field"><label for="testProtocol">协议端点</label><select id="testProtocol">${protocolOptions.map(([v, l, ep]) => `<option value="${v}">${l} · ${ep}</option>`).join('')}</select></div>
+              <div class="field"><label>模型</label>${comboboxHtml('testModel', models, selectedModel, models.length ? '选择测试模型…' : '（未读取到模型，请先配置账号）')}</div>
+            </div>
+            <div class="field"><label for="testSystem">系统提示词（可选）</label><textarea id="testSystem" style="min-height:76px" placeholder="例如：你是一个简洁的中文助手，回答不超过一句话"></textarea></div>
+            <div class="field"><label for="testMessage">用户消息</label><textarea id="testMessage" placeholder="你好，请用一句话介绍自己">你好，请用一句话介绍自己</textarea></div>
+            <div class="row">
+              <label class="chip-check"><input type="checkbox" id="testStream" checked> 流式输出（SSE 实时渲染）</label>
+              <span class="muted small">当前路由 ${esc(gw.routingStrategy || '—')} · 超时 ${esc(String(gw.timeoutSec ?? 0))}s · 账号池统一调度</span>
+            </div>
+            <div class="row"><button class="btn primary" type="submit" id="testSendBtn">${icon('test', 'sm')}发送测试</button><button class="btn" type="button" id="testClearBtn">清空结果</button><span class="muted small">Ctrl / ⌘ + Enter 发送</span></div>
           </form>
         </div>
         <div class="card">
-          <div class="card-head"><div><h2>响应</h2><div class="desc">测试结果直接展示在下方</div></div></div>
+          <div class="card-head"><div><h2>响应结果</h2><div class="desc">展示协议、HTTP 状态、账号通道、耗时、Token usage 与原始返回</div></div><div class="row"><button class="btn sm" id="testCopyBtn" type="button" disabled>${icon('copy', 'sm')}复制文本</button></div></div>
+          <div id="testMeta" class="response-meta"></div>
           <div id="testResult" class="result-box empty">还没有测试结果</div>
+          <details id="testRawWrap" class="details-card" style="margin-top:12px;display:none">
+            <summary>原始响应（JSON / SSE） <span class="chev">${icon('chevron', 'sm')}</span></summary>
+            <div class="details-body"><pre id="testRaw" class="codebox" style="max-height:300px;margin:0;overflow:auto"></pre></div>
+          </details>
         </div>
       </div>`;
     initCombobox($('#testForm', c), models, { allowCustom: false });
-    $('#testForm', c).addEventListener('submit', async (e) => {
-      e.preventDefault(); const model = $('#testModel', c).value; const message = $('#testMessage', c).value.trim(); if (!message) return;
-      const btn = $('#testSendBtn', c); const box = $('#testResult', c); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 请求中';
-      box.className = 'result-box empty'; box.textContent = '等待模型返回…';
-      try {
-        const r = await api('/test', { method: 'POST', body: { model, message } });
-        box.className = 'result-box';
-        box.innerHTML = '<div class="response-meta"><span class="badge ok">成功</span>' + (r.durationMs != null ? '<span class="badge">' + esc(fmtDuration(r.durationMs)) + '</span>' : '') + (r.meta?.profile ? '<span class="badge">通道 ' + esc(r.meta.profile) + '</span>' : '') + (r.meta?.accountLabel ? '<span class="badge">账号 ' + esc(r.meta.accountLabel) + '</span>' : '') + '</div><div>' + esc(r.text || '（空响应）') + '</div>';
-      } catch (err) { box.className = 'result-box'; box.innerHTML = '<div class="alert danger">测试失败：' + esc(err.message || err) + '</div>'; }
-      finally { btn.disabled = false; btn.innerHTML = icon('test', 'sm') + '发送测试'; }
+    const form = $('#testForm', c), msgEl = $('#testMessage', c), sysEl = $('#testSystem', c), streamEl = $('#testStream', c), protoEl = $('#testProtocol', c);
+    const btn = $('#testSendBtn', c), box = $('#testResult', c), metaEl = $('#testMeta', c), rawWrap = $('#testRawWrap', c), rawEl = $('#testRaw', c), copyBtn = $('#testCopyBtn', c), clearBtn = $('#testClearBtn', c);
+    let currentText = '';
+    function setBusy(on) {
+      btn.disabled = on;
+      btn.innerHTML = on ? '<span class="spinner"></span> 请求中' : icon('test', 'sm') + '发送测试';
+    }
+    function resetResult() {
+      currentText = '';
+      box.className = 'result-box empty'; box.textContent = '还没有测试结果';
+      metaEl.innerHTML = ''; rawWrap.style.display = 'none'; rawEl.textContent = ''; copyBtn.disabled = true;
+    }
+    function metaBadge(text, cls = '') { return '<span class="badge ' + cls + '">' + esc(text) + '</span>'; }
+    function paintMeta(data) {
+      const u = data.usage;
+      const badges = [];
+      badges.push(metaBadge(data.ok ? '成功' : '失败', data.ok ? 'ok' : 'danger'));
+      if (data.status) badges.push(metaBadge('HTTP ' + data.status));
+      badges.push(metaBadge(data.label || data.protocol || '协议测试'));
+      if (data.endpoint) badges.push(metaBadge(data.endpoint));
+      badges.push(metaBadge(data.stream ? 'SSE 流式' : '非流式'));
+      const model = data.model || data.meta?.model || '';
+      if (model) badges.push(metaBadge('模型 ' + model));
+      if (data.meta?.profile) badges.push(metaBadge('通道 ' + data.meta.profile));
+      if (data.meta?.accountLabel) badges.push(metaBadge('账号 ' + data.meta.accountLabel));
+      if (data.meta?.fallbackFrom) badges.push(metaBadge('降级自 ' + data.meta.fallbackFrom, 'warn'));
+      if (data.durationMs != null) badges.push(metaBadge(fmtDuration(data.durationMs)));
+      if (u) {
+        const total = u.totalTokens != null ? u.totalTokens : ((u.promptTokens || 0) + (u.completionTokens || 0));
+        const detail = (u.promptTokens != null || u.completionTokens != null) ? '（' + fmtInt(u.promptTokens || 0) + ' → ' + fmtInt(u.completionTokens || 0) + '）' : '';
+        badges.push(metaBadge('Token ' + fmtInt(total) + detail + (u.estimated ? ' 估算' : '')));
+      }
+      metaEl.innerHTML = badges.join('');
+      const raw = data.raw || '';
+      if (raw) { rawEl.textContent = raw; rawWrap.style.display = ''; } else { rawWrap.style.display = 'none'; rawEl.textContent = ''; }
+      copyBtn.disabled = !currentText;
+    }
+    function showError(message, data = {}) {
+      box.className = 'result-box';
+      box.innerHTML = '<div class="alert danger">测试失败：' + esc(message) + '</div>' + (currentText ? '<div style="margin-top:10px">' + esc(currentText) + '</div>' : '');
+      paintMeta({ ...data, ok: false, error: { message } });
+    }
+    async function runTest(payload) {
+      const started = performance.now();
+      const res = await fetch('/api/admin/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+      if (res.status === 401) { showLogin(); throw new Error('登录已过期，请重新登录'); }
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('text/event-stream')) {
+        let data = null;
+        try { data = await res.json(); } catch { data = null; }
+        if (!res.ok || !data?.ok) {
+          const msg = data?.error?.message || data?.message || ('HTTP ' + res.status);
+          showError(msg, { ...(data || {}), status: data?.status || res.status, durationMs: data?.durationMs ?? Math.round(performance.now() - started) });
+          return;
+        }
+        currentText = String(data.text || '');
+        box.className = 'result-box'; box.textContent = currentText || '（空响应）';
+        paintMeta(data);
+        return;
+      }
+      currentText = '';
+      box.className = 'result-box'; box.textContent = '';
+      metaEl.innerHTML = metaBadge('SSE 连接中…', 'brand');
+      rawWrap.style.display = 'none'; rawEl.textContent = ''; copyBtn.disabled = true;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '', rawBuffer = '', doneData = null;
+      const handleEvent = (evt) => {
+        if (evt.type === 'start') {
+          metaEl.innerHTML = [metaBadge('连接中', 'brand'), metaBadge(evt.label || evt.protocol), metaBadge(evt.endpoint), metaBadge('SSE 流式')].join('');
+        } else if (evt.type === 'delta') {
+          currentText += evt.text || '';
+          box.textContent = currentText;
+        } else if (evt.type === 'done') {
+          doneData = evt;
+        }
+      };
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        if (rawBuffer.length < 20000) rawBuffer += chunk;
+        buffer += chunk;
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop() || '';
+        for (const block of blocks) {
+          for (const line of block.split(/\r?\n/)) {
+            if (!line.startsWith('data:')) continue;
+            try { handleEvent(JSON.parse(line.slice(5).trimStart())); } catch { /* ignore malformed event */ }
+          }
+        }
+      }
+      if (doneData) {
+        if (doneData.text && doneData.text.length >= currentText.length) currentText = doneData.text;
+        if (doneData.raw) rawBuffer = doneData.raw;
+        if (!doneData.ok) {
+          showError(doneData.error?.message || '流式响应失败', { ...doneData, raw: rawBuffer });
+        } else {
+          box.className = 'result-box'; box.textContent = currentText || '（空响应）';
+          paintMeta({ ...doneData, raw: rawBuffer || doneData.raw || '' });
+        }
+      } else {
+        showError('连接已结束，但未收到 done 事件', { stream: true, raw: rawBuffer, durationMs: Math.round(performance.now() - started) });
+      }
+    }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const message = msgEl.value.trim();
+      if (!message) { toast('请输入测试消息', true); return; }
+      const payload = {
+        model: $('#testModel', c).value,
+        protocol: protoEl.value,
+        system: sysEl.value.trim(),
+        message,
+        stream: streamEl.checked,
+      };
+      setBusy(true); clearBtn.disabled = true;
+      currentText = '';
+      box.className = 'result-box empty'; box.textContent = '等待网关返回…'; metaEl.innerHTML = metaBadge('请求中…', 'brand'); rawWrap.style.display = 'none'; copyBtn.disabled = true;
+      try { await runTest(payload); }
+      catch (err) { showError(String(err?.message || err)); }
+      finally { setBusy(false); clearBtn.disabled = false; }
     });
+    [msgEl, sysEl].forEach((el) => el.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); form.requestSubmit(); }
+    }));
+    clearBtn.addEventListener('click', () => { resetResult(); toast('已清空结果'); });
+    copyBtn.addEventListener('click', () => { if (currentText) copyText(currentText); });
   }
 
   async function renderRisk(c) {

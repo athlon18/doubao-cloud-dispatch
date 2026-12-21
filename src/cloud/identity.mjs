@@ -223,6 +223,40 @@ export function publicIdentity(raw) {
 }
 
 /**
+ * 读取运行宿主机的真实 Mac 设备标识（由实机 sdk_storage/common.db 导出，放在网关环境变量）。
+ * 同一台 Mac 上切换不同豆包账号时，官方客户端复用同一个 device_id/iid；账号身份若仍带
+ * 扫码时临时生成的新设备号，会被上游判为异常设备并返回 710022004。
+ */
+export function resolveTrustedMacHostIdentity(env = process.env) {
+  const deviceId = clean(env?.DCD_MAC_DEVICE_ID, 64);
+  if (!/^\d{8,32}$/.test(deviceId)) return null;
+  const iid = clean(env?.DCD_MAC_IID, 64);
+  return { deviceId, ...(/^\d{8,32}$/.test(iid) ? { iid } : {}) };
+}
+
+/** 将 Mac 账号身份对齐到可信宿主机设备；非 Mac 身份或未配置宿主机标识时原样返回。 */
+export function applyTrustedMacHostIdentity(raw, { env = process.env } = {}) {
+  let identity;
+  try { identity = normalizeAccountIdentity(raw); } catch { return { identity: null, changed: false }; }
+  if (!identity) return { identity: null, changed: false };
+  if (identity.surface !== 'mac-client') return { identity, changed: false };
+  const host = resolveTrustedMacHostIdentity(env);
+  if (!host) return { identity, changed: false };
+  const next = {
+    ...identity,
+    deviceId: host.deviceId,
+    teaUuid: host.deviceId,
+    fp: 'verify_' + host.deviceId,
+    ...(host.iid ? { iid: host.iid } : {}),
+  };
+  const changed = next.deviceId !== identity.deviceId
+    || next.teaUuid !== identity.teaUuid
+    || next.fp !== identity.fp
+    || (next.iid || '') !== (identity.iid || '');
+  return { identity: normalizeAccountIdentity(next), changed };
+}
+
+/**
  * 给旧账号补全持久化的 web_id / tea_uuid（只补一次，由 store 落盘）。
  * 返回 { identity, changed }，不修改原对象。
  */
@@ -235,9 +269,17 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
     if (identity[key] !== value) { identity[key] = value; changed = true; }
   };
   if (String(identity.surface || '').endsWith('-client') && identity.deviceId) {
+    if (identity.surface === 'mac-client') {
+      const host = resolveTrustedMacHostIdentity(env);
+      if (host) {
+        set('deviceId', host.deviceId);
+        if (host.iid) set('iid', host.iid);
+      }
+    }
     if (!identity.webId) set('webId', genNumericId(19));
     // PC 客户端 tea_uuid 与 device_id 同源；旧回填曾把 tea_uuid 设成 iid，这里一并纠正。
     set('teaUuid', identity.deviceId);
+    if (identity.surface === 'mac-client') set('fp', 'verify_' + identity.deviceId);
     if (!identity.webTabId) set('webTabId', crypto.randomUUID());
     if (!identity.browserLanguage) set('browserLanguage', 'zh-CN');
     const meta = CLIENT_SURFACES[identity.surface];

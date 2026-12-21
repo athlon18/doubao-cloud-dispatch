@@ -135,12 +135,15 @@ const CONFIG_FLAG_MAP = {
   'stream-enabled': ['streamEnabled', 'bool'],
   'non-stream-enabled': ['nonStreamEnabled', 'bool'],
   'stream-keepalive-ms': ['streamKeepaliveMs', 'number'],
+  'first-byte-timeout-sec': ['firstByteTimeoutSec', 'number'],
+  'stream-idle-timeout-sec': ['streamIdleTimeoutSec', 'number'],
   'chat-stream-include-usage': ['chatStreamIncludeUsage', 'bool'],
   'routing-strategy': ['routingStrategy', 'string'],
   'failover-enabled': ['failoverEnabled', 'bool'],
   'session-sticky-enabled': ['sessionStickyEnabled', 'bool'],
   'context-reuse-enabled': ['contextReuseEnabled', 'bool'],
   'max-account-attempts': ['maxAccountAttempts', 'number'],
+  'zero-quota-weight': ['zeroQuotaWeight', 'number'],
   'cooldown-sec': ['cooldownSec', 'number'],
   'account-min-interval-ms': ['accountMinIntervalMs', 'number'],
   'enable-responses': ['enableResponses', 'bool'],
@@ -468,8 +471,9 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
         stdout(`profile: ${cfg.profile}`);
         stdout(`fallbackProfiles: ${(cfg.fallbackProfiles || []).join(',') || '(default chain)'}`);
         stdout(`timeoutSec: ${cfg.timeoutSec}`);
+        stdout(`firstByteTimeoutSec: ${cfg.firstByteTimeoutSec}  streamIdleTimeoutSec: ${cfg.streamIdleTimeoutSec}`);
         stdout(`streamEnabled: ${cfg.streamEnabled !== false}  nonStreamEnabled: ${cfg.nonStreamEnabled !== false}  streamKeepaliveMs: ${cfg.streamKeepaliveMs}  chatStreamIncludeUsage: ${cfg.chatStreamIncludeUsage === true}`);
-        stdout(`routingStrategy: ${cfg.routingStrategy}  sessionSticky: ${cfg.sessionStickyEnabled !== false}  contextReuse: ${cfg.contextReuseEnabled !== false}  failoverEnabled: ${cfg.failoverEnabled !== false}  maxAccountAttempts: ${cfg.maxAccountAttempts}  cooldownSec: ${cfg.cooldownSec}  accountMinIntervalMs: ${cfg.accountMinIntervalMs}`);
+        stdout(`routingStrategy: ${cfg.routingStrategy}  zeroQuotaWeight: ${cfg.zeroQuotaWeight}  sessionSticky: ${cfg.sessionStickyEnabled !== false}  contextReuse: ${cfg.contextReuseEnabled !== false}  failoverEnabled: ${cfg.failoverEnabled !== false}  maxAccountAttempts: ${cfg.maxAccountAttempts}  cooldownSec: ${cfg.cooldownSec}  accountMinIntervalMs: ${cfg.accountMinIntervalMs}`);
         stdout(`protocols: responses=${cfg.enableResponses !== false} chat=${cfg.enableChatCompletions !== false} anthropic=${cfg.enableAnthropic !== false}`);
         stdout(`maxBodyMb: ${cfg.maxBodyMb}`);
       }
