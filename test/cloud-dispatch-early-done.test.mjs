@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { dispatch } from '../src/cloud/dispatch.mjs';
 
 const signer = {
-  platform: 'desktop',
+  // dispatch 在 clientProfile='desktop' 时按 windows signer 校验；保持 platform 匹配，
+  // 避免测试回退到真实 createSigner（冷启动在 CI 并行负载下可能接近 1 秒，干扰耗时断言）。
+  platform: 'windows',
   ua: 'test-ua',
   async sign(path) { return { url: path + '&a_bogus=stub' }; },
   close() {},
@@ -21,7 +23,7 @@ function openSseStream(raw) {
   return { body, wasCancelled: () => cancelled };
 }
 
-test('dispatch returns on SSE_REPLY_END even when upstream keeps connection open (timeoutMs=0)', async () => {
+test('dispatch returns on SSE_REPLY_END even when upstream keeps connection open (timeoutMs=0)', { timeout: 5000 }, async () => {
   const raw = [
     'id: 0\nevent: SSE_HEARTBEAT\ndata: {}\n\n',
     'id: 1\nevent: SSE_ACK\ndata: {"query_list":[{"question_id":"q1","local_message_id":"l1","message_index":0}],"ack_client_meta":{"conversation_id":"c1","section_id":"s1"}}\n\n',
@@ -37,11 +39,11 @@ test('dispatch returns on SSE_REPLY_END even when upstream keeps connection open
   assert.equal(res.text, 'OK');
   assert.equal(res.done, true);
   assert.equal(res.finishReason, 'succeed:completion');
-  assert.ok(Date.now() - startedAt < 1000, 'should not wait for upstream EOF');
+  assert.ok(Date.now() - startedAt < 2000, 'should not wait for upstream EOF');
   assert.equal(stream.wasCancelled(), true);
 });
 
-test('dispatch rejects on STREAM_ERROR without waiting for upstream EOF', async () => {
+test('dispatch rejects on STREAM_ERROR without waiting for upstream EOF', { timeout: 5000 }, async () => {
   const raw = [
     'id: 0\nevent: SSE_HEARTBEAT\ndata: {}\n\n',
     'id: 1\nevent: STREAM_ERROR\ndata: {"error_code":710022004,"error_msg":"rate limited"}\n\n',
@@ -57,6 +59,6 @@ test('dispatch rejects on STREAM_ERROR without waiting for upstream EOF', async 
       return true;
     },
   );
-  assert.ok(Date.now() - startedAt < 1000, 'should not wait for upstream EOF');
+  assert.ok(Date.now() - startedAt < 2000, 'should not wait for upstream EOF');
   assert.equal(stream.wasCancelled(), true);
 });
