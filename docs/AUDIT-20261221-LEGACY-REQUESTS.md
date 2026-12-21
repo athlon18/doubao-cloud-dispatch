@@ -54,3 +54,8 @@
 - 上文 15:45 的端状态矩阵保留为历史快照。后续已完成 **Windows 2.40.20 官方客户端资源只读核对**：安装包内置 runtime 3.49.14、gecko 热更新 runtime 3.50.3（更新包 1.0.12.5243）、Chromium 147.0.7727.149；未完成真实 Windows 线上聊天验收，因此状态为 `resource-inspected`，不是 `verified-live`。
 - 新增统一桌面适配器：`windows-client` → `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`），`mac-client` → `mac:samantha`；传统无身份 `desktop` 分支继续保留为 `desktop:work` legacy。
 - 版本画像按 `surface` 隔离（`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json`，旧通用文件只兼容 Mac）；Mac 当前 hot_fix/gecko 资源已到 3.50.7；`detectVersionDrift` 按端计算；管理后台概览新增桌面适配器矩阵。完整证据、升级 Runbook 与未验证项见 [`desktop-client-adapters.md`](desktop-client-adapters.md)。
+
+## 7. 2026-12-21 真机验收更新
+
+- 上文 Windows `resource-inspected` 为当轮历史状态。随后已用 Windows 3080 官方客户端真实 `Profile 2` Cookie 与 `sdk_storage` 设备标识，经 `win:samantha` 完成 `/samantha/chat/completion` 线上验收（`ok=true`、文本“正常”、runtime `3.50.3` 来源 `hot-update`）；Mac 也已用本机官方客户端真实 Cookie 与设备标识完成 `2.41.14 / 3.50.7` 线上验收（来源 `hot-update`）。
+- 两端 `verification` 均更新为 `live-verified`；未做官方客户端抓包逐字节比对、Windows 账号尚未导入生产网关账号池等边界，以 [`desktop-client-adapters.md`](desktop-client-adapters.md) 第 2.2 与第 5 节为准。

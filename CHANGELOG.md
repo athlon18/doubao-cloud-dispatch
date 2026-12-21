@@ -23,8 +23,9 @@
 - `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md` 增加总览与版本化文档回链。
 - 桌面 Samantha 版本画像按 `surface` 隔离：`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json` 优先，旧 `samantha-hotupdate.json` 只兼容 Mac；`identity` / `protocol` / `version-drift` 两端统一读取动态画像。
 - `channels.mjs` 将 `windows-client` 映射到 `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`）；未绑定身份的传统 `desktop` profile 仍走 `desktop:work`。
-- Mac 静态兜底基线更新为 `3.50.7`（2026-12-21 晚些时候 hot_fix/gecko 热更新实测版本）；Windows 静态基线保持 `2.40.20 / 3.50.3`，标注为 `resource-inspected`。
+- Mac 静态兜底基线更新为 `3.50.7`（2026-12-21 晚些时候 hot_fix/gecko 热更新实测版本）；Windows 静态基线保持 `2.40.20 / 3.50.3`。
 - `detectVersionDrift` 改为按端计算期望 runtime / 画像，避免 Windows 账号被 Mac 清单误判。
+- 两端桌面适配器验证等级更新为 `live-verified`：Windows 2.40.20 / runtime 3.50.3 用 Windows 3080 官方客户端真实 Profile Cookie 与设备标识完成 `/samantha/chat/completion` 线上验收（`ok=true`、文本“正常”、来源 `hot-update`）；Mac 2.41.14 / runtime 3.50.7 用 MacBook Pro 官方客户端真实 Cookie 与设备标识完成线上验收（`hot-update` 自动解析成功）。管理后台徽标显示“实机验证通过”；文档补充真机验收记录与“未做官方抓包逐字节比对 / Windows 账号未导入生产网关账号池”的诚实边界。
 
 ### Verification
 
@@ -33,6 +34,7 @@
 - `npm test`
 - `npm run check:legacy`
 - `npm run desktop:inventory -- --surface windows-client`（3080 本机只读核对：pc 2.40.20 / bundled 3.49.14 / hot-update 3.50.3）
+- **2026-12-21 真机线上验收**：Windows `pc=2.40.20 / runtime=3.50.3 / channel=win` 返回 `ok=true`、`正常`、`samantha`、`hot-update`、`localConversationId` 存在（约 1.4s）；Mac `pc=2.41.14 / runtime=3.50.7 / channel=mac_official` 返回 `ok=true`、`正常`、`samantha`、`hot-update`（由 hot_fix entry-main 自动解析，约 1.95s）。贾维斯部署目录测试 **46/46 通过**、`check:legacy` clean、`check:version` 0 drift。
 - 本轮 Windows 3080 实跑结果：桌面适配器 + 文档定向测试 **41/41 通过**，QR 复测 **7/7 通过**，`npm test` **252 pass / 8 fail**（8 项均为 Windows 无 POSIX 0600 权限位导致 `438 !== 384` 的既有环境断言：`cloud-account-usage`、`cloud-admin-console`、`cloud-failover-p1`、`cloud-mobile-import`、`cloud-mobile-offline`×2、`cloud-sessions`、`cloud-model-catalog`）；`npm run check:version` 在本机因无 `accounts.json` 返回 ENOENT（需在部署账号配置的节点运行）；管理后台本地 HTTP 冒烟 `/admin` 200 且 `/api/admin/overview` 200，概览包含 `desktopAdapters` 且无敏感身份字段。
 
 ## [2026-12-21]

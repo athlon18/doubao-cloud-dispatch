@@ -49,7 +49,7 @@ test('桌面适配器：Windows 本机资源动态发现 runtime 3.51.0 / pc 2.4
     local, 'Doubao', 'User Data', 'gecko_cache', 'hash1', 'desktop2_web_resource', '777_unzip', 'cn', 'apps', 'entry-main',
   );
   writeFile(path.join(geckoEntry, 'main.js'), 'const x={web_package_version:"3.51.0",runtime_version:()=>"3.51.0"};');
-  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: local, DCD_CONFIG_DIR: path.join(dir, 'cfg') };
+  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: local, DCD_CONFIG_DIR: path.join(dir, 'cfg'), DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   clearSamanthaRuntimeCache();
 
   const win = freshClientIdentity('windows-client');
@@ -215,9 +215,9 @@ test('桌面适配器：管理后台概览输出公开版本矩阵，版本漂�
   const mac = overview.adapters.find((a) => a.surface === 'mac-client');
   assert.equal(win.channel, 'win:samantha');
   assert.equal(win.endpoint, '/samantha/chat/completion');
-  assert.equal(win.verification, 'resource-inspected');
+  assert.equal(win.verification, 'live-verified');
   assert.equal(win.effective.runtimeVersion, '3.50.3');
-  assert.equal(mac.verification, 'live-verified-baseline');
+  assert.equal(mac.verification, 'live-verified');
   assert.equal(mac.effective.runtimeVersion, '3.50.7');
   assert.equal(mac.effective.runtimeSource, 'hot-update');
   assert.ok(!JSON.stringify(overview).includes('deviceId'));

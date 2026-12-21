@@ -22,7 +22,7 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: 'desktop:work',
     legacyEndpoint: '/chat/completion',
     legacySigning: 'a_bogus',
-    verification: 'resource-inspected',
+    verification: 'live-verified',
   }),
   'mac-client': Object.freeze({
     surface: 'mac-client',
@@ -36,7 +36,7 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: '',
     legacyEndpoint: '',
     legacySigning: '',
-    verification: 'live-verified-baseline',
+    verification: 'live-verified',
   }),
 });
 
