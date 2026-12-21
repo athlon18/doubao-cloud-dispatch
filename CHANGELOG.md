@@ -13,7 +13,7 @@
 - 文档与契约一致性测试：`test/cloud-mobile-docs.test.mjs`，检查文档入口、版本矩阵关键项、示例 manifest、schema 必填字段与占位符边界。
 - Android 升级预检工具：[`scripts/android-dynamic-upgrade.py`](scripts/android-dynamic-upgrade.py)，对比新 APK 元数据、`libmetasec_ml.so` 哈希与 dex 类闭包，按显式 offset/bootstrap 生成 `candidate_unverified` 私有 manifest 与报告（自动忽略过期 `native.entry`）；新增 `test/cloud-android-dynamic-upgrade.test.mjs`。
 - **桌面客户端适配器**：[`src/cloud/desktop-adapters.mjs`](src/cloud/desktop-adapters.mjs) 统一 Windows / macOS 官方客户端的 surface、channel、endpoint、transport 与版本画像；新增 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md)、[`scripts/desktop-client-inventory.mjs`](scripts/desktop-client-inventory.mjs)（`npm run desktop:inventory`）与 `test/cloud-desktop-adapters.test.mjs`。
-- 管理后台概览新增「桌面客户端适配器」面板；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
+- 管理后台概览新增「桌面客户端适配器」面板（`src/admin/desktop-adapters-ui.js`，由 `/admin` 注入并调用概览接口）；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
 
 ### Changed
 

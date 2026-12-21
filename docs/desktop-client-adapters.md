@@ -67,7 +67,7 @@
 - `src/gateway/cloud.mjs`：绑定 `windows-client` 或 `mac-client` 身份的账号均走 Samantha 普通聊天；传统 `profile=desktop` 无身份账号保持工作模式 legacy。
 - `src/cloud/account-request.mjs`：账号元数据查询按 `surface` 返回 `desktop` / `mac` 请求上下文，避免 Windows 账号错误套用 Mac 请求形态。
 - `src/cloud/version-drift.mjs`：版本漂移检测按 `surface` 分别计算期望 runtime / 画像。
-- `src/admin/http.mjs` + `src/admin/ui.html`：`GET /api/admin/overview` 返回 `desktopAdapters`，管理后台概览展示「桌面客户端适配器」矩阵。
+- `src/admin/http.mjs` + `src/admin/desktop-adapters-ui.js`：`GET /api/admin/overview` 返回 `desktopAdapters`，管理后台概览通过独立脚本挂载「桌面客户端适配器」矩阵（`/admin` 响应注入脚本标签，CSP 允许同源脚本）。
 - `scripts/desktop-client-inventory.mjs`（`npm run desktop:inventory`）：本机只读盘点入口，打印脱敏版本/来源摘要。
 
 ## 4. 动态版本解析与同步清单
@@ -143,4 +143,4 @@
 
 - [`SAMANTHA-REQUEST-ALIGNMENT-20261221.md`](SAMANTHA-REQUEST-ALIGNMENT-20261221.md)：Mac 2.41.14 请求对齐历史证据与未验证项。
 - [`AUDIT-20261221-LEGACY-REQUESTS.md`](AUDIT-20261221-LEGACY-REQUESTS.md)：旧请求清理与端状态快照。
-- [`README.md`](../README.md) 与 [`docs/README.md`](README.md)：项目概览与文档索引。
+- [`README.md`](../README.md) 与 [`docs/README.md`](docs/README.md)：项目概览与文档索引。
