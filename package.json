@@ -25,7 +25,8 @@
     "test:live": "DCD_LIVE=1 node --test test/live.test.mjs",
     "fetch-sdk": "node scripts/fetch-sdk.mjs",
     "check:version": "node scripts/check-version-drift.mjs",
-    "check:legacy": "node scripts/check-legacy-requests.mjs"
+    "check:legacy": "node scripts/check-legacy-requests.mjs",
+    "desktop:inventory": "node scripts/desktop-client-inventory.mjs"
   },
   "engines": {
     "node": ">=22"
