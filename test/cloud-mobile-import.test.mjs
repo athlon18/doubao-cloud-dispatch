@@ -109,7 +109,7 @@ test('import capture：iOS bundle 汇总 31 全头、identity、ticketGuard 和 
 
   const file = tmpFile('mobile-ios.json');
   saveMobileOfflineBundle(bundle, { file });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
   const loaded = loadMobileOfflineBundle('ios', { file });
   assert.equal(loaded.ticketGuard.hmacKeyB64, KEY_B64);
   assert.equal(loaded.lastMessageIndex, 8475);

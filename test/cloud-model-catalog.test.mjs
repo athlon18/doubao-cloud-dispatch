@@ -142,5 +142,5 @@ test('createModelCatalogClient offlineOnly 只读内置快照，不发起上游�
   const b = await client.getCatalog();
   assert.equal(fetches, 0);
   assert.equal(b.source, 'bundled-fallback');
-  assert.equal(fs.statSync(cacheFile).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(cacheFile).mode & 0o777), 0o600);
 });
