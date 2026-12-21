@@ -15,12 +15,14 @@
 - **桌面客户端适配器**：[`src/cloud/desktop-adapters.mjs`](src/cloud/desktop-adapters.mjs) 统一 Windows / macOS 官方客户端的 surface、channel、endpoint、transport 与版本画像；新增 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md)、[`scripts/desktop-client-inventory.mjs`](scripts/desktop-client-inventory.mjs)（`npm run desktop:inventory`）与 `test/cloud-desktop-adapters.test.mjs`。
 - 管理后台概览新增「桌面客户端适配器」面板（`src/admin/desktop-adapters-ui.js`，由 `/admin` 注入并调用概览接口）；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
 - **生产 hotfix 回移（`deploy/desktop-adapters-20261221` → `main`）**：账号池新增单账号首包/流式空闲超时（`firstByteTimeoutSec` / `streamIdleTimeoutSec`，超时自动中止当前账号并切换下一个，定时器保持 ref 防止等待期间事件循环提前退出）；均衡路由新增可配置零额度权重（`zeroQuotaWeight`，默认 0.1）；Mac 客户端账号可对齐宿主机可信设备标识（`DCD_MAC_DEVICE_ID` / `DCD_MAC_IID`，规避 710022004 异常设备）；管理后台新增 `account-overview.json` 账号页快照持久化与账号池可用性告警，真实测试升级为 OpenAI Responses / Chat Completions / Anthropic Messages 三协议 + SSE 流式。
+- **Jarvis 版本巡检 Phase 1（`VersionMonitor`）**：新增 [`src/gateway/version-monitor.mjs`](src/gateway/version-monitor.mjs)，随网关进程内定时循环（不使用系统 cron / 个人定时任务），默认 30 分钟周期、60 秒启动延迟，支持 `enabled` / `intervalSec` / `jitterSec` / `cooldownSec` / `startupDelaySec` 配置及 `DCD_VERSION_MONITOR_*` 环境变量；状态原子写入 `version-monitor.json`（目录 `0700` / 文件 `0600`），记录 `lastCheckAt`、版本快照、漂移、版本变化与告警状态，相同告警冷却去重；对比 Windows/Mac 适配器清单、网关 health、账号池可用性与可选客户端公开版本上报。新增管理 API `GET /api/admin/version-monitor`、`POST /api/admin/version-monitor/check`（沿用 admin 会话鉴权）、客户端上报 `POST /api/client/version/report`（严格白名单，拒绝 Cookie/Token/device_id/fp 及未知字段）、管理后台概览「版本巡检」卡片与「立即检查」按钮，以及 `npm run version:monitor:status` / `npm run version:monitor:check` CLI 入口；新增 `test/cloud-version-monitor.test.mjs`（8 项单测）。
 
 ### Changed
 
 - 管理后台配置面板与 `dcd admin` 暴露首包超时、流式空闲超时与零额度权重；账号页重启后直接从快照恢复额度/签到并标注快照时间，未刷新签到不再误报异常。
 - `/api/admin/test` 改为经本机网关三协议端点发起，支持系统提示词、SSE 流式与 usage/原始响应展示；仅带 `x-dcd-admin-test: 1` 的请求返回 `x-dcd-*` 通道元数据，普通 `/v1` 响应头保持不变。
 - Windows 测试兼容：desktop-sync 用例显式隔离 `HOME`/`LOCALAPPDATA`/`DCD_*` 本机环境；冷却台账锁与 `markProfileRateLimited` 拆到轻量 `src/cloud/rate-limit-lock.mjs`，测试子进程不再被动加载 signer→jsdom 导致冷启动超时；bundle lifecycle 的 POSIX `0600` 权限断言在 Windows 按平台跳过。
+- 网关 `createGatewayServer` 创建并启动版本巡检（`server.close` 时停止），新增 `versionMonitor` 返回项与客户端上报路由；`src/admin/store.mjs` 的 `configPaths` 增加 `version-monitor.json`；`src/admin/http.mjs` 注入 `/api/admin/version-monitor-ui.js` 并提供巡检管理路由；`package.json` 增加 `version:monitor:status` / `version:monitor:check` 脚本；`README.md` 补充版本巡检、管理 API、状态文件与环境变量说明。
 
 - `README.md` 增加文档索引入口，并在 iOS / Android 离线签名章节链接到总览、版本化 Runbook 与 manifest schema。
 - `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化、总览链接与升级预检工具说明。
@@ -34,6 +36,7 @@
 
 ### Verification
 
+- **版本巡检 Phase 1（`feat/version-monitor`，基于 `main` `b757db6`）**：`node --test test/cloud-version-monitor.test.mjs` **8/8 通过**（默认配置、无变化快照与 0700/0600 权限、漂移/变化/冷却去重、客户端上报白名单、网关健康/账号池告警、进程内定时循环、admin 鉴权与客户端上报校验、CLI status/check）；全量 `npm test` **277/277 通过**、`npm run check:legacy` 输出 `legacy-request scan clean`、`npm run secret:scan` 输出 `secret-scan: clean`。
 - `node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-android-dynamic-upgrade.test.mjs test/cloud-ios-grace.test.mjs`
 - `node --test test/cloud-desktop-adapters.test.mjs test/cloud-samantha.test.mjs test/cloud-version-drift.test.mjs test/cloud-account-identity.test.mjs test/cloud-protocol.test.mjs`
 - `npm test`

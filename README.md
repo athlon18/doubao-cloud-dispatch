@@ -109,7 +109,7 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 
 | 页签 | 能力 |
 | --- | --- |
-| 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
+| 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计、桌面客户端适配器面板与版本巡检卡片（显示上次/下次检查、版本快照、漂移、告警，支持「立即检查」） |
 | 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、今日签到状态；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与手动「立即签到」入口；后台不再自动签到，以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
 | 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
@@ -119,6 +119,12 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、通道/账号冷却/验证台账；710022004 按通道冷却自动恢复 |
 
 管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
+
+版本巡检接口：
+
+- `GET /api/admin/version-monitor`：查询巡检配置、上次/下次检查时间、版本快照、漂移、告警与客户端上报（沿用管理后台登录会话鉴权）。
+- `POST /api/admin/version-monitor/check`：立即执行一次版本巡检并把状态原子写入 `version-monitor.json`（沿用管理后台登录会话鉴权）。
+- `POST /api/client/version/report`：客户端上报公开版本元数据，字段仅允许 `surface`（`windows-client` / `mac-client`）与 `pcVersion` / `runtimeVersion` / `chromiumVersion` / `channel`；任何 Cookie、Token、`device_id`、`fp`、`iid` 或未知字段都会返回 400。网关配置了 API 密钥时需带标准网关鉴权。
 
 扫码登录接口：
 
@@ -223,6 +229,15 @@ dcd cooldown clear <key|all>
 - `DOUBAO_GATEWAY_MODEL` / `defaultModel` 只决定默认模型，不是白名单；留空时取目录第一项。
 - `fallbackModels` 是模型级排队回退链（最多 20 个，按顺序去重）：主模型返回“前方还有 N 个任务，正在排队中”或同类排队错误时，网关会自动切换到下一个目录内存在的备用模型；不会因为账号限流/人机验证切换模型。Web 管理后台「配置 → 模型与路由」可增删和排序，保存后热生效。
 
+### 版本巡检（VersionMonitor）
+
+网关进程内定时巡检（**不使用系统 cron / 个人定时任务**），随 `createGatewayServer` 启动并在 `server.close` 时停止：
+
+- 默认每 **1800 秒（30 分钟）** 检查一次、启动延迟 **60 秒**，支持 `enabled` / `intervalSec` / `jitterSec`（默认 30 秒随机加到周期间隔）/ `cooldownSec`（默认 1800 秒，相同告警冷却去重）/ `startupDelaySec` 配置；环境变量见下方 `DCD_VERSION_MONITOR_*`。
+- 每次检查记录 `lastCheckAt`、版本快照（网关版本、health、账号池可用性、Windows/Mac 适配器基线与当前清单/本机版本、客户端上报）、`drifts`（清单不一致、本机版本/客户端上报与清单漂移、网关健康异常、账号池全不可用/人工验证挂起）、`changes`（与上次快照相比的版本变化）与告警状态（相同告警 key 在冷却期内只记录 `suppressedCount`，不重复告警）。
+- 状态文件为 `<configDir>/version-monitor.json`，目录 `0700` / 文件 `0600`，临时文件 + rename 原子写入；只保存公开版本元数据，不包含 Cookie/Token/device_id/fp。
+- CLI：`npm run version:monitor:status`、`npm run version:monitor:check`（均支持 `-- --json`）；也可由 `dcd` 之外的部署脚本调用。
+
 ### 调用示例
 
 ```bash
@@ -312,6 +327,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `sessions.json` | 云派单续聊状态 |
 | `quota.json` | 各账号最近一次成功的额度快照（`totalRemaining` / `expiringAt` / `fetchedAt`），供 `balanced` 路由与保活使用 |
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
+| `version-monitor.json` | 版本巡检状态（`0700` 目录/`0600` 文件原子写入）：`lastCheckAt`、版本快照、`drifts`、`changes`、告警状态与公开客户端上报；不含任何 Cookie/Token/device_id/fp |
 
 `gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：
 
@@ -352,6 +368,12 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `DCD_ANDROID_DYNAMIC_MANIFEST` | 空 | 全动态 Android 签名 manifest 路径（`dcd.android-dynamic-profile/v1`）；也可用 sidecar `--manifest` 传入，manifest 及 bootstrap 材料必须私有 |
 | `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `risk-ledger.sqlite3` / 策略默认值 | 风控 SQLite 台账位置（`.json` 自动映射为 `.json.sqlite3`）；冷却基准优先读取数据库 `risk_policies`，环境变量仅作兼容兜底 |
 | `DCD_ACCOUNT_MIN_INTERVAL_MS` | `1200` | 同账号最小请求间隔兜底值 |
+| `DCD_VERSION_MONITOR_ENABLED` | `true` | 是否随网关进程启用版本巡检定时循环 |
+| `DCD_VERSION_MONITOR_INTERVAL_SEC` | `1800` | 版本巡检周期（秒） |
+| `DCD_VERSION_MONITOR_JITTER_SEC` | `30` | 版本巡检周期随机抖动上限（秒） |
+| `DCD_VERSION_MONITOR_COOLDOWN_SEC` | `1800` | 相同告警冷却去重窗口（秒） |
+| `DCD_VERSION_MONITOR_STARTUP_DELAY_SEC` | `60` | 网关启动后首次巡检延迟（秒） |
+| `DCD_VERSION_MONITOR_STATE_FILE` | `<configDir>/version-monitor.json` | 版本巡检状态文件路径 |
 | `DOUBAO_GATEWAY_DEBUG=1` | — | 打印云端原始回复（排障用） |
 | `DOUBAO_GATEWAY_DUMP_REQUEST=<path>` | — | 写出最后一次网关请求体（排障用，含对话内容） |
 
@@ -495,6 +517,8 @@ node --test test/cloud-ios-grace.test.mjs # iOS Grace 专项测试
 npm run test:live                         # 真实网络（默认跳过，需 DCD_LIVE=1 且已配置账号 Cookie）
 npm run check:version                     # 核对账号身份/UA/channel/runtime 与 samantha-hotupdate.json 是否漂移
 npm run check:legacy                      # 扫描活跃模块是否重新混入假设备/旧版本/旧轮询代号
+npm run version:monitor:status            # 查看版本巡检状态（加 -- --json 输出 JSON）
+npm run version:monitor:check             # 立即执行一次版本巡检并落盘
 ```
 
 ## 已知限制
