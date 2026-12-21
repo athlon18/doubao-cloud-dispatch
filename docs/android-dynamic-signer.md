@@ -157,7 +157,7 @@ Windows 将 `python` 与路径替换为本地实际值（例如 `C:\\...\\python
 
 ## 5. 私有 manifest（`dcd.android-dynamic-profile/v1`）
 
-完整模板见 [`scripts/android-dynamic-manifest.example.json`](../scripts/android-dynamic-manifest.example.json)。示例中的所有 `REPLACE_WITH_*`、`private/` 路径与 `0x0` 都是占位符，不能直接用于签名。
+完整模板见 [`scripts/android-dynamic-manifest.example.json`](../scripts/android-dynamic-manifest.example.json)，机器可读 JSON Schema 见 [`scripts/android-dynamic-manifest.schema.json`](../scripts/android-dynamic-manifest.schema.json)。示例中的所有 `REPLACE_WITH_*`、`private/` 路径与 `0x0` 都是占位符，不能直接用于签名；schema 与侧车运行时校验保持同向演进，兼容规则见 [`mobile-versioning.md`](mobile-versioning.md)。
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ Windows 将 `python` 与路径替换为本地实际值（例如 `C:\\...\\python
 | `golem.cwd` | 是 | 子进程工作目录；相对路径基于 manifest 目录 |
 | `golem.args` | 否 | 追加给 golem 的参数数组（一般留空） |
 | `dex` | 是 | dex 元数据文件数组；16.2.0 使用 `classes37.dex`、`classes15.dex`（用于多级类继承解析，不执行字节码） |
-| `native.class` / `method` / `signature` / `entry` | 是 | `libmetasec_ml.so` 通过 `RegisterNatives` 注册的入口（16.2.0 为 `ms/bd/c/w3.a`，`entry` 供审计） |
+| `native.class` / `method` / `signature` | 是 | `libmetasec_ml.so` 通过 `RegisterNatives` 注册的入口（16.2.0 为 `ms/bd/c/w3.a`；`entry` 为可选审计字段） |
 | `signer.offset` | 是 | 版本签名 helper 的 Thumb 偏移（16.2.0 为 `0x19fd95`） |
 | `signer.scene` | 否 | 传给 golem 的 `-scene`，默认 `1` |
 | `bootstrap.profile` | 是 | 私有 `msb_profile.json` 路径（含设备/profile 回调状态，敏感） |
@@ -284,6 +284,9 @@ node gateway_chat_dynamic_accept.mjs 302
 | --- | --- |
 | `scripts/android-dynamic-signer-cli.py` | 全动态侧车 stdio 入口 |
 | `scripts/android-dynamic-manifest.example.json` | 私有 manifest 模板（占位符） |
+| `scripts/android-dynamic-manifest.schema.json` | `dcd.android-dynamic-profile/v1` 机器可读 JSON Schema |
+| `docs/mobile-offline-overview.md` | iOS / Android 离线签名总览与版本矩阵 |
+| `docs/mobile-versioning.md` | 版本化、状态定义、升级与回滚 Runbook |
 | `scripts/android-offline-signer-cli.py` | 旧快照侧车（回归对照） |
 | `src/cloud/android-offline.mjs` | Node 侧 KDF/ChaCha20/headerBlob/`runAndroidSigner` 契约 |
 | `docs/android-chacha20-16.2.0.md` | 16.2.0 协议、KDF、ChaCha20 与旧侧车说明 |

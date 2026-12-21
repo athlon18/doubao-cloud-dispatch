@@ -1,5 +1,7 @@
 # 豆包 Android 16.2.0 离线协议（ChaCha20 载荷加密 / 30 对 header blob / ARM32 Unicorn 侧车签名）
 
+> 跨平台总览与版本矩阵见 [`mobile-offline-overview.md`](mobile-offline-overview.md)；动态签名 manifest 契约、版本升级与回滚见 [`mobile-versioning.md`](mobile-versioning.md)。本文中的旧快照侧车只作回归对照，生产路径使用 [`android-dynamic-signer.md`](android-dynamic-signer.md) 描述的全动态侧车。
+
 > 适用范围：`com.larus.nova` **16.2.0**（versionCode `16020040`，`armeabi-v7a`，32 位 ARM）  
 > 状态（2026-12-21）：**已闭环并接入** `src/cloud/android-offline.mjs` 与 `src/cloud/mobile-offline.mjs`；离线签名、加密请求与加密 SSE 响应均已在真实服务端完成 E2E 验收（新会话 + 续聊，HTTP 200 + `SSE_ACK` + `CHUNK_DELTA` 解密文本）。  
 > 安全边界：本文只记录公开结构、偏移量和算法流程，**不包含**真实 Cookie / Token / `ee.info` / KDF 密钥 / 签名字节（那些只存在本机私有材料与会话包中）。

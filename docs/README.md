@@ -1,0 +1,37 @@
+# 文档索引
+
+本目录是 `doubao-cloud-dispatch` 的设计、协议、版本与运维文档入口。根目录 [`README.md`](../README.md) 面向安装与使用；本目录面向实现细节、版本演进、验证证据与故障复盘；项目级变更记录见 [`CHANGELOG.md`](../CHANGELOG.md)。
+
+## 文档地图
+
+| 文档 | 内容 | 何时阅读 |
+| --- | --- | --- |
+| [mobile-offline-overview.md](mobile-offline-overview.md) | **移动端离线签名总览**：iOS / Android 能力边界、当前版本矩阵、数据流、会话包与验证等级 | 第一次接触移动端离线协议，或确认当前支持范围 |
+| [mobile-versioning.md](mobile-versioning.md) | **移动端签名版本化与升级 Runbook**：版本对象、状态定义、Android manifest schema、iOS 模板兼容规则、适配与回滚流程 | 应用升级、新增版本、调整签名锚点或准备发布 |
+| [android-dynamic-signer.md](android-dynamic-signer.md) | Android 16.2.0 全动态原生签名：Golem/Unicorn 侧车、stdio 契约、私有 manifest 字段、构建与真实验收 | 维护 Android 动态签名或排查 `MOBILE_OFFLINE_ANDROID_*` 错误 |
+| [android-chacha20-16.2.0.md](android-chacha20-16.2.0.md) | Android 16.2.0 离线协议：`ee.info` KDF、ChaCha20 载荷/SSE、30 对 header blob 与旧快照侧车说明 | 需要理解载荷加密、KDF 或历史快照路径 |
+| [android-chat-mode.md](android-chat-mode.md) | Android 16.2.0 普通聊天模式（`conversationMode: 'chat'`）字段对照与验证 | 切换 Android 普通聊天 / 工作台载荷模式 |
+| [ios-grace-16.2.1.md](ios-grace-16.2.1.md) | iOS Grace 16.2.1 离线签名：X-Helios / X-Medusa / Grace f13 / PB 重写、会话包、边界与验证证据 | 维护 iOS 离线签名或排查 iOS 会话包问题 |
+| [AUDIT-20261221-LEGACY-REQUESTS.md](AUDIT-20261221-LEGACY-REQUESTS.md) | 旧版请求路径审计记录 | 核对历史请求形态与清理结果 |
+| [INCIDENT-20261221-CHANNEL-SLOT-WEDGE.md](INCIDENT-20261221-CHANNEL-SLOT-WEDGE.md) | 通道槽位卡死事件复盘 | 排查通道并发/调度异常 |
+| [INCIDENT-20261221-MAIN-CONVERSATION-CROSSTALK.md](INCIDENT-20261221-MAIN-CONVERSATION-CROSSTALK.md) | 主会话串话事件复盘 | 核对会话隔离与并发约束 |
+| [INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md](INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md) | 人工验证串话事件复盘 | 核对风控/验证状态隔离 |
+| [INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md](INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md) | 共享 `710022004` 风控通道事件复盘 | 理解风控熔断与通道级冷却 |
+| [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
+
+## 移动端文档的权威来源
+
+移动端离线签名相关结论按以下优先级引用，避免在多个文档里维护互相漂移的数字：
+
+1. **当前支持矩阵与验证等级**：以 [`mobile-offline-overview.md`](mobile-offline-overview.md) 为准；
+2. **版本升级规则与 manifest / 会话包兼容策略**：以 [`mobile-versioning.md`](mobile-versioning.md) 为准；
+3. **平台算法与配置细节**：分别以 [`android-dynamic-signer.md`](android-dynamic-signer.md)、[`android-chacha20-16.2.0.md`](android-chacha20-16.2.0.md) 和 [`ios-grace-16.2.1.md`](ios-grace-16.2.1.md) 为准；
+4. **Android manifest 机器可读契约**：[`scripts/android-dynamic-manifest.schema.json`](../scripts/android-dynamic-manifest.schema.json)，占位符模板见 [`scripts/android-dynamic-manifest.example.json`](../scripts/android-dynamic-manifest.example.json)。
+
+## 文档维护规则
+
+- 改签名算法、manifest schema、会话包字段或版本状态时，同步更新对应平台文档、总览矩阵和 [`CHANGELOG.md`](../CHANGELOG.md)。
+- 只写脱敏结论：Cookie、Token、真实 `ee.info`、KDF 密钥、PB 模板、签名输出、真实请求头与设备标识一律不入库；示例值使用 `REPLACE_WITH_*`、`private/...` 或合成测试数据。
+- 新增文档需在本索引登记，并使用相对链接；跨文档引用优先指向权威来源，不复制易过期的完整字段表。
+- 版本状态只能使用 [`mobile-versioning.md`](mobile-versioning.md) 定义的四档：`verified-live`、`verified-offline`、`experimental`、`unadapted`。没有真实服务端验收证据时不得写 `verified-live`。
+- 文档改动的最小验证：`node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-ios-grace.test.mjs`。
