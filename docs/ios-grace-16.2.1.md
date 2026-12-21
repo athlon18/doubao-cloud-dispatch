@@ -50,7 +50,7 @@
   - `patchBody`/`extractPlain30` 在随机 `pre` 与全 `0x00`/全 `0xff` 摘要上的位回填往返；
   - Unicode + 8KB 大文本载荷签名自洽、预览不改写入参、时钟跨 varint 边界；
   - `pbTemplateB64` 209/463 字节边界放行、208/464 拒绝及 base64 空白容忍。
-- 全量测试：`npm test` 共 242 项通过。
+- 全量测试：本分支（已合并最新 main）`npm test` 共 246 项通过；iOS 专项 23 项通过。
 
 ## 快速开始
 
