@@ -11,11 +11,13 @@ import { summarizeAccountAvailability } from '../gateway/account-health.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createQrLoginManager } from '../cloud/qr-login.mjs';
 import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
+import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
 import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
 import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
+const DESKTOP_ADAPTERS_UI_FILE = path.join(__dirname, 'desktop-adapters-ui.js');
 const PACKAGE_JSON = path.resolve(__dirname, '../../package.json');
 const COOKIE_NAME = 'dcd_admin';
 
@@ -281,16 +283,29 @@ export function createAdminHandler({
   }
 
   return async function handleAdminRequest({ req, res, url, path: pathname }) {
+    if (pathname === '/api/admin/desktop-adapters-ui.js') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
+      let js;
+      try { js = fs.readFileSync(DESKTOP_ADAPTERS_UI_FILE, 'utf8'); } catch { js = ''; }
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      res.end(js);
+      return true;
+    }
     if (pathname === '/admin' || pathname === '/admin/') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
       let html;
       try { html = fs.readFileSync(UI_FILE, 'utf8'); } catch { html = '<!doctype html><meta charset="utf-8"><title>Setup required</title><p>Admin UI file is missing.</p>'; }
+      if (html.includes('</body>')) html = html.replace('</body>', '<script src="/api/admin/desktop-adapters-ui.js" defer></script></body>');
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
         'referrer-policy': 'no-referrer',
-        'content-security-policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
       });
       res.end(html);
       return true;
@@ -332,6 +347,7 @@ export function createAdminHandler({
           counts: { accounts: accountList.length, enabledAccounts: accountList.filter((a) => a.enabled).length, keys: keyData.keys.length },
           stats: getStats ? getStats().snapshot() : {},
           configDir: store.configDir,
+          desktopAdapters: getDesktopAdapterOverview({ env: process.env }),
         }), true;
       }
 
