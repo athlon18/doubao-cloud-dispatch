@@ -18,6 +18,23 @@ function run(args, env) {
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
 
+function isolatedEnv(dir, extra = {}) {
+  const env = {
+    ...process.env,
+    HOME: dir,
+    USERPROFILE: dir,
+    LOCALAPPDATA: path.join(dir, 'AppData', 'Local'),
+    APPDATA: path.join(dir, 'AppData', 'Roaming'),
+    DCD_CONFIG_DIR: path.join(dir, 'cfg'),
+    DCD_MAC_APP_DIR: path.join(dir, 'no-apps'),
+    ...extra,
+  };
+  delete env.DCD_SAMANTHA_RUNTIME_VERSION;
+  delete env.DCD_SAMANTHA_HOTUPDATE_MANIFEST;
+  delete env.DCD_DESKTOP_PLATFORM;
+  return env;
+}
+
 test('desktop:sync 默认 dry-run：从本机 Windows 资源生成清单且不写文件、不泄露路径', () => {
   const dir = tmpDir();
   const local = path.join(dir, 'AppData', 'Local');
@@ -28,7 +45,7 @@ test('desktop:sync 默认 dry-run：从本机 Windows 资源生成清单且不�
   fs.mkdirSync(appRoot, { recursive: true });
   fs.writeFileSync(path.join(appRoot, 'manifest.json'), JSON.stringify({ version: '2.40.25' }));
   const cfg = path.join(dir, 'cfg');
-  const env = { ...process.env, HOME: dir, USERPROFILE: dir, LOCALAPPDATA: local, DCD_CONFIG_DIR: cfg, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
+  const env = isolatedEnv(dir, { LOCALAPPDATA: local });
 
   const res = run(['--surface', 'windows-client'], env);
   assert.equal(res.status, 0, res.stderr);
@@ -57,7 +74,7 @@ test('desktop:sync --write：原子写入 0600 清单，变更前备份旧清单
     chromium_version: '147.0.7727.149', channel: 'mac_official',
     user_agent: 'UA-MAC-CAPTURED',
   }), { mode: 0o600 });
-  const env = { ...process.env, HOME: dir, DCD_CONFIG_DIR: cfg, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
+  const env = isolatedEnv(dir);
 
   const first = run([
     '--surface', 'mac-client', '--pc-version', '2.41.16', '--runtime-version', '3.50.9', '--write',
@@ -97,7 +114,7 @@ test('desktop:sync --write：原子写入 0600 清单，变更前备份旧清单
 
 test('desktop:sync 拒绝缺失/非法版本号并返回用法错误', () => {
   const dir = tmpDir();
-  const env = { ...process.env, HOME: dir, DCD_CONFIG_DIR: path.join(dir, 'cfg'), DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
+  const env = isolatedEnv(dir);
   const badSurface = run(['--surface', 'ios'], env);
   assert.equal(badSurface.status, 2);
   assert.match(badSurface.stderr, /invalid|usage/);
