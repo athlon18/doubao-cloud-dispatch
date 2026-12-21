@@ -96,9 +96,16 @@ export function createAccountPoolChat({
     } catch { return null; }
   }
 
+  function abortError() {
+    const err = new Error('client disconnected');
+    err.name = 'AbortError';
+    err.code = 'CLIENT_ABORTED';
+    return err;
+  }
+
   // 同一通道跨账号共享并发/节流闸门：避免单 IP 同时打多个账号触发场景级风控。
   // 参数来自 SQLite 风控策略（动态可改）；测试显式传 minIntervalMs=0 时不加闸门延迟。
-  function runOnChannel(channel, task, policy) {
+  function runOnChannel(channel, task, policy, signal) {
     if (!policy || policy.enabled === false || !channel) return task();
     const maxConc = Math.max(1, Number(policy.maxConcurrentPerChannel) || 1);
     const minGap = minIntervalMs === 0 ? 0 : Math.max(0, Number(policy.channelMinIntervalMs) || 0);
@@ -106,17 +113,29 @@ export function createAccountPoolChat({
       let gate = channelGates.get(channel);
       if (!gate) { gate = { queue: [], active: 0, lastStartedAt: 0, timer: null }; channelGates.set(channel, gate); }
       gate.maxConc = 1; gate.minGap = 0;
-      return enqueueChannel(gate, task);
+      return enqueueChannel(gate, task, signal);
     }
     let gate = channelGates.get(channel);
     if (!gate) { gate = { queue: [], active: 0, lastStartedAt: 0, timer: null }; channelGates.set(channel, gate); }
     gate.maxConc = maxConc; gate.minGap = minGap;
-    return enqueueChannel(gate, task);
+    return enqueueChannel(gate, task, signal);
   }
 
-  function enqueueChannel(gate, task) {
+  function enqueueChannel(gate, task, signal) {
     return new Promise((resolve, reject) => {
-      gate.queue.push({ task, resolve, reject });
+      if (signal?.aborted) { resolve({ __aborted: true }); return; }
+      const item = { task, resolve, reject, signal, onAbort: null };
+      const onAbort = () => {
+        const idx = gate.queue.indexOf(item);
+        if (idx >= 0) {
+          gate.queue.splice(idx, 1);
+          try { signal.removeEventListener('abort', onAbort); } catch { /* ignore */ }
+          resolve({ __aborted: true });
+        }
+      };
+      item.onAbort = onAbort;
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+      gate.queue.push(item);
       pumpChannel(gate);
     });
   }
@@ -130,6 +149,9 @@ export function createAccountPoolChat({
         return;
       }
       const item = gate.queue.shift();
+      try { item.signal?.removeEventListener?.('abort', item.onAbort); } catch { /* ignore */ }
+      // 排队期间客户端已断开：不再占用通道槽，直接返回中止哨兵。
+      if (item.signal?.aborted) { item.resolve({ __aborted: true }); continue; }
       gate.active += 1;
       Promise.resolve().then(() => {
         gate.lastStartedAt = Date.now();
@@ -150,13 +172,26 @@ export function createAccountPoolChat({
     return 1200;
   }
 
-  function enqueue(accountId, task) {
+  function enqueue(accountId, task, signal) {
     const prev = queues.get(accountId) || Promise.resolve();
-    const run = prev.catch(() => {}).then(task);
+    const run = prev.catch(() => {}).then(() => {
+      if (signal?.aborted) return { __aborted: true };
+      return task();
+    });
     const guard = run.catch(() => {});
     queues.set(accountId, guard);
     guard.finally(() => { if (queues.get(accountId) === guard) queues.delete(accountId); });
-    return run;
+    if (!signal) return run;
+    // 账号队列排队期间客户端断开：立刻结束等待，不再等前一个请求跑完。
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) { resolve({ __aborted: true }); return; }
+      const onAbort = () => resolve({ __aborted: true });
+      signal.addEventListener('abort', onAbort, { once: true });
+      run.then(
+        (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+        (err) => { signal.removeEventListener('abort', onAbort); reject(err); },
+      );
+    });
   }
 
   function quotaSnapshots() {
@@ -269,6 +304,7 @@ export function createAccountPoolChat({
   }
 
   return async function pooledChat(args = {}) {
+    if (args.signal?.aborted) throw abortError();
     const cfg = liveGatewayConfig();
     const sessionKey = String(args.sessionKey || '').trim();
     const ordered = pickOrdered(args.accountId, cfg, sessionKey);
@@ -282,6 +318,7 @@ export function createAccountPoolChat({
     let freshVerificationCount = 0;
 
     for (const account of ordered) {
+      if (args.signal?.aborted) throw abortError();
       const channel = accountChannel(account);
       const preBlocked = accountBlock(account, channel);
       if (preBlocked) {
@@ -327,6 +364,8 @@ export function createAccountPoolChat({
       const startedAtRef = { value: null };
       try {
         const res = await enqueue(account.id, async () => {
+          // 账号队列排队期间客户端已断开：直接返回，不再占通道槽或发上游请求。
+          if (args.signal?.aborted) return { __aborted: true };
           // 排队期间前一个请求可能刚触发验证/冷却：出队后、发请求前再查一次。
           const blockedNow = accountBlock(account, channel);
           if (blockedNow) return { __blocked: blockedNow };
@@ -341,6 +380,7 @@ export function createAccountPoolChat({
           const policy = currentRiskPolicy();
           let attemptStartedAt = null;
           const invoke = async () => {
+            if (args.signal?.aborted) return { __aborted: true };
             // 通道闸门排队期间也可能刚被其他请求熔断，拿到执行槽后再查一次。
             const gateBlocked = accountBlock(account, channel);
             if (gateBlocked) return { __blocked: gateBlocked };
@@ -349,7 +389,7 @@ export function createAccountPoolChat({
             return baseChat(callArgs);
           };
           try {
-            const out = await runOnChannel(channel, invoke, policy);
+            const out = await runOnChannel(channel, invoke, policy, args.signal);
             if (out?.__blocked) return out;
             pace.gapMs = Math.max(minGap, Math.floor(pace.gapMs * 0.8));
             const file = rateLimitFile();
@@ -378,7 +418,9 @@ export function createAccountPoolChat({
             }
             throw err;
           }
-        });
+        }, args.signal);
+
+        if (res?.__aborted) throw abortError();
 
         if (res?.__blocked) {
           const summary = blockedSummary(res.__blocked);
@@ -426,6 +468,7 @@ export function createAccountPoolChat({
           },
         };
       } catch (err) {
+        if (args.signal?.aborted || err?.code === 'CLIENT_ABORTED') throw err;
         stats.failure(account.id, startedAtRef.value || Date.now(), err);
         const cls = classifyCloudFailure(err);
         const errorText = safeErrorSnippet(redactSensitiveText(String(err?.message || err || '')), 300);

@@ -322,7 +322,8 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     try {
       res = await baseChat(callArgs);
     } catch (err) {
-      if (canReuse || samanthaResume) {
+      // 客户端主动断开（Codex 空闲超时/取消）时保留续聊游标：上游可能并未出错，下次请求无需整段重发。
+      if ((canReuse || samanthaResume) && err?.code !== 'CLIENT_ABORTED') {
         try { sessionCache.delete(sessionKey); } catch { /* ignore */ }
         logger?.warn?.(`[gateway] session=${sha256Hex(sessionKey).slice(0, 8)} ${samanthaResume ? 'samantha local' : 'continuation'} failed; next request will start fresh: ${String(err?.message || err).slice(0, 160)}`);
       }

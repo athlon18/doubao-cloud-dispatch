@@ -36,6 +36,15 @@ export class DcdTimeoutError extends Error {
   }
 }
 
+export function clientAbortError(cause) {
+  const err = new Error('client disconnected');
+  err.name = 'AbortError';
+  err.code = 'CLIENT_ABORTED';
+  err.retryable = false;
+  if (cause !== undefined) err.cause = cause;
+  return err;
+}
+
 function cookieHeaderOf(cookies, env) {
   if (!cookies) return loadCookies({ env }).header;
   if (typeof cookies === 'string') return normalizeCookieInput(cookies).header;
@@ -99,6 +108,7 @@ export async function dispatch({
   baseUrl = BASE_URL,
   onEvent,
   useSamanthaChat = false,
+  signal,
   ...rest
 } = {}) {
   if (!text || !String(text).trim()) throw new Error('dispatch: text is required');
@@ -131,6 +141,11 @@ export async function dispatch({
 
   const startedAt = Date.now();
   const ac = new AbortController();
+  const onExternalAbort = () => { try { ac.abort(signal?.reason); } catch { /* ignore */ } };
+  if (signal) {
+    if (signal.aborted) onExternalAbort();
+    else signal.addEventListener?.('abort', onExternalAbort, { once: true });
+  }
   const timer = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
     ? setTimeout(() => ac.abort(new Error('dcd-timeout')), Number(timeoutMs))
     : null;
@@ -237,6 +252,7 @@ export async function dispatch({
           try { const p = reader.cancel(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { /* 上游连接可能已被对端关闭 */ }
         }
       } catch (e) {
+        if (signal?.aborted) throw clientAbortError(e);
         if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, state);
         throw e;
       } finally {
@@ -319,11 +335,13 @@ export async function dispatch({
       if (!e.transport) e.transport = samantha ? 'samantha' : 'work';
       if (!e.httpStatus && status) e.httpStatus = status;
     }
+    if (signal?.aborted || e?.code === 'CLIENT_ABORTED') throw clientAbortError(e);
     if (e instanceof DcdTimeoutError) throw e;
     if (ac.signal.aborted && !earlyStopped) throw new DcdTimeoutError(timeoutMs, state);
     throw e;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.('abort', onExternalAbort);
     if (ownSigner) signer.close?.();
   }
 }

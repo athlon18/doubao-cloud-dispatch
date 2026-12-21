@@ -132,6 +132,34 @@ test('账号池：通道闸门按 SQLite 动态策略串行并节流跨账号请
   assert.ok([a.id, b.id].includes(r1.meta.accountId));
 });
 
+test('账号池：通道闸门排队请求在客户端断开后立即退出且不占用通道', async () => {
+  const dir = tmpDir();
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  store.addAccount({ label: 'A', cookie: 'sessionid=aaa; x=1', primary: true });
+  saveRiskPolicy({ maxConcurrentPerChannel: 1, channelMinIntervalMs: 0 }, { file: store.paths.rateLimit });
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => { releaseFirst = resolve; });
+  const calls = [];
+  const baseChat = async (args) => {
+    calls.push(args.text);
+    if (args.text === 'hold') { await firstGate; return { text: 'held', meta: { profile: 'desktop' } }; }
+    return { text: 'ok', meta: { profile: 'desktop' } };
+  };
+  const pooled = createAccountPoolChat({ baseChat, store, stats: createAccountStats(), logger });
+  const first = pooled({ text: 'hold', model: 'm1' });
+  await new Promise((r) => setTimeout(r, 20));
+  const ac = new AbortController();
+  const queued = pooled({ text: 'queued', model: 'm1', signal: ac.signal });
+  await new Promise((r) => setTimeout(r, 20));
+  ac.abort(new Error('client disconnected'));
+  await assert.rejects(queued, (err) => err.code === 'CLIENT_ABORTED' && err.name === 'AbortError');
+  releaseFirst();
+  assert.equal((await first).text, 'held');
+  const after = await pooled({ text: 'after', model: 'm1' });
+  assert.equal(after.text, 'ok');
+  assert.deepEqual(calls, ['hold', 'after']);
+});
+
 test('管理后台 HTTP：/risk 读取、动态策略保存与清除熔断', async () => {
   const dir = tmpDir();
   const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });

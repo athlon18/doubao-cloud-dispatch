@@ -25,6 +25,16 @@ import {
 
 export const CLOUD_RECEIPT_SCHEMA_VERSION = 2;
 export const RATE_LIMIT_CODES = Object.freeze([710022002, 710022004, 710012004, 429]);
+
+// 客户端断开导致的中止：不计入限流台账、不切换账号/通道，直接结束整次请求。
+export function clientAbortError(cause) {
+  const err = new Error('client disconnected');
+  err.name = 'AbortError';
+  err.code = 'CLIENT_ABORTED';
+  err.retryable = false;
+  if (cause !== undefined) err.cause = cause;
+  return err;
+}
 export const DEFAULT_FALLBACK_PROFILES = Object.freeze(['desktop', 'mac', 'ios', 'android']);
 export const DEFAULT_RATE_LIMIT_BASE_MS = 60 * 1000;
 export const MAX_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
@@ -858,6 +868,7 @@ export async function dispatchWithFallback(options = {}) {
     workspace = '',
     timeoutSec,
     bridgeTimeoutMs,
+    signal,
     ...dispatchArgs
   } = options;
   const { text, conversationId, lastSectionId, lastMessageIndex, needCreateConversation, payloadOptions, onEvent } = dispatchArgs;
@@ -870,6 +881,7 @@ export async function dispatchWithFallback(options = {}) {
   let lastError = null;
 
   for (const profile of chain) {
+    if (signal?.aborted) throw clientAbortError(signal.reason);
     const channel = channelForRequest(profile, {
       useSamanthaChat: dispatchArgs.useSamanthaChat === true,
       accountIdentity: dispatchArgs.accountIdentity || null,
@@ -908,12 +920,14 @@ export async function dispatchWithFallback(options = {}) {
         const res = await dispatchImpl({
           ...dispatchArgs,
           ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
+          ...(signal ? { signal } : {}),
           clientProfile: profile,
         });
         clearProfileBlock(profile, { file: rateLimitFile, accountId, channel });
         try { recordRiskSuccess({ file: rateLimitFile, now, accountId, profile, channel, latencyMs: Date.now() - attemptStarted, responseBytes: Buffer.byteLength(String(res?.text || ''), 'utf8'), endpoint: endpointForChannel(channel), transport: transportForChannel(channel) }); } catch { /* 台账遥测失败不影响请求 */ }
         return { ...res, profile, profileKind: profile === 'mac' ? 'desktop-mac' : 'desktop-web', attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
       } catch (err) {
+        if (signal?.aborted || err?.code === 'CLIENT_ABORTED') throw clientAbortError(err);
         lastError = err;
         const cls = classifyCloudFailure(err);
         attempts.push({ profile, status: 'failed', durationMs: Date.now() - attemptStarted, rateLimited: cls.rateLimited, kind: cls.kind, code: cls.code, error: summarizeErr(err).slice(0, 500) });
@@ -972,12 +986,14 @@ export async function dispatchWithFallback(options = {}) {
         payloadOptions, file: offlineFile || dispatchArgs.accountIdentity?.offlineFile, env,
         persistState: false,
         ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
+        ...(signal ? { signal } : {}),
       }, { env });
       clearProfileBlock(profile, { file: rateLimitFile, accountId, channel });
       try { recordRiskSuccess({ file: rateLimitFile, now, accountId, profile, channel, latencyMs: Date.now() - attemptStarted, responseBytes: Buffer.byteLength(String(res?.text || ''), 'utf8'), endpoint: endpointForChannel(channel), transport: transportForChannel(channel) }); } catch { /* ignore */ }
       return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
     } catch (e) {
       err = e;
+      if (signal?.aborted || err?.code === 'CLIENT_ABORTED') throw clientAbortError(err);
       if (err?.code === 'MOBILE_OFFLINE_PROFILE_MISSING' && resolveBridgeCommand(profile, env)) {
         bridgeAttempted = true;
         try {

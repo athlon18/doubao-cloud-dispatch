@@ -177,7 +177,7 @@ export function buildAnthropicMessage({ id, model, parsed }) {
 }
 
 export function writeAnthropicSse(res, event, data) {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
   res.write(`event: ${event}\n`);
   res.write(`data: ${JSON.stringify(data)}\n\n`);
 }
@@ -341,7 +341,7 @@ export function streamAnthropicMessage(res, { id, model, parsed }) {
 }
 
 export function writeAnthropicStreamError(res, message) {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
   writeAnthropicSse(res, 'error', {
     type: 'error',
     error: { type: 'api_error', message: String(message || 'cloud error') },
