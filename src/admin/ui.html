@@ -1382,6 +1382,16 @@ dcd doctor</div>
                     <div class="input-suffix"><input id="cfgKeepalive" type="number" min="0" max="300000" step="500" value="${esc(num(gw.streamKeepaliveMs, 15000))}"><span>ms</span></div>
                     <div class="help">流式响应长时间无输出时发送 : keepalive 心跳；0 表示关闭心跳。</div>
                   </div>
+                  <div class="field">
+                    <label for="cfgFirstByteTimeout">首包/首事件超时</label>
+                    <div class="input-suffix"><input id="cfgFirstByteTimeout" type="number" min="0" max="600" step="1" value="${esc(num(gw.firstByteTimeoutSec, 45))}"><span>秒</span></div>
+                    <div class="help">单个账号超过该时间没有任何响应事件即中止并切换下一个账号；0 表示不限制。非流式请求按整次请求耗时计算。</div>
+                  </div>
+                  <div class="field">
+                    <label for="cfgStreamIdleTimeout">流式空闲超时</label>
+                    <div class="input-suffix"><input id="cfgStreamIdleTimeout" type="number" min="0" max="600" step="1" value="${esc(num(gw.streamIdleTimeoutSec, 60))}"><span>秒</span></div>
+                    <div class="help">流式已开始输出后，事件间超过该时间仍无新事件则中止当前账号并切换下一个账号；0 表示不限制。</div>
+                  </div>
                   <div class="switch-row"><div><div class="sw-title">Chat 流式附带 usage 统计</div><div class="sw-desc">仅影响 /v1/chat/completions 流式响应：开启后末尾追加一个只含 usage 的统计分片（类似 stream_options.include_usage），方便客户端统计 token；部分客户端可能不识别该分片，默认关闭。Responses / Anthropic 协议不受影响。</div></div><label class="switch"><input type="checkbox" id="cfgIncludeUsage" ${on(gw.chatStreamIncludeUsage, false) ? 'checked' : ''} aria-label="Chat 流式附带 usage 统计"></label></div>
                 </div>
               </div>
@@ -1407,6 +1417,11 @@ dcd doctor</div>
                       <label for="cfgMaxAttempts">单请求最大尝试账号数</label>
                       <div class="input-suffix"><input id="cfgMaxAttempts" type="number" min="0" max="100" step="1" value="${esc(num(gw.maxAccountAttempts, 0))}"><span>个</span></div>
                       <div class="help">0 表示不限制，按可用账号持续故障切换。</div>
+                    </div>
+                    <div class="field">
+                      <label for="cfgZeroQuotaWeight">零额度账号权重（balanced）</label>
+                      <div class="input-suffix"><input id="cfgZeroQuotaWeight" type="number" min="0" max="20" step="0.1" value="${esc(num(gw.zeroQuotaWeight, 0.1))}"><span>权重</span></div>
+                      <div class="help">额度均衡策略下已知剩余额度为 0 的账号权重。默认 0.1 仅兜底；调高后无订阅但仍可聊天的账号也会参与轮转。</div>
                     </div>
                     <div class="field">
                       <label for="cfgCooldownSec">限流冷却基准时间</label>
@@ -1592,9 +1607,10 @@ dcd doctor</div>
         profile: $('#cfgProfile', c).value, fallbackProfiles: $$('.cfgFallback:checked', c).map((x) => x.value), timeoutSec: Number($('#cfgTimeout', c).value),
         streamEnabled: $('#cfgStreamEnabled', c).checked, nonStreamEnabled: $('#cfgNonStreamEnabled', c).checked,
         streamKeepaliveMs: Number($('#cfgKeepalive', c).value), chatStreamIncludeUsage: $('#cfgIncludeUsage', c).checked,
+        firstByteTimeoutSec: Number($('#cfgFirstByteTimeout', c).value), streamIdleTimeoutSec: Number($('#cfgStreamIdleTimeout', c).value),
         routingStrategy: $('#cfgRoutingStrategy', c).value, failoverEnabled: $('#cfgFailoverEnabled', c).checked,
         sessionStickyEnabled: $('#cfgSessionSticky', c).checked, contextReuseEnabled: $('#cfgContextReuse', c).checked,
-        maxAccountAttempts: Number($('#cfgMaxAttempts', c).value), cooldownSec: Number($('#cfgCooldownSec', c).value),
+        maxAccountAttempts: Number($('#cfgMaxAttempts', c).value), zeroQuotaWeight: Number($('#cfgZeroQuotaWeight', c).value), cooldownSec: Number($('#cfgCooldownSec', c).value),
         accountMinIntervalMs: Number($('#cfgAccountMinInterval', c).value),
         enableResponses: $('#cfgEnableResponses', c).checked, enableChatCompletions: $('#cfgEnableChat', c).checked, enableAnthropic: $('#cfgEnableAnthropic', c).checked,
         maxBodyMb: Number($('#cfgMaxBodyMb', c).value),

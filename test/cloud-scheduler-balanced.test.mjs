@@ -132,6 +132,28 @@ test('账号池：balanced 按额度权重选号，低额度/零额度账号权�
   assert.equal(calls.includes(c.id), false);
 });
 
+test('账号池：zeroQuotaWeight 可配置，调高后零额度账号参与 balanced 路由', async () => {
+  const { store, a, c } = makePoolStore();
+  store.getEnabledAccounts().forEach((acc) => {
+    if (acc.id !== a.id && acc.id !== c.id) store.updateAccount(acc.id, { enabled: false });
+  });
+  store.saveGatewayConfig({ routingStrategy: 'balanced', failoverEnabled: true, zeroQuotaWeight: 5 });
+  store.saveAccountQuotaSnapshot(a.id, { ok: true, totalRemaining: 1000 });
+  store.saveAccountQuotaSnapshot(c.id, { ok: true, totalRemaining: 0 });
+  store.recordAccountUsage(a.id, { at: new Date().toISOString(), totalTokens: 1 });
+  const found = store.getGatewayConfig();
+  assert.equal(found.zeroQuotaWeight, 5);
+  assert.throws(() => store.saveGatewayConfig({ zeroQuotaWeight: -1 }), /zeroQuotaWeight/);
+  const calls = [];
+  const pooled = createAccountPoolChat({
+    store, logger, minIntervalMs: 0, random: () => 0.6,
+    baseChat: async (args) => { calls.push(args.accountId); return { text: 'ok', meta: {} }; },
+  });
+  const res = await pooled({ text: 'hi', model: 'm' });
+  assert.deepEqual(calls, [c.id]);
+  assert.equal(res.meta.accountId, c.id);
+});
+
 test('账号池：全部额度为 0 时仍保留加性基线，不会把低额度/零额度账号永久饿死', async () => {
   const { store, a, b, c, d } = makePoolStore();
   store.saveGatewayConfig({ routingStrategy: 'balanced', failoverEnabled: true, maxAccountAttempts: 1 });
@@ -401,4 +423,50 @@ test('账号池：闲置零额度账号不得因闲置加成压过刚用过的�
   });
   await pooled({ text: 'hi', model: 'm' });
   assert.deepEqual(calls, [a.id]);
+});
+
+test('账号池：首包超时自动中止当前账号并切换下一个账号', async () => {
+  const { store, a, b } = makePoolStore();
+  store.saveGatewayConfig({ routingStrategy: 'priority', failoverEnabled: true, firstByteTimeoutSec: 1, streamIdleTimeoutSec: 1 });
+  const calls = [];
+  const pooled = createAccountPoolChat({
+    store, logger, minIntervalMs: 0,
+    baseChat: async (args) => {
+      calls.push(args.accountId);
+      if (args.accountId === a.id) {
+        return new Promise((_, reject) => {
+          args.signal?.addEventListener('abort', () => reject(args.signal.reason || new Error('aborted')), { once: true });
+        });
+      }
+      return { text: 'fallback-ok', meta: {} };
+    },
+  });
+  const started = Date.now();
+  const res = await pooled({ text: 'hi', model: 'm' });
+  assert.deepEqual(calls, [a.id, b.id]);
+  assert.equal(res.text, 'fallback-ok');
+  assert.equal(res.meta.accountId, b.id);
+  assert.ok(Date.now() - started >= 900);
+});
+
+test('账号池：流式事件会重置空闲超时，不会误杀持续输出的账号', async () => {
+  const { store, a } = makePoolStore();
+  for (const acc of store.getEnabledAccounts()) {
+    if (acc.id !== a.id) store.updateAccount(acc.id, { enabled: false });
+  }
+  store.saveGatewayConfig({ routingStrategy: 'priority', failoverEnabled: true, firstByteTimeoutSec: 1, streamIdleTimeoutSec: 1 });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const pooled = createAccountPoolChat({
+    store, logger, minIntervalMs: 0,
+    baseChat: async (args) => {
+      for (let i = 0; i < 4; i += 1) {
+        await sleep(400);
+        args.onEvent?.({ state: { text: `chunk-${i}` }, delta: `chunk-${i}` });
+      }
+      return { text: 'stream-ok', meta: {} };
+    },
+  });
+  const res = await pooled({ text: 'hi', model: 'm', onEvent: () => {} });
+  assert.equal(res.text, 'stream-ok');
+  assert.equal(res.meta.accountId, a.id);
 });

@@ -169,6 +169,13 @@ function validateGatewayPatch(patch = {}) {
     if (!Number.isFinite(timeoutSec) || timeoutSec < 0 || timeoutSec > 86400) throw new Error('timeoutSec must be 0-86400');
     out.timeoutSec = Math.round(timeoutSec);
   }
+  if (patch.firstByteTimeoutSec !== undefined) out.firstByteTimeoutSec = normalizeInt(patch.firstByteTimeoutSec, 'firstByteTimeoutSec', 0, 600);
+  if (patch.streamIdleTimeoutSec !== undefined) out.streamIdleTimeoutSec = normalizeInt(patch.streamIdleTimeoutSec, 'streamIdleTimeoutSec', 0, 600);
+  if (patch.zeroQuotaWeight !== undefined) {
+    const n = Number(patch.zeroQuotaWeight);
+    if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('zeroQuotaWeight must be 0-20');
+    out.zeroQuotaWeight = Math.round(n * 100) / 100;
+  }
   for (const key of ['streamEnabled', 'nonStreamEnabled', 'chatStreamIncludeUsage', 'failoverEnabled', 'sessionStickyEnabled', 'contextReuseEnabled', 'enableResponses', 'enableChatCompletions', 'enableAnthropic']) {
     if (patch[key] !== undefined) out[key] = normalizeBool(patch[key], key);
   }
@@ -198,6 +205,18 @@ function defaultGatewayConfig(env = process.env) {
       try { return normalizeFallbackModels(env.DCD_FALLBACK_MODELS || env.DOUBAO_GATEWAY_FALLBACK_MODELS || ''); } catch { return []; }
     })(),
     timeoutSec: Math.max(0, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '0', 10) || 0),
+    firstByteTimeoutSec: (() => {
+      const n = Number(env.DCD_FIRST_BYTE_TIMEOUT_SEC);
+      return Number.isFinite(n) && n >= 0 ? n : 45;
+    })(),
+    streamIdleTimeoutSec: (() => {
+      const n = Number(env.DCD_STREAM_IDLE_TIMEOUT_SEC);
+      return Number.isFinite(n) && n >= 0 ? n : 60;
+    })(),
+    zeroQuotaWeight: (() => {
+      const n = Number(env.DCD_ZERO_QUOTA_WEIGHT);
+      return Number.isFinite(n) && n >= 0 ? n : 0.1;
+    })(),
     streamEnabled: true,
     nonStreamEnabled: true,
     streamKeepaliveMs: 15000,

@@ -210,7 +210,7 @@ export function createAccountPoolChat({
   }
 
   /** 额度感知加权顺序：1.0 基线 + 余额占比×4 + 闲置小时(封顶5) + 72h 内临期×2。 */
-  function balancedOrder(enabled) {
+  function balancedOrder(enabled, cfg = {}) {
     const snapshots = quotaSnapshots();
     const pool = enabled.slice();
     const maxKnown = pool.reduce((max, a) => {
@@ -219,6 +219,8 @@ export function createAccountPoolChat({
       return Number.isFinite(n) && n > max ? n : max;
     }, 0);
     const ts = nowFn();
+    const configuredZeroWeight = Number(cfg?.zeroQuotaWeight);
+    const zeroQuotaWeight = Number.isFinite(configuredZeroWeight) && configuredZeroWeight >= 0 ? configuredZeroWeight : 0.1;
     const weights = new Map(pool.map((a) => {
       const snap = snapshots[a.id];
       const known = snap?.ok === true && Number.isFinite(Number(snap.totalRemaining));
@@ -226,8 +228,8 @@ export function createAccountPoolChat({
       const idleHours = idleHoursFor(a.id);
       let weight;
       if (known && remaining <= 0) {
-        // 已知零额度账号只保留极小的兜底概率：绝不让闲置加成把它抬到有余额账号前面。
-        weight = 0.1 + Math.min(0.2, idleHours * 0.01);
+        // 已知零额度账号权重由配置决定：默认只给极小兜底，调高后可让无订阅但可用的账号参与轮转。
+        weight = zeroQuotaWeight + Math.min(0.2, idleHours * 0.01);
       } else if (known) {
         const ratio = maxKnown > 0 ? remaining / maxKnown : 1;
         weight = 1 + QUOTA_WEIGHT * ratio + Math.min(IDLE_BONUS_MAX, idleHours * IDLE_BONUS_PER_HOUR);
@@ -280,7 +282,7 @@ export function createAccountPoolChat({
       ordered = enabled.slice();
       // priority 模式尊重主账号顺位，不因会话粘性把低优先级账号提到主账号前面。
     } else if (strategy === 'balanced') {
-      ordered = withWarmFront(balancedOrder(enabled), enabled, sessionKey, cfg);
+      ordered = withWarmFront(balancedOrder(enabled, cfg), enabled, sessionKey, cfg);
     } else {
       const start = cursor % enabled.length;
       cursor = (cursor + 1) % enabled.length;
@@ -314,6 +316,13 @@ export function createAccountPoolChat({
     }
     const minGap = configuredMinGap(cfg);
     const maxGap = Math.max(minGap, Number.isFinite(Number(maxIntervalMs)) ? Number(maxIntervalMs) : 15000);
+    const timeoutMsFromCfg = (key, fallbackSec) => {
+      const raw = Number(cfg?.[key]);
+      const sec = Number.isFinite(raw) && raw >= 0 ? raw : fallbackSec;
+      return sec > 0 ? Math.round(sec * 1000) : 0;
+    };
+    const firstEventTimeoutMs = timeoutMsFromCfg('firstByteTimeoutSec', 45);
+    const streamIdleTimeoutMs = timeoutMsFromCfg('streamIdleTimeoutSec', 60);
     const errors = [];
     let freshVerificationCount = 0;
 
@@ -336,8 +345,10 @@ export function createAccountPoolChat({
       }
 
       let attemptEmittedText = false;
+      let resetAttemptIdle = () => {};
       const originalOnEvent = typeof args.onEvent === 'function' ? args.onEvent : null;
       const wrappedOnEvent = (ev) => {
+        resetAttemptIdle();
         if (typeof ev?.state?.text === 'string' && ev.state.text.length > 0) attemptEmittedText = true;
         if (originalOnEvent) {
           try { originalOnEvent(ev); } catch { /* ignore client callback errors */ }
@@ -386,7 +397,56 @@ export function createAccountPoolChat({
             if (gateBlocked) return { __blocked: gateBlocked };
             attemptStartedAt = stats.begin(account.id);
             startedAtRef.value = attemptStartedAt;
-            return baseChat(callArgs);
+            const parentSignal = args.signal;
+            const attemptController = new AbortController();
+            let timeoutError = null;
+            let timer = null;
+            const clearTimer = () => {
+              if (timer) { clearTimeout(timer); timer = null; }
+            };
+            const armTimeout = (ms, label) => {
+              clearTimer();
+              if (!(ms > 0) || attemptController.signal.aborted) return;
+              timer = setTimeout(() => {
+                timeoutError = new Error(`account ${account.id} ${label} timeout (${Math.round(ms / 1000)}s)`);
+                timeoutError.code = 'ACCOUNT_ATTEMPT_TIMEOUT';
+                timeoutError.retryable = true;
+                try { attemptController.abort(timeoutError); } catch { /* ignore */ }
+              }, ms);
+              // 保持定时器 ref，避免请求仍等待首包/流式事件时事件循环提前退出。
+            };
+            const onParentAbort = () => {
+              try { attemptController.abort(parentSignal?.reason || abortError()); } catch { /* ignore */ }
+            };
+            if (parentSignal) {
+              if (parentSignal.aborted) return { __aborted: true };
+              parentSignal.addEventListener('abort', onParentAbort, { once: true });
+            }
+            resetAttemptIdle = () => {
+              if (attemptController.signal.aborted) return;
+              armTimeout(streamIdleTimeoutMs, 'stream idle');
+            };
+            armTimeout(firstEventTimeoutMs, 'first byte');
+            try {
+              const abortedPromise = new Promise((_, reject) => {
+                attemptController.signal.addEventListener('abort', () => {
+                  reject(timeoutError || parentSignal?.reason || abortError());
+                }, { once: true });
+              });
+              const out = await Promise.race([
+                baseChat({ ...callArgs, signal: attemptController.signal }),
+                abortedPromise,
+              ]);
+              if (timeoutError) throw timeoutError;
+              return out;
+            } catch (err) {
+              if (timeoutError) throw timeoutError;
+              throw err;
+            } finally {
+              clearTimer();
+              resetAttemptIdle = () => {};
+              if (parentSignal) parentSignal.removeEventListener('abort', onParentAbort);
+            }
           };
           try {
             const out = await runOnChannel(channel, invoke, policy, args.signal);
