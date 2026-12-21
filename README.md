@@ -1,6 +1,6 @@
 # doubao-cloud-dispatch
 
-独立的豆包云端执行底座：云端对话、云工作任务派单、豆包多账号 Cookie/profile 池、SSE 增量转发，以及 **OpenAI Responses / OpenAI Chat Completions / Anthropic Messages 三协议网关**。项目内置网页管理后台与 `dcd` CLI，账号、密钥、网关配置和运行状态都可以通过页面或命令行维护。
+独立的豆包云端执行底座：云端对话、云工作任务派单、豆包多账号 Cookie/profile 池、SSE 增量转发，以及 **OpenAI Responses / OpenAI Chat Completions / Anthropic Messages 三协议网关**；同时提供移动端离线协议重放（iOS Grace、Android 16.2.0 原生签名与载荷加密）、用量统计、模型目录、Token 估算与管理控制台。项目内置网页管理后台与 `dcd` CLI，账号、密钥、网关配置和运行状态都可以通过页面或命令行维护。
 
 > 参考与致谢：OpenAI 接口壳子与网页控制台的交互思路参考了 [@xiongmiaozai/doubao-local-api](https://github.com/xiongmiaozai/doubao-local-api)。本项目为独立实现，不引入也不依赖该项目。
 >
@@ -21,6 +21,7 @@
 - **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
 - **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
 - **iOS Grace 离线签名**：`profile=ios` 在提供 `pbTemplateB64` 时离线重算 X-Helios / X-Medusa / X-Argus / X-Ladon / X-Khronos、Grace f13 与 PB 动态字段，不依赖 UI、Frida 或在线设备。
+- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 提供公开 stdio 桥调用私有 ARM32 Unicorn 侧车。支持 `profile: 'android'` 的离线重放、续聊与状态回写；`payloadOptions.conversationMode: 'chat'` 可切换普通聊天模式（默认 office 工作台不变）。详见 `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md`。
 
 ## 架构
 
@@ -466,7 +467,8 @@ npm run check:legacy                      # 扫描活跃模块是否重新混入
 - **会话退出**：管理后台 `logout` 清除浏览器 Cookie；会话令牌为无状态 HMAC 令牌，不维护服务端黑名单，泄露时可通过 `dcd admin reset-token` 重置管理员令牌与签名密钥使全部旧会话失效。
 - **超时**：默认 600 秒，可在后台配置或 `dcd config set --timeout` 调整；设备执行过久时云端可能转后台。
 - **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支（通过 `_rticket` 搜索命中）；PB 的 `f23.field1` 已按 `2*T-C` 同步，`f3` 可随机化，`f15`/`f16`/`f23` 其他子字段/`f24` 仍复用抓包模板。已验证模板抓取 6,406 秒后仍可用，但进程重启后仍应重新抓取有效会话包；Android 不在该签名路径内。详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)。
+- **Android 16.2.0 离线协议**：面向协议研究与离线回归，不是官方 SDK；`ee.info`、侧车快照与 30 对 header 顺序绑定 16.2.0（`16020040`，`armeabi-v7a`），默认工作台模式 `conversation_mode: 'office'`，普通聊天需显式传 `payloadOptions: { conversationMode: 'chat' }`。上游结构变化需重新抓包更新材料。
 
 ## License
 
-MIT
+[MIT](LICENSE)
