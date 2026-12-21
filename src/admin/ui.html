@@ -1302,6 +1302,7 @@ dcd doctor</div>
     ]);
     state.config = cfgRes; state.models = modelsRes.models;
     const gw = cfgRes.gateway || {}; const fallback = Array.isArray(gw.fallbackProfiles) ? gw.fallbackProfiles : [];
+    const fallbackModels = Array.isArray(gw.fallbackModels) ? gw.fallbackModels.slice() : [];
     const profiles = ['auto', 'desktop', 'mac', 'ios', 'android']; const fallbackOpts = ['desktop', 'mac', 'ios', 'android'];
     const on = (v, def = true) => (v === undefined || v === null ? def : !!v);
     const num = (v, def) => (v === undefined || v === null || Number.isNaN(Number(v)) ? def : Number(v));
@@ -1331,6 +1332,18 @@ dcd doctor</div>
                     <label>默认模型</label>
                     ${comboboxHtml('cfgModel', modelsRes.models, gw.defaultModel || '', '留空则使用模型目录第一项')}
                     <div class="help">${modelsRes.ok ? '可选模型来自当前豆包账号目录（' + modelsRes.models.length + ' 个）；也可以输入任意模型 ID。' : '暂时无法读取模型目录：' + esc(modelsRes.error || '请先配置账号') + '。仍可手动填写模型 ID。'}</div>
+                  </div>
+                  <div class="field">
+                    <label>备用模型（主模型排队时按顺序切换）</label>
+                    <input type="hidden" id="cfgFallbackModels" value="${esc(fallbackModels.join(','))}">
+                    <div class="row" style="gap:8px;align-items:flex-end">
+                      <div style="flex:1;min-width:200px">
+                        <select id="cfgFallbackPick" aria-label="选择备用模型"></select>
+                      </div>
+                      <button type="button" class="btn sm" id="cfgFallbackAdd">${icon('plus', 'sm')}添加备用</button>
+                    </div>
+                    <div id="cfgFallbackList" class="stack" style="gap:6px;margin-top:8px"></div>
+                    <div class="help">当主模型返回“前方还有 N 个任务，正在排队中”或同类排队错误时，按上面顺序自动切换备用模型；账号限流/人机验证不会切换模型。保存后热生效。</div>
                   </div>
                   <div class="field">
                     <label>默认通道 profile</label>
@@ -1451,6 +1464,55 @@ dcd doctor</div>
       </div>`;
 
     initCombobox($('#configForm', c), modelsRes.models, { allowCustom: true });
+    const fallbackModelIds = fallbackModels.slice();
+    const fallbackCatalog = modelsRes.models.concat(
+      fallbackModelIds.filter((id) => !modelsRes.models.some((m) => m.id === id)).map((id) => ({ id, name: id }))
+    );
+    function fallbackLabel(id) {
+      const m = fallbackCatalog.find((x) => x.id === id);
+      return m && m.name && m.name !== id ? `${m.name} (${id})` : id;
+    }
+    function paintFallbackModels() {
+      const hidden = $('#cfgFallbackModels', c);
+      const list = $('#cfgFallbackList', c);
+      const pick = $('#cfgFallbackPick', c);
+      const addBtn = $('#cfgFallbackAdd', c);
+      hidden.value = fallbackModelIds.join(',');
+      list.innerHTML = fallbackModelIds.length
+        ? fallbackModelIds.map((id, i) => `<div class="row" style="justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff;gap:8px">
+            <div style="min-width:0"><b>${esc(fallbackLabel(id))}</b><div class="mono small muted">${esc(id)}</div></div>
+            <div class="row" style="gap:4px;flex-shrink:0">
+              <button type="button" class="btn sm" data-fb-action="up" data-id="${esc(id)}" ${i === 0 ? 'disabled' : ''} aria-label="上移">↑</button>
+              <button type="button" class="btn sm" data-fb-action="down" data-id="${esc(id)}" ${i === fallbackModelIds.length - 1 ? 'disabled' : ''} aria-label="下移">↓</button>
+              <button type="button" class="btn sm danger" data-fb-action="remove" data-id="${esc(id)}">移除</button>
+            </div>
+          </div>`).join('')
+        : '<div class="muted small">未配置备用模型（主模型排队时不会切换）</div>';
+      const available = fallbackCatalog.filter((m) => m && m.id && !fallbackModelIds.includes(m.id));
+      pick.innerHTML = available.length
+        ? available.map((m) => `<option value="${esc(m.id)}">${esc(m.name && m.name !== m.id ? `${m.name} — ${m.id}` : m.id)}</option>`).join('')
+        : '<option value="">（没有可添加的模型）</option>';
+      pick.disabled = !available.length;
+      addBtn.disabled = !available.length;
+      updateCliPreview();
+    }
+    $('#cfgFallbackAdd', c).addEventListener('click', () => {
+      const pick = $('#cfgFallbackPick', c);
+      const id = pick.value;
+      if (!id || fallbackModelIds.includes(id)) return;
+      fallbackModelIds.push(id);
+      paintFallbackModels();
+    });
+    $('#cfgFallbackList', c).addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-fb-action]'); if (!btn) return;
+      const id = btn.dataset.id;
+      const i = fallbackModelIds.indexOf(id); if (i < 0) return;
+      const action = btn.dataset.fbAction;
+      if (action === 'remove') fallbackModelIds.splice(i, 1);
+      else if (action === 'up' && i > 0) [fallbackModelIds[i - 1], fallbackModelIds[i]] = [fallbackModelIds[i], fallbackModelIds[i - 1]];
+      else if (action === 'down' && i < fallbackModelIds.length - 1) [fallbackModelIds[i + 1], fallbackModelIds[i]] = [fallbackModelIds[i], fallbackModelIds[i + 1]];
+      paintFallbackModels();
+    });
     function paintMode() {
       const advanced = state.configMode === 'advanced';
       $('#cfgBasic', c).classList.toggle('hidden', advanced);
@@ -1463,7 +1525,7 @@ dcd doctor</div>
       const profile = $('#cfgProfile', c).value;
       const fb = $$('.cfgFallback:checked', c).map((x) => x.value);
       return [
-        ['--host', host], ['--port', port], ['--default-model', model], ['--profile', profile], ['--fallback-profiles', fb.join(',')],
+        ['--host', host], ['--port', port], ['--default-model', model], ['--fallback-models', $('#cfgFallbackModels', c).value.trim()], ['--profile', profile], ['--fallback-profiles', fb.join(',')],
         ['--timeout', $('#cfgTimeout', c).value.trim()],
         ['--stream-enabled', $('#cfgStreamEnabled', c).checked ? 'true' : 'false'],
         ['--non-stream-enabled', $('#cfgNonStreamEnabled', c).checked ? 'true' : 'false'],
@@ -1494,11 +1556,12 @@ dcd doctor</div>
         ['会话粘性', $('#cfgSessionSticky', c).checked ? '开启' : '关闭', $('#cfgSessionSticky', c).checked],
         ['上下文续聊', $('#cfgContextReuse', c).checked ? '开启' : '关闭', $('#cfgContextReuse', c).checked],
         ['故障切换', $('#cfgFailoverEnabled', c).checked ? '开启' : '关闭', $('#cfgFailoverEnabled', c).checked],
+        ['模型备选', ($('#cfgFallbackModels', c).value.trim().split(',').filter(Boolean).length || 0) + ' 个', Boolean($('#cfgFallbackModels', c).value.trim())],
         ['协议端点', protocolCount + ' / 3', protocolCount > 0],
       ];
       $('#cfgSummaryPills', c).innerHTML = pills.map(([k, v, ok]) => `<span class="summary-pill"><span class="dot ${ok ? 'ok' : 'warn'}"></span>${esc(k)}：${esc(v)}</span>`).join('');
     }
-    paintMode(); updateCliPreview();
+    paintMode(); paintFallbackModels(); updateCliPreview();
     $('#cfgModeTabs', c).addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cfg-mode]'); if (!btn) return;
       state.configMode = btn.dataset.cfgMode; paintMode();
@@ -1522,6 +1585,7 @@ dcd doctor</div>
       e.preventDefault(); const btn = $('#cfgSaveBtn', c); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
       const payload = {
         host: $('#cfgHost', c).value.trim(), port: Number($('#cfgPort', c).value), defaultModel: $('#cfgModel', c).value.trim(),
+        fallbackModels: $('#cfgFallbackModels', c).value.split(',').map((x) => x.trim()).filter(Boolean),
         profile: $('#cfgProfile', c).value, fallbackProfiles: $$('.cfgFallback:checked', c).map((x) => x.value), timeoutSec: Number($('#cfgTimeout', c).value),
         streamEnabled: $('#cfgStreamEnabled', c).checked, nonStreamEnabled: $('#cfgNonStreamEnabled', c).checked,
         streamKeepaliveMs: Number($('#cfgKeepalive', c).value), chatStreamIncludeUsage: $('#cfgIncludeUsage', c).checked,

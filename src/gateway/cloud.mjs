@@ -13,6 +13,7 @@ export function gatewayConfig(env = process.env) {
     defaultModel: configuredModel,
     profile: env.DOUBAO_GATEWAY_PROFILE || env.DCD_CLIENT_PROFILE || 'auto',
     fallbackProfiles: env.DCD_FALLBACK_PROFILES || undefined,
+    fallbackModels: env.DCD_FALLBACK_MODELS || env.DOUBAO_GATEWAY_FALLBACK_MODELS || undefined,
     timeoutSec,
     deviceId: env.DCD_DEVICE_ID || undefined,
     appId: env.DCD_APP_ID || undefined,

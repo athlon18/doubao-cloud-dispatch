@@ -25,7 +25,7 @@ Usage:
   dcd keys enable|disable|remove <id|label>
   dcd keys rename <id|label> <new label>
   dcd config show [--json]
-  dcd config set [--host <host>] [--port <port>] [--default-model <id>] [--profile <auto|desktop|mac|ios|android>] [--fallback-profiles <csv>] [--timeout <seconds>]
+  dcd config set [--host <host>] [--port <port>] [--default-model <id>] [--fallback-models <csv>] [--profile <auto|desktop|mac|ios|android>] [--fallback-profiles <csv>] [--timeout <seconds>]
                  [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
                  [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>] [--account-min-interval-ms <ms>]
                  [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
@@ -127,6 +127,7 @@ function defaultLegacyCookieFile(env = process.env) {
 }
 
 const CONFIG_FLAG_MAP = {
+  'fallback-models': ['fallbackModels', 'string'],
   'stream-enabled': ['streamEnabled', 'bool'],
   'non-stream-enabled': ['nonStreamEnabled', 'bool'],
   'stream-keepalive-ms': ['streamKeepaliveMs', 'number'],
@@ -457,6 +458,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
         stdout(`host: ${cfg.host}`);
         stdout(`port: ${cfg.port}`);
         stdout(`defaultModel: ${cfg.defaultModel || '(catalog first)'}`);
+        stdout(`fallbackModels: ${(cfg.fallbackModels || []).join(',') || '(disabled)'}`);
         stdout(`profile: ${cfg.profile}`);
         stdout(`fallbackProfiles: ${(cfg.fallbackProfiles || []).join(',') || '(default chain)'}`);
         stdout(`timeoutSec: ${cfg.timeoutSec}`);
@@ -473,6 +475,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       if (flags.port !== undefined) patch.port = Number(flags.port);
       if (flags['default-model'] !== undefined) patch.defaultModel = flags['default-model'];
       else if (flags.model !== undefined) patch.defaultModel = flags.model;
+      if (flags['fallback-models'] !== undefined) patch.fallbackModels = flags['fallback-models'];
       if (flags.profile !== undefined) patch.profile = flags.profile;
       if (flags['fallback-profiles'] !== undefined) patch.fallbackProfiles = flags['fallback-profiles'];
       if (flags.timeout !== undefined) patch.timeoutSec = Number(flags.timeout);
@@ -480,7 +483,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       if (!Object.keys(patch).length) throw new ArgError('nothing to set');
       const saved = store.saveGatewayConfig(patch);
       stdout(`已保存配置到 ${store.paths.config}`);
-      stdout(`host=${saved.host} port=${saved.port} defaultModel=${saved.defaultModel || '(catalog first)'} profile=${saved.profile} fallback=${(saved.fallbackProfiles || []).join(',') || '(default)'} timeout=${saved.timeoutSec}s`);
+      stdout(`host=${saved.host} port=${saved.port} defaultModel=${saved.defaultModel || '(catalog first)'} fallbackModels=${(saved.fallbackModels || []).join(',') || '(disabled)'} profile=${saved.profile} fallback=${(saved.fallbackProfiles || []).join(',') || '(default)'} timeout=${saved.timeoutSec}s`);
       stdout(`stream=${saved.streamEnabled !== false}/${saved.nonStreamEnabled !== false} keepalive=${saved.streamKeepaliveMs}ms routing=${saved.routingStrategy} failover=${saved.failoverEnabled !== false} maxAttempts=${saved.maxAccountAttempts} cooldown=${saved.cooldownSec}s minInterval=${saved.accountMinIntervalMs}ms`);
       stdout('提示：host/port 需要重启网关进程生效；其它配置热生效。');
       return 0;

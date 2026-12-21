@@ -100,7 +100,7 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
 | 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、今日签到状态；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与手动「立即签到」入口；后台不再自动签到，以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
-| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
+| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照 |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
 | 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却/验证台账；710022004 按截止时间自动冷却恢复 |
@@ -127,7 +127,7 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 ```bash
 # 初始化 / 诊断
 dcd setup [--host 127.0.0.1] [--port 18787] [--timeout 600]
-          [--default-model <model-id>] [--profile auto] [--fallback-profiles desktop,mac,ios,android]
+          [--default-model <model-id>] [--fallback-models seed-lite-7b,...] [--profile auto] [--fallback-profiles desktop,mac,ios,android]
           [--cookie-file <path>] [--account-label main] [--api-key-label default]
 dcd doctor [--offline]            # 本地配置/账号/密钥/冷却检查；联网时顺带拉一次模型目录
 dcd admin status | url | reset-token
@@ -149,7 +149,7 @@ dcd keys rename <id|label> <new-label>
 # 网关配置
 dcd config show [--json]
 dcd config set [--host <host>] [--port <port>] [--default-model <id>]
-               [--profile auto|desktop|mac|ios|android] [--fallback-profiles <csv>] [--timeout <seconds>]
+               [--fallback-models <csv>] [--profile auto|desktop|mac|ios|android] [--fallback-profiles <csv>] [--timeout <seconds>]
                [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
                [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>]
                [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
@@ -208,6 +208,7 @@ dcd cooldown clear <key|all>
 - 请求中的 `model` 必须属于当前目录，未知模型返回标准 `404 not_found_error`（Anthropic）或 `400 model_not_found`（OpenAI）。
 - 请求参数按所选目录条目动态下发，不再维护静态模型参数白名单。
 - `DOUBAO_GATEWAY_MODEL` / `defaultModel` 只决定默认模型，不是白名单；留空时取目录第一项。
+- `fallbackModels` 是模型级排队回退链（最多 20 个，按顺序去重）：主模型返回“前方还有 N 个任务，正在排队中”或同类排队错误时，网关会自动切换到下一个目录内存在的备用模型；不会因为账号限流/人机验证切换模型。Web 管理后台「配置 → 模型与路由」可增删和排序，保存后热生效。
 
 ### 调用示例
 
@@ -290,7 +291,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 
 | 文件 | 内容 |
 | --- | --- |
-| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `sessionStickyEnabled` / `contextReuseEnabled` / `maxAccountAttempts` / `cooldownSec` / `accountMinIntervalMs` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
+| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `fallbackModels` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `sessionStickyEnabled` / `contextReuseEnabled` / `maxAccountAttempts` / `cooldownSec` / `accountMinIntervalMs` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
 | `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `createdAt` / `updatedAt` |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
@@ -324,6 +325,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `HOST` / `PORT` | `127.0.0.1` / `18787` | 监听地址与端口 |
 | `DOUBAO_GATEWAY_API_KEY` / `DOUBAO_GATEWAY_API_KEY_FILE` | 空 | 旧版网关鉴权密钥/密钥文件 |
 | `DOUBAO_GATEWAY_MODEL` / `DCD_MODEL_KEY` | 目录第一项 | 默认模型 |
+| `DCD_FALLBACK_MODELS`（或 `DOUBAO_GATEWAY_FALLBACK_MODELS`） | 空 | 模型排队回退链，逗号分隔（Web 配置亦可） |
 | `DOUBAO_GATEWAY_PROFILE` | `auto` | `auto\|desktop\|mac\|ios\|android` |
 | `DCD_FALLBACK_PROFILES` | `desktop,mac,ios,android` | auto 模式 profile 顺序 |
 | `DOUBAO_GATEWAY_TIMEOUT_SEC` / `DCD_TIMEOUT_SEC` | `600` | 单次云端请求超时秒数 |

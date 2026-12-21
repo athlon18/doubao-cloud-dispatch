@@ -334,7 +334,9 @@ export async function streamGatewayChat({
     writer.finish({ stopReason: classifier.stopReason, usage });
     const parsed = classifier.summary();
     const firstDeltaMs = classifier.firstDeltaAt == null ? null : classifier.firstDeltaAt - startedAt;
-    logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls.length} tools=${parsed.calls.map((c) => `${c.kind || 'function'}:${c.name}`).join(',') || '-'} profile=${result?.meta?.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} toolCount=${allowedTools instanceof Map ? allowedTools.size : Array.isArray(allowedTools) ? allowedTools.length : 0} firstDelta=${firstDeltaMs ?? '-'}ms deltas=${classifier.textDeltaCount} dur=${Date.now() - startedAt}ms`);
+    const usedModel = result?.meta?.model || model;
+    const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
+    logger.log(`[gateway] ${reqId} POST ${path} stream model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls.length} tools=${parsed.calls.map((c) => `${c.kind || 'function'}:${c.name}`).join(',') || '-'} profile=${result?.meta?.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} toolCount=${allowedTools instanceof Map ? allowedTools.size : Array.isArray(allowedTools) ? allowedTools.length : 0} firstDelta=${firstDeltaMs ?? '-'}ms deltas=${classifier.textDeltaCount} dur=${Date.now() - startedAt}ms`);
     if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result?.text || '').slice(0, 4000));
     return { ok: true, result, parsed };
   } catch (err) {

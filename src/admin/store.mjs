@@ -129,6 +129,19 @@ function normalizeFallbackProfiles(value) {
   return out;
 }
 
+function normalizeFallbackModels(value) {
+  if (value == null || value === '') return [];
+  const raw = Array.isArray(value) ? value : String(value).split(',');
+  const out = [];
+  for (const item of raw) {
+    const id = cleanString(item, 160);
+    if (!id) continue;
+    if (!out.includes(id)) out.push(id);
+  }
+  if (out.length > 20) throw new Error('fallbackModels supports at most 20 models');
+  return out;
+}
+
 function validateGatewayPatch(patch = {}) {
   const out = {};
   if (patch.host !== undefined) {
@@ -142,6 +155,7 @@ function validateGatewayPatch(patch = {}) {
     out.port = port;
   }
   if (patch.defaultModel !== undefined) out.defaultModel = cleanString(patch.defaultModel, 160);
+  if (patch.fallbackModels !== undefined) out.fallbackModels = normalizeFallbackModels(patch.fallbackModels);
   if (patch.profile !== undefined) {
     const profile = cleanString(patch.profile, 20).toLowerCase() || 'auto';
     if (!VALID_PROFILES.includes(profile)) throw new Error(`invalid profile: ${profile} (allowed: ${VALID_PROFILES.join(', ')})`);
@@ -178,6 +192,9 @@ function defaultGatewayConfig(env = process.env) {
     defaultModel: String(env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || '').split(',')[0].trim(),
     profile: env.DOUBAO_GATEWAY_PROFILE || env.DCD_CLIENT_PROFILE || 'auto',
     fallbackProfiles,
+    fallbackModels: (() => {
+      try { return normalizeFallbackModels(env.DCD_FALLBACK_MODELS || env.DOUBAO_GATEWAY_FALLBACK_MODELS || ''); } catch { return []; }
+    })(),
     timeoutSec: Math.max(0, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '0', 10) || 0),
     streamEnabled: true,
     nonStreamEnabled: true,
@@ -262,6 +279,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     return {
       ...cfg.gateway,
       fallbackProfiles: Array.isArray(cfg.gateway.fallbackProfiles) ? cfg.gateway.fallbackProfiles : [],
+      fallbackModels: Array.isArray(cfg.gateway.fallbackModels) ? cfg.gateway.fallbackModels : [],
     };
   }
 

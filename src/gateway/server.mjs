@@ -15,6 +15,7 @@ import { createAdminHandler } from '../admin/http.mjs';
 import { createAccountPoolChat, createAccountStats } from './account-pool.mjs';
 import { summarizeAccountAvailability } from './account-health.mjs';
 import { createSessionAwareChat, createSessionCache, deriveSessionKey } from './session-affinity.mjs';
+import { createModelFallbackChat } from './model-fallback.mjs';
 import { claimDailyCheckin, fetchAccountQuota } from '../cloud/account-quota.mjs';
 import path from 'node:path';
 
@@ -139,6 +140,12 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   const effectiveChat = adminStore
     ? createAccountPoolChat({ baseChat: sessionChat, store: adminStore, stats, logger })
     : sessionChat;
+  const routedChat = createModelFallbackChat({
+    baseChat: effectiveChat,
+    getConfig: () => getLiveConfig(),
+    getCatalog: () => catalogModels(),
+    logger,
+  });
 
   function sessionArgsFor(liveCfg, req, body, promptMeta) {
     if (!sessionCache || !promptMeta) return {};
@@ -201,7 +208,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     getLiveConfig,
     getBoundConfig: () => boundCfg,
     getModels: (forceRefresh) => catalogModels(forceRefresh),
-    getChat: () => effectiveChat,
+    getChat: () => routedChat,
     getStats: () => stats,
     getLegacyKeyConfigured: () => Boolean(legacyApiKey),
     getCatalogForAccount: (account) => catalogClient.getCatalog({ forceRefresh: true, account }),
@@ -258,6 +265,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           }), profile: liveCfg.profile, uptimeSec: Math.round(process.uptime()),
           streaming: { enabled: liveCfg.streamEnabled !== false, nonStreamEnabled: liveCfg.nonStreamEnabled !== false, keepaliveMs: Number(liveCfg.streamKeepaliveMs ?? 15000) },
           routingStrategy: liveCfg.routingStrategy || 'round_robin',
+          fallbackModels: Array.isArray(liveCfg.fallbackModels) ? liveCfg.fallbackModels : [],
           admin: Boolean(adminStore),
           accounts: accountsTotal,
           accountsEnabled: availability ? availability.enabled : 0,
@@ -313,7 +321,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (!stream && liveCfg.nonStreamEnabled === false) {
           return sendProtocolError(res, 400, 'openai', { message: 'non-streaming responses are disabled by gateway configuration', type: 'invalid_request_error', code: 'non_streaming_disabled' });
         }
-        const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
+        const catalog = await catalogModels();
+        const route = resolveGatewayModel(liveCfg, body.model, catalog);
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 400, 'openai', {
@@ -338,8 +347,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
             await streamGatewayChat({
-              family: 'openai-responses', res, id, model, allowedTools: allowed, chat: effectiveChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, ...sessionArgs },
+              family: 'openai-responses', res, id, model, allowedTools: allowed, chat: routedChat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs },
               logger, reqId, path, startedAt,
             });
           } finally {
@@ -349,12 +358,14 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await effectiveChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, ...sessionArgs });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const usage = usageFromResult(result, prompt);
         const response = buildResponseObject(id, model, output, { usage });
-        logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} dur=${Date.now() - startedAt}ms`);
+        const usedModel = result?.meta?.model || model;
+        const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
+        logger.log(`[gateway] ${reqId} POST ${path} model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} dur=${Date.now() - startedAt}ms`);
         return sendJson(res, 200, response);
       }
 
@@ -372,7 +383,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (!stream && liveCfg.nonStreamEnabled === false) {
           return sendProtocolError(res, 400, 'openai', { message: 'non-streaming responses are disabled by gateway configuration', type: 'invalid_request_error', code: 'non_streaming_disabled' });
         }
-        const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
+        const catalog = await catalogModels();
+        const route = resolveGatewayModel(liveCfg, body.model, catalog);
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 400, 'openai', {
@@ -400,8 +412,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             await streamGatewayChat({
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
-              allowedTools: allowed, chat: effectiveChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, ...sessionArgs },
+              allowedTools: allowed, chat: routedChat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs },
               logger, reqId, path, startedAt,
             });
           } finally {
@@ -411,11 +423,13 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await effectiveChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, ...sessionArgs });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs });
         const parsed = parseModelReply(result.text, allowed);
         const usage = usageFromResult(result, prompt);
         const completion = buildChatCompletion({ id, model, parsed, created, usage });
-        logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} dur=${Date.now() - startedAt}ms`);
+        const usedModel = result?.meta?.model || model;
+        const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
+        logger.log(`[gateway] ${reqId} POST ${path} model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} dur=${Date.now() - startedAt}ms`);
         return sendJson(res, 200, completion);
       }
 
@@ -434,7 +448,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         if (!stream && liveCfg.nonStreamEnabled === false) {
           return sendProtocolError(res, 400, 'anthropic', { message: 'non-streaming responses are disabled by gateway configuration', type: 'invalid_request_error', code: 'non_streaming_disabled' });
         }
-        const route = resolveGatewayModel(liveCfg, body.model, await catalogModels());
+        const catalog = await catalogModels();
+        const route = resolveGatewayModel(liveCfg, body.model, catalog);
         if (!route.ok) {
           logger.log(`[gateway] ${reqId} POST ${path} rejected model=${route.requested || '(empty)'}: not configured`);
           return sendProtocolError(res, 404, 'anthropic', {
@@ -459,8 +474,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
             await streamGatewayChat({
-              family: 'anthropic', res, id, model, allowedTools: allowed, chat: effectiveChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, ...sessionArgs },
+              family: 'anthropic', res, id, model, allowedTools: allowed, chat: routedChat,
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs },
               logger, reqId, path, startedAt,
             });
           } finally {
@@ -470,10 +485,12 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await effectiveChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, ...sessionArgs });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
-        logger.log(`[gateway] ${reqId} POST ${path} model=${model} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+        const usedModel = result?.meta?.model || model;
+        const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
+        logger.log(`[gateway] ${reqId} POST ${path} model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
         return sendJson(res, 200, message);
       }
 

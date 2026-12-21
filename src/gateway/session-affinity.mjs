@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { looksLikeModelQueueNotice } from './model-fallback.mjs';
 
 export function sha256Hex(value) {
   return crypto.createHash('sha256').update(String(value ?? '')).digest('hex');
@@ -103,10 +104,12 @@ function normalizeSessionEntry(raw, nowMs, ttlMs) {
   const conversationId = String(raw.conversationId || '').trim();
   const localConversationId = String(raw.localConversationId || '').trim();
   const accountId = String(raw.accountId || '').trim();
+  const model = String(raw.model || '').trim();
   const samantha = raw.samantha === true || Boolean(localConversationId && !conversationId);
   if ((!conversationId && !localConversationId) || !accountId) return null;
   return {
     accountId,
+    model,
     conversationId,
     localConversationId,
     samantha,
@@ -242,6 +245,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     const blocks = Array.isArray(sessionBlocks) ? sessionBlocks : null;
     const hasBlocks = Boolean(blocks && blocks.length > 0);
     const accountId = String(args.accountId || '');
+    const model = String(args.model || '').trim();
     if (!sessionCache || !sessionKey || !accountId) {
       return baseChat(args);
     }
@@ -253,6 +257,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
       hasBlocks
       && prev
       && prev.accountId === accountId
+      && prev.model === model
       && prev.conversationId
       && !prev.samantha
       && prev.protocolDigest === protocolDigest
@@ -277,6 +282,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     const samanthaResume = Boolean(
       prev
       && prev.accountId === accountId
+      && prev.model === model
       && prev.samantha
       && prev.localConversationId
       && prev.protocolDigest === protocolDigest
@@ -315,6 +321,22 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     }
 
     const meta = res?.meta && typeof res.meta === 'object' ? res.meta : {};
+    if (looksLikeModelQueueNotice(res?.text ?? res?.brief ?? '')) {
+      if (canReuse || samanthaResume) {
+        try { sessionCache.delete(sessionKey); } catch { /* ignore */ }
+      }
+      return {
+        ...res,
+        meta: {
+          ...meta,
+          sessionReused: false,
+          samanthaLocallyResumed: false,
+          sessionDeltaBlocks: 0,
+          sessionSentChars: String(callArgs.text || '').length,
+          sessionFullChars: String(args.text || '').length,
+        },
+      };
+    }
     const conversationId = String(meta.conversationId || '').trim();
     const localConversationId = String(meta.localConversationId || '').trim();
     const isSamantha = meta.transport === 'samantha' || Boolean(localConversationId && !conversationId);
@@ -323,6 +345,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
       try {
         sessionCache.set(sessionKey, {
           accountId,
+          model,
           samantha: true,
           localConversationId,
           conversationId: '',
@@ -345,6 +368,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
       try {
         sessionCache.set(sessionKey, {
           accountId,
+          model,
           conversationId,
           sectionId,
           lastMessageIndex,
