@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [mobile-offline-overview.md](mobile-offline-overview.md) | **移动端离线签名总览**：iOS / Android 能力边界、当前版本矩阵、数据流、会话包与验证等级 | 第一次接触移动端离线协议，或确认当前支持范围 |
 | [mobile-versioning.md](mobile-versioning.md) | **移动端签名版本化与升级 Runbook**：版本对象、状态定义、Android manifest schema、iOS 模板兼容规则、适配与回滚流程 | 应用升级、新增版本、调整签名锚点或准备发布 |
-| [android-dynamic-signer.md](android-dynamic-signer.md) | Android 16.2.0 全动态原生签名：Golem/Unicorn 侧车、stdio 契约、私有 manifest 字段、构建与真实验收 | 维护 Android 动态签名或排查 `MOBILE_OFFLINE_ANDROID_*` 错误 |
+| [android-dynamic-signer.md](android-dynamic-signer.md) | Android 16.2.0 全动态原生签名：Golem/Unicorn 侧车、stdio 契约、私有 manifest 字段、升级预检、构建与真实验收 | 维护 Android 动态签名、升级新版本或排查 `MOBILE_OFFLINE_ANDROID_*` 错误 |
 | [android-chacha20-16.2.0.md](android-chacha20-16.2.0.md) | Android 16.2.0 离线协议：`ee.info` KDF、ChaCha20 载荷/SSE、30 对 header blob 与旧快照侧车说明 | 需要理解载荷加密、KDF 或历史快照路径 |
 | [android-chat-mode.md](android-chat-mode.md) | Android 16.2.0 普通聊天模式（`conversationMode: 'chat'`）字段对照与验证 | 切换 Android 普通聊天 / 工作台载荷模式 |
 | [ios-grace-16.2.1.md](ios-grace-16.2.1.md) | iOS Grace 16.2.1 离线签名：X-Helios / X-Medusa / Grace f13 / PB 重写、会话包、边界与验证证据 | 维护 iOS 离线签名或排查 iOS 会话包问题 |

@@ -120,7 +120,7 @@ mobile-offline.mjs::buildMobileOfflineRequestForUrl
 
 - **版本覆盖有限**：只有上表标记 `verified-live` 的版本可以作为生产依据；其他版本按 [`mobile-versioning.md`](mobile-versioning.md) 适配后重新登记。
 - **iOS 模板不是无限期承诺**：已验证 27.66h 仍可复用，但 24h 整点复测尚未完成；App 进程重启或模板损坏时应重新抓取会话包。
-- **Android 新版本仍有手工定位步骤**：当前没有自动定位 signer helper offset 的脚本；offset、bootstrap profile/initConfig 与 `ee.info` 会随版本/环境变化，升级时按 Runbook 重新提取与验收。
+- **Android 新版本仍有手工定位步骤**：`scripts/android-dynamic-upgrade.py` 已自动化 APK 元数据、库哈希、dex 类闭包对比与候选 manifest 生成，但仍没有自动定位 signer helper offset 的脚本；offset、bootstrap profile/initConfig 与 `ee.info` 会随版本/环境变化，升级时按 Runbook 人工验证并完成真实服务端验收。
 - **平台验证范围**：Android Golem + Unicorn 端到端验收在 Windows x64（3080）完成；Linux/macOS 需要按本机调整动态库后缀与路径后重新验证。
 - **性能与并发**：Android 每次签名启动独立 Golem 进程，冷启动约 0.5–1 s，不建议在同一进程内并发复用；上层需串行或池化调度。
 - **旧快照侧车只作回归对照**：新生产路径应使用动态侧车；自定义 manifest 出错时不会回退到快照，避免把版本不匹配藏起来。

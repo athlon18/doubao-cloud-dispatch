@@ -263,6 +263,31 @@ node gateway_chat_dynamic_accept.mjs 302
 6. **真实服务端验收**：用真机最新 `ee.info` 更新私有会话包，跑 §7.2；至少验证一次新会话 + 一次续聊，记录状态码、`finishReason`、头长度与 `responseEncrypted`。
 7. **登记版本矩阵**：只把真实验收通过的版本标为“已验证”；未验证版本必须保持待验证，不得仅凭 offset 能跑就宣称可用。
 
+### 8.1 升级预检与候选 manifest
+
+[`scripts/android-dynamic-upgrade.py`](../scripts/android-dynamic-upgrade.py) 把可自动化的部分固化下来：读取新 APK 元数据、计算 `libmetasec_ml.so` SHA-256、解析 dex 类定义并定位 native 类的继承闭包、与上一版私有 manifest 做差异报告；`prepare` 还会提取所需 dex/库并生成候选 manifest。它只产出 **`candidate_unverified`**，不会自动写成 `verified-live`，也不会自动定位 offset 或抓取 bootstrap。
+
+```bash
+# 1) 只做差异报告（不写库/dex）
+python scripts/android-dynamic-upgrade.py inspect \
+  --apk /private/doubao_16.2.1.apk \
+  --base-manifest /private/dcd/android_dynamic_profile_16.2.0.json \
+  --report /private/dcd/16.2.1/upgrade_report.json
+
+# 2) 完成 offset / bootstrap 抓取后，在空目录生成候选 manifest
+python scripts/android-dynamic-upgrade.py prepare \
+  --apk /private/doubao_16.2.1.apk \
+  --base-manifest /private/dcd/android_dynamic_profile_16.2.0.json \
+  --out-dir /private/dcd/profiles/16.2.1 \
+  --signer-offset <重新定位后的 offset> \
+  --bootstrap-profile /private/dcd/profiles/16.2.1/msb_profile.json \
+  --bootstrap-init-config /private/dcd/profiles/16.2.1/msb_init_config.json
+```
+
+- `inspect` 默认使用 `androguard` 读取 APK 包名与版本；若环境没有该依赖，可传入 `--package`、`--version-name`、`--version-code` 明确覆盖。
+- 若库哈希变化，候选 manifest 不会沿用旧 `native.entry`（可选审计字段）；旧的 `signer.offset` 也不会被自动沿用，必须由 `--signer-offset` 显式提供。
+- 输出目录、报告、提取出的库/dex 与候选 manifest 都是私有材料，保持 `0700`/`0600`，禁止提交到仓库或粘贴到聊天/日志。
+
 当前版本矩阵：
 
 | Android 版本 | versionCode | ABI | 动态签名 | 真实服务端验收 | 备注 |
@@ -272,7 +297,7 @@ node gateway_chat_dynamic_accept.mjs 302
 
 ## 9. 已知限制
 
-- **版本锚点仍需人工刷新**：当前没有自动定位 offset 的脚本；应用升级后需按 §8 更新 manifest。offset、bootstrap profile/initConfig 与 `ee.info` 都随版本/环境变化。
+- **版本锚点仍需人工确认**：`scripts/android-dynamic-upgrade.py` 已自动化 APK 元数据、库哈希、dex 类闭包与候选 manifest 生成，但仍不能自动定位 signer helper offset，也不能代替真机抓取 bootstrap profile/initConfig 与 `ee.info`；应用升级后必须人工验证这些锚点并完成真实服务端验收。
 - **平台验证范围**：Golem + Unicorn 构建与真实验收在 Windows x64（3080）完成；Linux/macOS 未做端到端实测，路径、动态库后缀和 `GOLEM_UNICORN` 需按本机调整。
 - **依赖私有设备材料**：全动态签名只负责七个 `X-*` 头；请求仍需有效 Cookie、`x-Tt-Token`、`ee.info`、ticket guard 会话头和 `chat_complet` 会话密钥。缺少有效登录态或 `ee.info` 过期仍会失败。
 - **性能**：每次请求启动独立 Golem 进程，冷启动约 0.5–1 s；不要在同一进程内并发复用；需要高并发时由上层串行或池化调度。
@@ -283,6 +308,7 @@ node gateway_chat_dynamic_accept.mjs 302
 | 路径 | 说明 |
 | --- | --- |
 | `scripts/android-dynamic-signer-cli.py` | 全动态侧车 stdio 入口 |
+| `scripts/android-dynamic-upgrade.py` | 新版本 APK 升级预检与候选 manifest 生成（本地私有输出，不标 verified-live） |
 | `scripts/android-dynamic-manifest.example.json` | 私有 manifest 模板（占位符） |
 | `scripts/android-dynamic-manifest.schema.json` | `dcd.android-dynamic-profile/v1` 机器可读 JSON Schema |
 | `docs/mobile-offline-overview.md` | iOS / Android 离线签名总览与版本矩阵 |
@@ -292,3 +318,4 @@ node gateway_chat_dynamic_accept.mjs 302
 | `docs/android-chacha20-16.2.0.md` | 16.2.0 协议、KDF、ChaCha20 与旧侧车说明 |
 | `test/cloud-android-offline.test.mjs` | Android 离线协议与 Node 侧车契约单测 |
 | `test/cloud-android-dynamic-signer.test.mjs` | 动态侧车 manifest 校验与错误路径单测 |
+| `test/cloud-android-dynamic-upgrade.test.mjs` | 升级预检 dex 类闭包解析、候选 manifest 生成与拒绝路径单测 |
