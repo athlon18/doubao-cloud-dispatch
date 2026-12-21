@@ -413,7 +413,7 @@ export function createAccountPoolChat({
                 timeoutError.retryable = true;
                 try { attemptController.abort(timeoutError); } catch { /* ignore */ }
               }, ms);
-              timer.unref?.();
+              // 保持定时器 ref，避免请求仍等待首包/流式事件时事件循环提前退出。
             };
             const onParentAbort = () => {
               try { attemptController.abort(parentSignal?.reason || abortError()); } catch { /* ignore */ }
