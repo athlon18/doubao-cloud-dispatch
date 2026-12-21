@@ -376,4 +376,9 @@ npm test
 - 代码风格：2 空格缩进、单引号、分号保留；新增模块请附带 `node:test` 用例。
 - 提交前运行：`node --test test/cloud-android-offline.test.mjs`。
 - 真实请求/响应材料一律放本机私有目录，禁止提交到 Git。
-}
+
+---
+
+## License
+
+[MIT](LICENSE)
