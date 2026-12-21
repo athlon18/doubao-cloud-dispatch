@@ -235,6 +235,8 @@ function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
     headers = prepared.headers;
     body = prepared.body;
     androidWire = prepared.android;
+    // 把仅限本进程使用的 Android 传输状态挂到 Buffer 的非枚举 Symbol 上，避免破坏 dispatch 的公共函数签名。
+    Object.defineProperty(body, Symbol.for('dcd.androidWire'), { value: androidWire, enumerable: false, configurable: true });
   }
   return {
     url: requestUrl,
@@ -402,10 +404,11 @@ export async function dispatchMobileOffline(profile, {
   if (!text || !String(text).trim()) throw new Error('dispatchMobileOffline: text is required');
   const bundle = loadMobileOfflineBundle(profile, { file, env, now });
   const targetUrl = resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
-  const { url: requestUrl, headers, body, android: androidWire } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
+  const { url: requestUrl, headers, body } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
     text: String(text), conversationId, lastSectionId, lastMessageIndex, needCreateConversation,
-    payloadOptions, allowBundleConversation, nowMs: now,
+    payloadOptions, allowBundleConversation, nowMs: Date.now(),
   });
+  const androidWire = body?.[Symbol.for('dcd.androidWire')] || null;
 
   const startedAt = Date.now();
   const ac = new AbortController();

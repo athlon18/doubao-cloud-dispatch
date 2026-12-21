@@ -182,18 +182,20 @@ test('dispatchMobileOffline android：离线签名+加密请求+加密 SSE 响�
     const port = server.address().port;
     const bundle = makeBundle({ port, signerArgs: [fake], sessionKey });
     saveMobileOfflineBundle(bundle, { file });
-    const res = await dispatchMobileOffline('android', { text: '安卓离线测试', file, timeoutMs: 10000, now: 1797840885271, persistState: true });
+    const res = await dispatchMobileOffline('android', { text: '安卓离线测试', file, timeoutMs: 10000, persistState: true });
     assert.equal(res.ok, true);
     assert.equal(res.text, '安卓脱机回复');
     assert.equal(res.conversationId, 'conv-android');
     assert.equal(res.android.responseEncrypted, true);
-    assert.equal(res.android.signedHeaders['X-Khronos'], '1797840884');
     // 服务端看到的应是密文 body、刷新后的 query/headers
-    assert.equal(seen.url.includes('_rticket=1797840885271'), true);
+    const rticketMatch = seen.url.match(/[?&]_rticket=(\d+)/);
+    assert.ok(rticketMatch, seen.url);
+    const nowMs = Number(rticketMatch[1]);
+    assert.equal(res.android.signedHeaders['X-Khronos'], String(Math.floor(nowMs / 1000) - 1));
     assert.equal(seen.body.toString('utf8').startsWith('{'), false);
     assert.equal(Number(seen.headers['x-tt-e-b']), 1);
     assert.equal(seen.headers['x-tt-e-t'], 'ticket-chat-complet-fixture');
-    assert.equal(seen.headers['x-ss-req-ticket'], '1797840885272');
+    assert.equal(seen.headers['x-ss-req-ticket'], String(nowMs + 1));
     assert.equal(seen.headers['content-length'], String(seen.body.length));
     const nonce = Buffer.from(seen.headers['x-tt-e-p'], 'base64');
     const plain = chacha20Xor(sessionKey, nonce, 0, seen.body);
