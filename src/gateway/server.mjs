@@ -213,6 +213,28 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     throw lastError || new Error('no usable account for model catalog');
   }
 
+  const isAdminTestRequest = (req) => String(req.headers?.['x-dcd-admin-test'] || '') === '1';
+  const adminTestMeta = (result, usedModel) => ({
+    profile: String(result?.meta?.profile || ''),
+    accountId: String(result?.meta?.accountId || ''),
+    accountLabel: String(result?.meta?.accountLabel || ''),
+    fallbackFrom: String(result?.meta?.fallbackFrom || ''),
+    model: String(usedModel || result?.meta?.model || ''),
+  });
+  function applyAdminTestHeaders(req, res, result, usedModel) {
+    if (!isAdminTestRequest(req)) return;
+    const meta = adminTestMeta(result, usedModel);
+    res.setHeader('x-dcd-profile', encodeURIComponent(meta.profile));
+    res.setHeader('x-dcd-account-id', encodeURIComponent(meta.accountId));
+    res.setHeader('x-dcd-account-label', encodeURIComponent(meta.accountLabel));
+    res.setHeader('x-dcd-fallback-from', encodeURIComponent(meta.fallbackFrom));
+    res.setHeader('x-dcd-model', encodeURIComponent(meta.model));
+  }
+  function writeAdminTestMetaComment(req, res, result, usedModel) {
+    if (!isAdminTestRequest(req) || res.writableEnded || res.destroyed) return;
+    try { res.write(': dcd-meta ' + JSON.stringify(adminTestMeta(result, usedModel)) + '\n\n'); } catch { /* ignore */ }
+  }
+
   const adminHandler = adminStore ? createAdminHandler({
     store: adminStore,
     getLiveConfig,
@@ -221,6 +243,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     getChat: () => routedChat,
     getStats: () => stats,
     getLegacyKeyConfigured: () => Boolean(legacyApiKey),
+    getApiKey: () => apiKeys()[0] || '',
     getCatalogForAccount: (account) => catalogClient.getCatalog({ forceRefresh: true, account }),
     qrFetch,
     qrSigner,
@@ -358,11 +381,12 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
-            await streamGatewayChat({
+            const streamOutcome = await streamGatewayChat({
               family: 'openai-responses', res, id, model, allowedTools: allowed, chat: routedChat,
               chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
+            writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
           } finally {
             clearInterval(keepalive);
           }
@@ -378,6 +402,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const usedModel = result?.meta?.model || model;
         const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
         logger.log(`[gateway] ${reqId} POST ${path} model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} dur=${Date.now() - startedAt}ms`);
+        applyAdminTestHeaders(req, res, result, usedModel);
         return sendJson(res, 200, response);
       }
 
@@ -421,13 +446,14 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
-            await streamGatewayChat({
+            const streamOutcome = await streamGatewayChat({
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
               allowedTools: allowed, chat: routedChat,
               chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
+            writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
           } finally {
             clearInterval(keepalive);
           }
@@ -442,6 +468,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const usedModel = result?.meta?.model || model;
         const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
         logger.log(`[gateway] ${reqId} POST ${path} model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} dur=${Date.now() - startedAt}ms`);
+        applyAdminTestHeaders(req, res, result, usedModel);
         return sendJson(res, 200, completion);
       }
 
@@ -485,11 +512,12 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           });
           const keepalive = writeKeepAlive(res, streamKeepaliveMs);
           try {
-            await streamGatewayChat({
+            const streamOutcome = await streamGatewayChat({
               family: 'anthropic', res, id, model, allowedTools: allowed, chat: routedChat,
               chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
+            writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
           } finally {
             clearInterval(keepalive);
           }
@@ -503,6 +531,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const usedModel = result?.meta?.model || model;
         const fallbackNote = result?.meta?.fallbackFrom ? ` fallbackFrom=${result.meta.fallbackFrom}` : '';
         logger.log(`[gateway] ${reqId} POST ${path} model=${usedModel}${fallbackNote} kind=${parsed.type} calls=${parsed.calls?.length || 0} tools=${describeCalls(parsed)} profile=${result.meta.profile || '-'} dur=${Date.now() - startedAt}ms`);
+        applyAdminTestHeaders(req, res, result, usedModel);
         return sendJson(res, 200, message);
       }
 

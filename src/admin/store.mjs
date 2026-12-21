@@ -27,6 +27,7 @@ export function configPaths(configDir = resolveConfigDir()) {
     legacyRateLimit: path.join(dir, 'rate-limit.json'),
     usage: path.join(dir, 'usage.json'),
     quota: path.join(dir, 'quota.json'),
+    accountOverview: path.join(dir, 'account-overview.json'),
   };
 }
 
@@ -169,6 +170,13 @@ function validateGatewayPatch(patch = {}) {
     if (!Number.isFinite(timeoutSec) || timeoutSec < 0 || timeoutSec > 86400) throw new Error('timeoutSec must be 0-86400');
     out.timeoutSec = Math.round(timeoutSec);
   }
+  if (patch.firstByteTimeoutSec !== undefined) out.firstByteTimeoutSec = normalizeInt(patch.firstByteTimeoutSec, 'firstByteTimeoutSec', 0, 600);
+  if (patch.streamIdleTimeoutSec !== undefined) out.streamIdleTimeoutSec = normalizeInt(patch.streamIdleTimeoutSec, 'streamIdleTimeoutSec', 0, 600);
+  if (patch.zeroQuotaWeight !== undefined) {
+    const n = Number(patch.zeroQuotaWeight);
+    if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('zeroQuotaWeight must be 0-20');
+    out.zeroQuotaWeight = Math.round(n * 100) / 100;
+  }
   for (const key of ['streamEnabled', 'nonStreamEnabled', 'chatStreamIncludeUsage', 'failoverEnabled', 'sessionStickyEnabled', 'contextReuseEnabled', 'enableResponses', 'enableChatCompletions', 'enableAnthropic']) {
     if (patch[key] !== undefined) out[key] = normalizeBool(patch[key], key);
   }
@@ -198,6 +206,18 @@ function defaultGatewayConfig(env = process.env) {
       try { return normalizeFallbackModels(env.DCD_FALLBACK_MODELS || env.DOUBAO_GATEWAY_FALLBACK_MODELS || ''); } catch { return []; }
     })(),
     timeoutSec: Math.max(0, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '0', 10) || 0),
+    firstByteTimeoutSec: (() => {
+      const n = Number(env.DCD_FIRST_BYTE_TIMEOUT_SEC);
+      return Number.isFinite(n) && n >= 0 ? n : 45;
+    })(),
+    streamIdleTimeoutSec: (() => {
+      const n = Number(env.DCD_STREAM_IDLE_TIMEOUT_SEC);
+      return Number.isFinite(n) && n >= 0 ? n : 60;
+    })(),
+    zeroQuotaWeight: (() => {
+      const n = Number(env.DCD_ZERO_QUOTA_WEIGHT);
+      return Number.isFinite(n) && n >= 0 ? n : 0.1;
+    })(),
     streamEnabled: true,
     nonStreamEnabled: true,
     streamKeepaliveMs: 15000,
@@ -500,6 +520,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     saveAccounts(accounts);
     removeAccountUsageEntries([id]);
     removeAccountQuotaSnapshots([id]);
+    removeAccountOverviewSnapshots([id]);
     return true;
   }
 
@@ -555,6 +576,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     if (removed.length) {
       removeAccountUsageEntries(removed.map((a) => a.id));
       removeAccountQuotaSnapshots(removed.map((a) => a.id));
+      removeAccountOverviewSnapshots(removed.map((a) => a.id));
     }
     return { removed: removed.map((a) => a.id) };
   }
@@ -765,6 +787,42 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     if (changed) saveQuotaFile(data);
   }
 
+  // ---- 账号页面快照（额度摘要 + 签到 + 详情缓存，重启后立即恢复展示） ----
+  function loadAccountOverviewFile() {
+    const raw = readJson(paths.accountOverview, { version: 1, accounts: {} });
+    const accounts = raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
+    return { version: 1, accounts };
+  }
+
+  function saveAccountOverviewSnapshot(id, entry) {
+    const key = cleanString(id, 64);
+    const obj = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry : null;
+    if (!key || !obj) return null;
+    try {
+      if (JSON.stringify(obj).length > 256 * 1024) return null;
+    } catch { return null; }
+    const data = loadAccountOverviewFile();
+    data.accounts[key] = { ...obj, savedAt: new Date().toISOString() };
+    atomicWriteJson(paths.accountOverview, data);
+    return data.accounts[key];
+  }
+
+  function getAllAccountOverviewSnapshots() {
+    return loadAccountOverviewFile().accounts;
+  }
+
+  function removeAccountOverviewSnapshots(ids = []) {
+    const data = loadAccountOverviewFile();
+    let changed = false;
+    for (const id of ids) {
+      if (Object.prototype.hasOwnProperty.call(data.accounts, id)) {
+        delete data.accounts[id];
+        changed = true;
+      }
+    }
+    if (changed) atomicWriteJson(paths.accountOverview, data);
+  }
+
   // ---- 网关 API Keys -----------------------------------------------------
   function loadKeysFile() {
     const raw = readJson(paths.keys, { version: 1, keys: [], activeKeyId: '' });
@@ -870,6 +928,9 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     saveAccountQuotaSnapshot,
     getAccountQuotaSnapshot,
     getAllAccountQuotaSnapshots,
+    saveAccountOverviewSnapshot,
+    getAllAccountOverviewSnapshots,
+    removeAccountOverviewSnapshots,
   };
 
 }
