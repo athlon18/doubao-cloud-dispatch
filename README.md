@@ -42,7 +42,7 @@
 - **配额与限流**：账号级请求数/Token 配额、冷却时间、失败退避；后台服务自动巡检账号健康。
 - **模型目录与 Token 估算**：内置模型价格与能力信息，支持离线估算（中英文混排、代码、工具调用）。
 - **管理控制台**：内置 Web UI（默认 `http://127.0.0.1:8695`），查看账号、用量、请求日志、任务、模型目录与系统状态。
-- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 提供公开 stdio 桥调用私有 ARM32 Unicorn 侧车。支持 `profile: 'android'` 的离线重放、续聊与状态回写。
+- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 提供公开 stdio 桥调用私有 ARM32 Unicorn 侧车。支持 `profile: 'android'` 的离线重放、续聊与状态回写；`payloadOptions.conversationMode: 'chat'` 可切换普通聊天模式（默认 office 工作台不变）。
 - **iOS 离线协议（已有，PR #2）**：`profile: 'ios'` 的 `bd-ticket-guard-*` + PB 模板拼装，详见 `docs/`。
 
 ---
@@ -227,6 +227,7 @@ node bin/doubao-cloud-dispatch.mjs --help
 - `scripts/android-offline-signer-cli.py`：Android 签名侧车公开桥。
 - `scripts/android-chacha20-reference.mjs`：Android ChaCha20 独立参考实现。
 - `docs/android-chacha20-16.2.0.md`：Android 协议细节与真实 E2E 结果。
+- `docs/android-chat-mode.md`：Android 普通聊天模式（chat）预设与字段对照。
 
 ### iOS（Grace 路径）
 
@@ -260,11 +261,17 @@ node scripts/android-chacha20-reference.mjs
 ```js
 import { dispatchMobileOffline } from './src/cloud/mobile-offline.mjs';
 await dispatchMobileOffline('android', { text: '你好', file: 'mobile-android.json' });
+// 普通聊天模式（默认 office 工作台载荷不变）：
+await dispatchMobileOffline('android', {
+  text: '你好', file: 'mobile-android.json',
+  payloadOptions: { conversationMode: 'chat' },
+});
 ```
 
 - `--android-material` 提供 `eeInfo`（聊天条目 `<uid>+chat_complet`）、`kdf`（`hmacKeyB64` / `aesKeyB64`）与 `signer`（`command` / `args` / `timeoutMs`）。
 - 每次请求自动刷新 `_rticket`、`x-ss-req-ticket`、`x-tt-trace-id`、`x-tt-e-p`（随机 12B）、`x-tt-e-t`、`content-length`，拼装固定顺序的 30 对 header blob，调用侧车生成 7 个动态头。
 - 请求体 ChaCha20 加密（密钥由 `ee.info` + `libsscronet.so` KDF 派生）；响应带 `x-tt-e-p` 时对 SSE 每块按累计字节偏移解密，并回写 `conversationId` / `lastSectionId` / `lastMessageIndex`。
+- 载荷模式：默认 `conversation_mode: 'office'`（工作台）；传 `payloadOptions: { conversationMode: 'chat' }` 使用普通聊天预设（`mode_id=1`、`model_item_key='0'`、`agent_mode=2`、`need_deep_think=0`），字段与真机 295 抓包一致，并已通过真实服务端 E2E（301）。
 - 版本/ABI 限制：仅针对 `com.larus.nova` 16.2.0（`16020040`，`armeabi-v7a`）；签名依赖私有 ARM32 Unicorn 侧车与快照，仓库不含敏感材料。
 
 ### 测试
@@ -332,7 +339,7 @@ npm test
 ```text
 .
 ├─ bin/                      CLI 入口
-├─ docs/                     协议与实现文档（android-chacha20-16.2.0.md 等）
+├─ docs/                     协议与实现文档（android-chacha20-16.2.0.md、android-chat-mode.md 等）
 ├─ scripts/
 │  ├─ import-mobile-offline.mjs
 │  ├─ android-offline-signer-cli.py
@@ -358,7 +365,7 @@ npm test
 - 移动端离线协议面向**协议研究与离线回归**，不是官方 SDK；上游接口/混淆结构变化时需要重新抓包和更新材料。
 - iOS 的 PB 模板、ticketGuard 有时效性；Android 的 `ee.info`、侧车快照与 30 对 header 顺序绑定 16.2.0（`16020040`，`armeabi-v7a`）。
 - Android 当前未走 iOS 的 Grace 路径；两者通过 `profile` 在 `mobile-offline.mjs` 分流，互不影响。
-- `buildAndroidPayload` 目前默认工作台模式，`conversation_mode` 仍为 office 默认；普通聊天模式可能需要按抓包调整。
+- Android 默认工作台模式 `conversation_mode: 'office'`；普通聊天需显式传 `payloadOptions: { conversationMode: 'chat' }`（见 `docs/android-chat-mode.md`）。
 - 新版本（如 16.x 之后）尚未验证，偏移与快照不可直接复用。
 
 ---
