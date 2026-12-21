@@ -224,6 +224,8 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .checkin-pill.todo{background:#fff4e5;color:#b54708}
 .checkin-pill.none{background:#f2f4f7;color:#667085}
 .checkin-pill.error{background:#fef3f2;color:#b42318}
+.checkin-pill.unknown{background:#f2f4f7;color:#667085}
+.acc-quota-fetch{font-size:10.5px;color:var(--muted);margin-top:6px;line-height:1.5}
 .acc-usage-brief{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border-radius:9px;background:#f8fafc;border:1px solid #eef1f5;font-size:11.5px;color:var(--muted)}
 .acc-usage-brief b{color:#344054;font-size:13px;font-variant-numeric:tabular-nums}
 .acc-usage-brief small{margin-left:auto;font-size:11px}
@@ -827,11 +829,19 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     $('#sideVersion').textContent = 'v' + ov.version + ' · 已运行 ' + fmtDuration(ov.uptimeSec * 1000);
     const base = location.origin + '/v1';
     const gw = ov.gateway || {};
+    const pool = ov.accountSummary || {};
+    const usable = Number(pool.usable ?? ov.counts.enabledAccounts) || 0;
+    const cooling = Number(pool.coolingDown ?? ov.counts.activeCooldowns ?? 0) || 0;
+    const manual = Number(pool.manualVerification ?? 0) || 0;
+    const poolAlert = pool.allUnavailable
+      ? '<div class="alert danger" style="margin-bottom:14px">账号池当前全部不可用：' + esc(pool.total || ov.counts.accounts) + ' 个账号没有可用通道，请立即检查「账号池」与「风控中心」。</div>'
+      : ((cooling || manual) ? '<div class="alert warn" style="margin-bottom:14px">账号池有异常：可用 ' + esc(usable) + ' / ' + esc(pool.total || ov.counts.accounts) + '，冷却 ' + esc(cooling) + '，验证挂起 ' + esc(manual) + '。</div>' : '');
     c.innerHTML = `
+      ${poolAlert}
       <div class="grid stats">
         <div class="card stat-card">
           <div class="stat-top"><span class="label">豆包账号</span><span class="stat-icon green">${icon('accounts')}</span></div>
-          <div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 / 总数</div></div>
+          <div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 ${ov.counts.enabledAccounts} / ${ov.counts.accounts} · 可用 ${usable} · 冷却 ${cooling} · 验证 ${manual}</div></div>
         </div>
         <div class="card stat-card">
           <div class="stat-top"><span class="label">网关 API 密钥</span><span class="stat-icon">${icon('keys')}</span></div>
@@ -892,6 +902,8 @@ dcd doctor</div>
       else if (ck.ok) { status = 'todo'; pillText = '今日未签到' + (ck.rewardAmount ? ' · +' + fmtInt(ck.rewardAmount) : ''); }
       else if (ck.authInvalid) { status = 'error'; pillText = '登录态失效'; pillTitle = ck.error || ''; }
       else { status = 'error'; pillText = '签到异常'; pillTitle = ck.error || ''; }
+    } else if (o) {
+      status = 'unknown'; pillText = '签到未刷新'; pillTitle = '点击卡片右上角刷新可读取今日签到状态';
     }
     return { o, quotaOk, total: quotaOk ? o.totalRemaining : null, summaries: quotaOk ? (o.summaries || []) : [], planName: o?.planName || '', status, pillText, pillTitle };
   }
@@ -974,9 +986,10 @@ dcd doctor</div>
       const quotaKnown = partsList.filter((x) => x.p.quotaOk);
       const quotaTotal = quotaKnown.reduce((sum, x) => sum + (Number(x.p.total) || 0), 0);
       const checkedCount = partsList.filter((x) => x.p.status === 'done').length;
+      const checkinKnown = partsList.filter((x) => ['done', 'todo', 'none', 'error'].includes(x.p.status)).length;
       $('#accSummary', c).innerHTML = `
-        <div class="acc-sum-item" title="所有账号当前可用额度之和"><div><div class="k">可用额度合计</div><div class="v">${quotaKnown.length ? fmtInt(quotaTotal) : '—'}<small> 积分 · ${quotaKnown.length}/${list.length} 个账号</small></div></div><div class="stat-icon brand">${icon('chart', 'sm')}</div></div>
-        <div class="acc-sum-item" title="今日已完成签到的账号数"><div><div class="k">今日已签到</div><div class="v">${checkedCount}<small> / ${list.length}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
+        <div class="acc-sum-item" title="所有账号最近一次持久化额度快照之和"><div><div class="k">可用额度合计</div><div class="v">${quotaKnown.length ? fmtInt(quotaTotal) : '—'}<small> 积分 · ${quotaKnown.length}/${list.length} 个账号</small></div></div><div class="stat-icon brand">${icon('chart', 'sm')}</div></div>
+        <div class="acc-sum-item" title="今日已完成签到的账号数（数据来自最近一次显式刷新）"><div><div class="k">今日已签到</div><div class="v">${checkinKnown ? checkedCount : '—'}<small> / ${checkinKnown || list.length}${checkinKnown && checkinKnown < list.length ? ' · 部分未刷新' : (checkinKnown ? '' : ' · 未刷新')}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">全部账号</div><div class="v">${list.length}</div></div><div class="stat-icon brand">${icon('accounts', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">启用 / 停用</div><div class="v">${enabled}<small> / ${list.length - enabled}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">登录态正常</div><div class="v">${sessionOk}<small> / ${list.length}</small></div></div><div class="stat-icon warn">${icon('qr', 'sm')}</div></div>
@@ -1022,12 +1035,13 @@ dcd doctor</div>
                 <div class="acc-quota-main">
                   <div class="acc-quota-label"><span class="dot"></span>可用额度</div>
                   <div class="acc-quota-value">${qp.quotaOk ? fmtInt(qp.total) + '<small>积分</small>' : '暂不可用'}</div>
-                  <div class="acc-quota-sub">${subHtml || (qp.quotaOk ? '<span>暂无套餐分项</span>' : `<span>${esc(qp.o?.quotaError || '正在读取…')}</span>`)}</div>
+                  <div class="acc-quota-sub">${subHtml || (qp.quotaOk ? '<span>暂无套餐分项</span>' : `<span>${esc(qp.o ? (qp.o.quotaError || '额度读取失败') : '尚未刷新 · 点右上角刷新')}</span>`)}</div>
                 </div>
                 <div class="acc-quota-side">
                   <span class="checkin-pill ${qp.status}" title="${esc(qp.pillTitle)}">${esc(qp.pillText)}</span>
                 </div>
-              </div>`;
+              </div>
+              ${qp.o?.fetchedAt ? `<div class="acc-quota-fetch">快照时间 ${esc(fmtTime(qp.o.fetchedAt))}</div>` : ''}`;
             })()}
             <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${cooldownHtml}</div>
             <div class="acc-usage-brief"><span>Token 消耗（估算）</span><b>${fmtInt(a.usage?.totals?.totalTokens || 0)}</b><small>${fmtInt(a.usage?.totals?.requests || 0)} 次成功请求</small></div>

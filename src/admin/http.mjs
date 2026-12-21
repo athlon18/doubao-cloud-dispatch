@@ -115,8 +115,13 @@ function modelList(catalog) {
   }));
 }
 
-function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccountProfile = fetchAccountProfile, onProfile = null, onQuota = null, ttlMs = 60 * 1000, failTtlMs = 15 * 1000, timeoutMs = 8000 } = {}) {
+function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccountProfile = fetchAccountProfile, onProfile = null, onQuota = null, onOverview = null, ttlMs = 60 * 1000, failTtlMs = 15 * 1000, timeoutMs = 8000 } = {}) {
   const cache = new Map();
+  function persistOverview(id, hit) {
+    if (!id || !hit?.value) return;
+    if (!(hit.value.quotaOk === true || hit.value.checkin)) return;
+    try { onOverview?.(id, { value: hit.value, quota: hit.quota ?? null, checkin: hit.checkin ?? null }); } catch { /* 页面快照落盘失败不影响读取 */ }
+  }
   function persistQuota(id, quota) {
     if (!id || !quota) return;
     try {
@@ -170,12 +175,14 @@ function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccou
     value.ok = value.quotaOk === true || value.checkin?.ok === true || value.checkin?.noTask === true;
     value.fetchedAt = new Date().toISOString();
     const prevHit = cache.get(id);
-    cache.set(id, {
+    const hit = {
       value,
       expiresAt: Date.now() + (value.ok ? ttlMs : failTtlMs),
       quota: quota !== undefined ? quota : (prevHit?.quota ?? null),
       checkin: checkin !== undefined ? checkin : (prevHit?.checkin ?? null),
-    });
+    };
+    cache.set(id, hit);
+    persistOverview(id, hit);
     return value;
   }
   async function load(account, { force = false } = {}) {
@@ -203,7 +210,9 @@ function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccou
     const value = buildValue(quota, checkin);
     persistQuota(account.id, quota);
     const ok = quota?.ok === true || checkin?.ok === true || checkin?.noTask === true;
-    cache.set(account.id, { value, expiresAt: Date.now() + (ok ? ttlMs : failTtlMs), quota, checkin });
+    const nextHit = { value, expiresAt: Date.now() + (ok ? ttlMs : failTtlMs), quota, checkin };
+    cache.set(account.id, nextHit);
+    if (quota?.ok === true || checkin?.ok === true || checkin?.noTask === true) persistOverview(account.id, nextHit);
     return value;
   }
   function clear(id) { if (id) cache.delete(id); else cache.clear(); }
@@ -212,7 +221,16 @@ function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccou
     const hit = id ? cache.get(id) : null;
     return hit ? { quota: hit.quota ?? null, checkin: hit.checkin ?? null } : null;
   }
-  return { load, set, clear, peek, peekRaw };
+  function hydrate(entries) {
+    if (!entries || typeof entries !== 'object') return;
+    for (const [id, entry] of Object.entries(entries)) {
+      if (!id || !entry || typeof entry !== 'object') continue;
+      const value = entry.value && typeof entry.value === 'object' ? entry.value : null;
+      if (!value) continue;
+      cache.set(id, { value, expiresAt: 0, quota: entry.quota ?? null, checkin: entry.checkin ?? null });
+    }
+  }
+  return { load, set, clear, peek, peekRaw, hydrate };
 }
 
 export function createAdminHandler({
@@ -244,7 +262,42 @@ export function createAdminHandler({
       }
       return saved;
     },
+    onOverview: (id, entry) => store.saveAccountOverviewSnapshot?.(id, entry),
   });
+  try {
+    const overviewSnapshots = { ...(store.getAllAccountOverviewSnapshots?.() || {}) };
+    // 兼容旧数据：若只有 quota.json 额度快照，启动时也回填到页面概览，避免重启后显示空白。
+    let quotaSnapshots = {};
+    try { quotaSnapshots = store.getAllAccountQuotaSnapshots?.() || {}; } catch { quotaSnapshots = {}; }
+    for (const [id, snap] of Object.entries(quotaSnapshots)) {
+      if (!id || overviewSnapshots[id]?.value) continue;
+      if (snap?.ok !== true || snap.totalRemaining == null) continue;
+      const fetchedAt = snap.fetchedAt && !Number.isNaN(Date.parse(String(snap.fetchedAt))) ? new Date(String(snap.fetchedAt)).toISOString() : new Date().toISOString();
+      overviewSnapshots[id] = {
+        value: {
+          ok: true,
+          quotaOk: true,
+          quotaError: '',
+          totalRemaining: snap.totalRemaining,
+          summaries: Array.isArray(snap.summaries) ? snap.summaries : [],
+          planName: String(snap.planName || ''),
+          isTrialing: snap.isTrialing === true,
+          expiringAt: snap.expiringAt || null,
+          checkin: null,
+          fetchedAt,
+        },
+        quota: {
+          ok: true,
+          balance: { totalRemaining: snap.totalRemaining, summaries: Array.isArray(snap.summaries) ? snap.summaries : [] },
+          subscription: snap.planName ? { productName: snap.planName } : null,
+          expiresAt: snap.expiringAt || null,
+          fetchedAt,
+        },
+        checkin: null,
+      };
+    }
+    quotaOverview.hydrate(overviewSnapshots);
+  } catch (err) { logger?.warn?.(`[admin] hydrate account overview snapshot failed: ${err?.message || err}`); }
 
   const qrLogin = createQrLoginManager({
     fetchImpl: qrFetch || globalThis.fetch,
@@ -338,13 +391,16 @@ export function createAdminHandler({
         const keyData = store.listKeys();
         const live = getLiveConfig();
         const bound = getBoundConfig ? getBoundConfig() : live;
+        const availability = summarizeAccountAvailability(store);
+        const activeCooldowns = rateLimitEntries(store).filter((x) => x.active).length;
         return sendJson(res, 200, {
           ok: true,
           version: packageVersion(),
           uptimeSec: Math.round(process.uptime()),
           gateway: { ...live, apiKeyConfigured: Boolean(getLegacyKeyConfigured()) || keyData.keys.length > 0 },
           bound: { host: bound.host, port: bound.port },
-          counts: { accounts: accountList.length, enabledAccounts: accountList.filter((a) => a.enabled).length, keys: keyData.keys.length },
+          counts: { accounts: accountList.length, enabledAccounts: accountList.filter((a) => a.enabled).length, keys: keyData.keys.length, activeCooldowns },
+          accountSummary: availability,
           stats: getStats ? getStats().snapshot() : {},
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),

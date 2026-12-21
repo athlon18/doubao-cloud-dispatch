@@ -418,3 +418,90 @@ test('额度快照差值观测：保存第二次成功快照记录 previousTotal
   assert.equal(store.saveAccountQuotaSnapshot(acc.id, { ok: false, totalRemaining: null }), null);
   assert.equal(store.getAccountQuotaSnapshot(acc.id).totalRemaining, 4880);
 });
+
+
+test('管理后台页面快照：网关重启后从 account-overview.json 恢复额度与签到，且不触发上游请求', async () => {
+  const dir = tempDir('dcd-overview-persist-');
+  const accSeed = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const acc = accSeed.addAccount({ label: '持久化号', cookie: COOKIE, primary: true });
+  const adminToken = accSeed.setAdminToken('persist-admin-token-123456');
+  let upstreamCalls = 0;
+  const quotaMock = async () => { upstreamCalls += 1; return { ok: true, subscription: { productName: '个人订阅', shortName: '标准套餐' }, balance: { totalRemaining: 4321, summaries: [{ category: 1, title: '套餐', remainingAmount: 4321 }] }, fetchedAt: new Date().toISOString() }; };
+  const checkinMock = async () => { upstreamCalls += 1; return { ok: true, checkedInToday: true, continuousDays: 3, rewardAmount: 400 }; };
+  async function startServer() {
+    const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+    const catalog = { async getCatalog() { return { models: [{ id: 'model-a', name: 'Model A' }] }; } };
+    const { server } = createGatewayServer({ cfg: { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '' }, logger, catalogClient: catalog, adminStore: store, getAccountQuota: quotaMock, getAccountCheckin: checkinMock, getAccountProfile: async () => ({ ok: true, nickname: '持久化号' }) });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    let cookie = '';
+    async function api(p, { method = 'GET', body } = {}) {
+      const headers = {};
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      if (cookie) headers.cookie = cookie;
+      const res = await fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await res.text();
+      let data = null; try { data = JSON.parse(text); } catch { data = text; }
+      return { res, data, text };
+    }
+    const login = await api('/api/admin/login', { method: 'POST', body: { token: adminToken } });
+    cookie = String(login.res.headers.get('set-cookie') || '').split(';')[0];
+    return { server, api };
+  }
+  const first = await startServer();
+  try {
+    const refreshed = await first.api('/api/admin/accounts?refresh=1');
+    assert.equal(refreshed.data.accounts[0].quotaOverview.totalRemaining, 4321);
+    assert.equal(refreshed.data.accounts[0].quotaOverview.checkin.checkedInToday, true);
+    assert.equal(upstreamCalls, 2);
+  } finally { first.server.close(); }
+  const overviewFile = path.join(dir, 'account-overview.json');
+  assert.equal(fs.existsSync(overviewFile), true);
+  assert.equal(JSON.parse(fs.readFileSync(overviewFile, 'utf8')).accounts[acc.id].value.totalRemaining, 4321);
+
+  const second = await startServer();
+  try {
+    const list = await second.api('/api/admin/accounts');
+    assert.equal(list.res.status, 200);
+    const ov = list.data.accounts[0].quotaOverview;
+    assert.ok(ov);
+    assert.equal(ov.totalRemaining, 4321);
+    assert.equal(ov.quotaOk, true);
+    assert.equal(ov.checkin.checkedInToday, true);
+    assert.equal(ov.fetchedAt, JSON.parse(fs.readFileSync(overviewFile, 'utf8')).accounts[acc.id].value.fetchedAt);
+    assert.equal(upstreamCalls, 2, '重启后仅读持久化快照，不应再次请求上游');
+    const detail = await second.api(`/api/admin/accounts/${acc.id}/usage`);
+    assert.equal(detail.data.quota.ok, true);
+    assert.equal(detail.data.quota.balance.totalRemaining, 4321);
+    assert.equal(upstreamCalls, 2);
+  } finally { second.server.close(); }
+});
+
+test('管理后台页面快照：只有旧 quota.json 时也能回填账户页额度摘要，签到标记为未刷新', async () => {
+  const dir = tempDir('dcd-overview-legacy-');
+  const seed = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const acc = seed.addAccount({ label: '旧快照号', cookie: COOKIE, primary: true });
+  const adminToken = seed.setAdminToken('legacy-admin-token-123456');
+  seed.saveAccountQuotaSnapshot(acc.id, { ok: true, totalRemaining: 987, expiringAt: '2027-01-17T09:16:24.366Z', fetchedAt: '2026-12-21T05:41:07.419Z' });
+  assert.equal(fs.existsSync(path.join(dir, 'account-overview.json')), false);
+  let calls = 0;
+  const failIfCalled = async () => { calls += 1; throw new Error('should not call upstream'); };
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const catalog = { async getCatalog() { return { models: [{ id: 'model-a', name: 'Model A' }] }; } };
+  const { server } = createGatewayServer({ cfg: { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '' }, logger, catalogClient: catalog, adminStore: store, getAccountQuota: failIfCalled, getAccountCheckin: failIfCalled, getAccountProfile: async () => ({ ok: true }) });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const login = await fetch(base + '/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: adminToken }) });
+    const cookie = String(login.headers.get('set-cookie') || '').split(';')[0];
+    const res = await fetch(base + '/api/admin/accounts', { headers: { cookie } });
+    const data = await res.json();
+    const ov = data.accounts[0].quotaOverview;
+    assert.ok(ov);
+    assert.equal(ov.quotaOk, true);
+    assert.equal(ov.totalRemaining, 987);
+    assert.equal(ov.checkin, null);
+    assert.equal(ov.fetchedAt, '2026-12-21T05:41:07.419Z');
+    assert.equal(calls, 0);
+  } finally { server.close(); }
+});
