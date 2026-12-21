@@ -13,6 +13,8 @@
 | `test/cloud-ios-grace.test.mjs` | 固定向量、边界条件、PB 重写与本地 HTTP 分发测试 |
 
 > 安全说明：仓库内只包含算法实现、合成测试向量和脱敏说明；不包含真实 Cookie、`x-Tt-Token`、设备 ticket、会话头或 PB 模板。真实会话材料必须保存在 `0600` 权限的 `~/.config/doubao-cloud-dispatch/mobile-ios.json`，不要提交到 Git，也不要打印到日志。
+>
+> 跨平台总览与版本矩阵见 [`mobile-offline-overview.md`](mobile-offline-overview.md)；版本状态定义、升级与回滚规则见 [`mobile-versioning.md`](mobile-versioning.md)。
 
 ## 范围与状态
 
@@ -205,12 +207,18 @@ npm test
 - 缺少必需字段、非法 PB 长度、非法 `pbTemplateB64` 的结构化报错；
 - 带 `pbTemplateB64` 的本地 HTTP `dispatchMobileOffline` 全链路（确认 fetch 使用追加 `_rticket` 后的 URL）。
 
+## 版本化与升级
+
+当前实现以 `IOS_GRACE_VERSION = '16.2.1'`、`IOS_GRACE_AID = '482431'`、`IOS_GRACE_F13_VARIANT = 12` 标识算法代际；随目标版本变化的是私有会话包中的 `pbTemplateB64` 与 `ticketGuard` 材料（会话包 `version: 1`，`0600`）。模板解码后必须为 209–463 字节并包含字段 `12/13/14/17`；`_rticket` 搜索需命中 variant 12，否则签名入口返回结构化错误，不会静默降级。
+
+升级到新的 iOS 版本时按 [`mobile-versioning.md`](mobile-versioning.md#4-ios-版本化与适配) 执行：重新抓取模板/会话头并记录抓取时间与版本 → 校验模板形状与 variant 12 → 若 X-Helios / X-Medusa / SM3 / PB 字段布局或 `ksTransform` 发生变化，则更新 `src/cloud/ios-grace.mjs` / `ios-grace-tables.mjs` 与 `IOS_GRACE_VERSION` 并补固定向量测试 → 运行专项与全量测试 → 做独立进程真实服务端验收 → 更新 [`mobile-offline-overview.md`](mobile-offline-overview.md) 矩阵与 `CHANGELOG.md`。仅替换模板且算法未变的版本，也必须完成真实验收后才能标记 `verified-live`。
+
 ## 已知限制与非目标
 
 - **仅闭合 Grace 16.2.1 的 f13 variant 12 分支**：其余 15 个 variant 的生成逻辑未恢复；如果目标端点或版本不再接受 variant 12，需要补充证据再扩展。
 - **PB 模板复用范围**：`f23.field1` 已按上述公式随请求推进；`f3` 可逐请求随机化；`f15`、`f16`、`f23` 其他子字段、`f24` 仍是进程/会话级遥测，当前实现复用抓包模板。累计实测：当前 acc1 模板抓取后 9.5 小时（34,236 秒）仍被接受（含不更新 `f23.field1` 的对照），更早抓取的跨进程模板在 27.66 小时（99,564 秒）仍被接受；尚未观测到拒绝上限。历史快照显示 `f16`/`f23.field7` 在 App 进程重启后变化、`f23.field1` 重新起算，因此不能假设模板永久有效；当前 acc1 模板的 24 小时整点复测也仍待 2026-12-22 08:11 CST 后补做。生产使用应保留重新抓取/导入路径，并在服务端策略变化时更新模板与会话头。
 - **会话依赖**：Cookie、`x-Tt-Token`、`ticketGuard`、设备身份等仍来自有效导出会话包；本模块不生成或刷新登录态。
-- **Android 不在范围内**：Android 脱机通道仍按原有会话包头快照路径运行，未合入 iOS Grace 签名逻辑。
+- **Android 不在本模块范围内**：Android 脱机通道使用独立的动态原生签名路径（见 [`android-dynamic-signer.md`](android-dynamic-signer.md)），不混入 iOS Grace 签名逻辑。
 - **不承诺绕过风控**：动态签名可减少因静态头/时间字段导致的协议拒绝，但服务端仍可基于账号、频率、设备与会话状态返回 `710022002` 等风控结果；不能替代合规使用与频率控制。
 - **实际网络验收范围**：纯离线验收使用了真机会话头和 PB 模板；仓库测试不发真实网络请求。
 - **载荷边界**：签名侧已对 `uint32` 溢出、负时间戳、`ksTransform` 209–463 字节窗口、同步后 PB 超过 463 字节、缺 `f3` 等做显式拒绝；服务端对超大请求体/非 UTF-8 等边界的行为未做压测，仍受服务端限流与参数校验约束。

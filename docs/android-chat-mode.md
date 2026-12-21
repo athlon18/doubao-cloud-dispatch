@@ -1,5 +1,7 @@
 # Android 16.2.0 普通聊天模式（`conversationMode: 'chat'`）
 
+> 跨平台总览与版本矩阵见 [`mobile-offline-overview.md`](mobile-offline-overview.md)；版本适配与校验流程见 [`mobile-versioning.md`](mobile-versioning.md)。
+
 默认 `buildAndroidPayload` 仍生成工作台（`conversation_mode: 'office'`）载荷，保持既有网关调用不变。
 需要走 App「对话」Tab 的普通聊天模式时，传入 `conversationMode: 'chat'`：
 

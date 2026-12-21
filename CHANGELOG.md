@@ -1,0 +1,46 @@
+# Changelog
+
+本项目变更记录，格式参考 Keep a Changelog。移动端签名条目额外记录目标 App 版本、manifest/会话包兼容性与验证等级；状态定义见 [`docs/mobile-versioning.md`](docs/mobile-versioning.md)。
+
+## [Unreleased]
+
+### Added
+
+- 文档导航：[`docs/README.md`](docs/README.md)，统一文档地图、权威来源与维护规则。
+- 移动端离线签名总览：[`docs/mobile-offline-overview.md`](docs/mobile-offline-overview.md)，汇总 iOS / Android 版本矩阵、调用面、架构数据流、验证等级与已知边界。
+- 移动端签名版本化 Runbook：[`docs/mobile-versioning.md`](docs/mobile-versioning.md)，定义版本对象、四档状态、Android manifest 兼容规则、iOS 模板/算法适配流程、回滚与发布前检查清单。
+- Android 动态 manifest 机器可读契约：[`scripts/android-dynamic-manifest.schema.json`](scripts/android-dynamic-manifest.schema.json)（JSON Schema 2020-12，`dcd.android-dynamic-profile/v1`），示例模板增加 `$schema` 引用。
+- 文档与契约一致性测试：`test/cloud-mobile-docs.test.mjs`，检查文档入口、版本矩阵关键项、示例 manifest、schema 必填字段与占位符边界。
+
+### Changed
+
+- `README.md` 增加文档索引入口，并在 iOS / Android 离线签名章节链接到总览、版本化 Runbook 与 manifest schema。
+- `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化与总览链接。
+- `docs/ios-grace-16.2.1.md` 增加“版本化与升级”章节，修正 Android 独立动态签名路径说明。
+- `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md` 增加总览与版本化文档回链。
+
+### Verification
+
+- `node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-ios-grace.test.mjs`
+- `npm test`
+- `npm run check:legacy`
+
+## [2026-12-21]
+
+### Added
+
+- **PR #6 — Android 16.2.0 全动态原生签名**：`scripts/android-dynamic-signer-cli.py` 每次请求启动独立 Golem/Unicorn 进程，加载目标版本 `libmetasec_ml.so`，执行 `w3.a` 初始化与原生签名 helper，从零生成七个 `X-*` 头；版本锚点外置到私有 manifest。真实 `/chat/completion` 验收 HTTP 200、响应加密可解密、`finishReason=succeed:completion`。新增 `docs/android-dynamic-signer.md`、占位符 manifest 示例与专项测试。
+- **PR #5 — iOS Grace 边界加固与模板复用复测**：拒绝 `uint32` 越界/负时间戳，校验同步后的 PB 长度窗口；补充 11 项边界测试与 9.5h/27.7h 模板复用真实验收记录。
+- **PR #4 — Android 16.2.0 离线协议**：新增 ChaCha20 载荷/SSE 解密、`ee.info` KDF、30 对 header blob 与普通聊天模式支持。
+- **PR #3 — Android ChaCha20 / KDF 文档**：记录载荷加密与 `ee.info` KDF 结论。
+- **PR #2 / #1 — iOS Grace 16.2.1 离线签名**：实现 X-Helios / X-Medusa / Grace f13 / PB 动态字段与 `ticketGuard` 动态重算。
+
+### Changed
+
+- `main` 同时包含 iOS Grace 离线签名与 Android 全动态签名两条移动端路径；旧 Android 内存快照侧车保留为回归对照，不作为新生产路径。
+
+### Verification
+
+- iOS 专项测试 23 项、全量离线测试 242+ 项通过（PR #5）。
+- Android 动态侧车 manifest/输入校验测试 4 项通过，Android 离线协议测试 5 项通过（PR #6）。
+- Android 16.2.0 与 iOS 16.2.1 均完成真实服务端验收并登记为 `verified-live`；其他版本保持 `unadapted`。

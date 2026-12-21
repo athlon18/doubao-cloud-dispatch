@@ -6,6 +6,15 @@
 >
 > 仅用于操作**你自己的账号和你已授权的设备**。Cookie、管理员令牌与 API 密钥都是敏感凭据，仓库不包含任何真实凭据或实例配置。
 
+## 文档
+
+- [文档索引](docs/README.md) — 全部设计、协议、版本与运维文档地图
+- [移动端离线签名总览（iOS / Android）](docs/mobile-offline-overview.md) — 版本矩阵、调用面、验证等级与安全边界
+- [移动端签名版本化与升级 Runbook](docs/mobile-versioning.md) — 状态定义、manifest/会话包兼容规则、版本适配与回滚
+- [Android 16.2.0 全动态原生签名](docs/android-dynamic-signer.md) / [Android 离线协议与 ChaCha20](docs/android-chacha20-16.2.0.md)
+- [iOS Grace 16.2.1 离线签名](docs/ios-grace-16.2.1.md)
+- [更新日志](CHANGELOG.md)
+
 ## 特性
 
 - **三协议网关**：同一进程提供 Responses、Chat Completions、Anthropic Messages，均支持流式与非流式。
@@ -21,7 +30,7 @@
 - **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
 - **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
 - **iOS Grace 离线签名**：`profile=ios` 在提供 `pbTemplateB64` 时离线重算 X-Helios / X-Medusa / X-Argus / X-Ladon / X-Khronos、Grace f13 与 PB 动态字段，不依赖 UI、Frida 或在线设备。
-- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 是旧的内存快照侧车桥，`scripts/android-dynamic-signer-cli.py` 是新的**全动态原生签名**侧车入口：每次请求在隔离进程中加载目标版本 `libmetasec_ml.so`，执行 `w3.a` 初始化与原生 frameSign/签名 helper，从零生成七头，不读取任何内存快照页。版本相关锚点（库 SHA-256、dex、native 方法、signer offset、bootstrap profile）全部外置在私有 `dcd.android-dynamic-profile/v1` manifest 中，便于按版本迭代。支持 `profile: 'android'` 的离线重放、续聊与状态回写；`payloadOptions.conversationMode: 'chat'` 可切换普通聊天模式（默认 office 工作台不变）。详见 `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md`、`docs/android-dynamic-signer.md`。
+- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 是旧的内存快照侧车桥，`scripts/android-dynamic-signer-cli.py` 是新的**全动态原生签名**侧车入口：每次请求在隔离进程中加载目标版本 `libmetasec_ml.so`，执行 `w3.a` 初始化与原生 frameSign/签名 helper，从零生成七头，不读取任何内存快照页。版本相关锚点（库 SHA-256、dex、native 方法、signer offset、bootstrap profile）全部外置在私有 `dcd.android-dynamic-profile/v1` manifest 中，便于按版本迭代；机器可读契约见 [`scripts/android-dynamic-manifest.schema.json`](scripts/android-dynamic-manifest.schema.json)，升级流程见 [`docs/mobile-versioning.md`](docs/mobile-versioning.md)。支持 `profile: 'android'` 的离线重放、续聊与状态回写；`payloadOptions.conversationMode: 'chat'` 可切换普通聊天模式（默认 office 工作台不变）。详见 [`docs/mobile-offline-overview.md`](docs/mobile-offline-overview.md)、[`docs/android-chacha20-16.2.0.md`](docs/android-chacha20-16.2.0.md)、[`docs/android-chat-mode.md`](docs/android-chat-mode.md)、[`docs/android-dynamic-signer.md`](docs/android-dynamic-signer.md)。
 
 ## 架构
 
@@ -444,7 +453,7 @@ import { dispatchMobileOffline } from './src/cloud/mobile-offline.mjs';
 const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 ```
 
-算法细节、会话包字段、固定向量、验证记录与限制见 **[docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)**。
+算法细节、会话包字段、固定向量、验证记录与限制见 **[docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)**；跨平台矩阵见 **[docs/mobile-offline-overview.md](docs/mobile-offline-overview.md)**，版本适配与回滚见 **[docs/mobile-versioning.md](docs/mobile-versioning.md)**。
 
 > `pbTemplateB64`、Cookie、`x-Tt-Token` 与会话头均属于敏感材料；请只保存在 `0600` 会话包中，不要提交到仓库或写入日志。
 
@@ -472,7 +481,7 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 }
 ```
 
-当前已验证版本为豆包 Android `16.2.0`（`16020040`，`armeabi-v7a`）：真实 `/chat/completion` 请求返回 HTTP 200、加密响应可正常解密、`finishReason=succeed:completion`。动态输出七头长度（`480/328/52/48/8/8/10`）与旧快照（`600/368/52/48/8/8/10`）不同，但服务端接受。**其他版本尚未验证**；新版本适配流程、manifest 字段、错误码、安全边界与版本矩阵见 **[docs/android-dynamic-signer.md](docs/android-dynamic-signer.md)**。
+当前已验证版本为豆包 Android `16.2.0`（`16020040`，`armeabi-v7a`）：真实 `/chat/completion` 请求返回 HTTP 200、加密响应可正常解密、`finishReason=succeed:completion`。动态输出七头长度（`480/328/52/48/8/8/10`）与旧快照（`600/368/52/48/8/8/10`）不同，但服务端接受。**其他版本尚未验证**；跨平台版本矩阵见 **[docs/mobile-offline-overview.md](docs/mobile-offline-overview.md)**，新版本适配流程、manifest schema/字段、错误码、安全边界与回滚策略见 **[docs/mobile-versioning.md](docs/mobile-versioning.md)** 与 **[docs/android-dynamic-signer.md](docs/android-dynamic-signer.md)**。
 
 > `libmetasec_ml.so`、APK/dex、`msb_profile.json`、`msb_init_config.json`、manifest、`ee.info`、Cookie 与会话包均属于私有材料，只能保存在 `0600`/`0700` 目录中，不能提交到仓库或写入日志。
 

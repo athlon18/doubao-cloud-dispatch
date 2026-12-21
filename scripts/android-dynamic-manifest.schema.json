@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/athlon18/doubao-cloud-dispatch/blob/main/scripts/android-dynamic-manifest.schema.json",
+  "title": "DCD Android dynamic signer manifest (dcd.android-dynamic-profile/v1)",
+  "description": "Machine-readable contract for the private Android dynamic signer manifest. Real manifests contain private paths, hashes and device-scoped bootstrap metadata and must stay outside version control.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "app", "library", "golem", "dex", "native", "signer", "bootstrap"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional editor schema reference; ignored by the sidecar."
+    },
+    "schema": {
+      "const": "dcd.android-dynamic-profile/v1",
+      "description": "Manifest schema identifier; must match the sidecar exactly."
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["package", "versionName", "versionCode", "abi"],
+      "properties": {
+        "package": { "type": "string", "minLength": 1 },
+        "versionName": { "type": "string", "minLength": 1 },
+        "versionCode": { "type": "integer", "minimum": 1 },
+        "abi": { "type": "string", "minLength": 1 }
+      }
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Absolute path, or path relative to the manifest directory."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^(REPLACE_WITH_[A-Z0-9_]+|[a-fA-F0-9]{64})$",
+          "description": "SHA-256 of libmetasec_ml.so; placeholder form only appears in the example template."
+        }
+      }
+    },
+    "golem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executable"],
+      "properties": {
+        "executable": { "type": "string", "minLength": 1 },
+        "unicorn": { "type": "string", "minLength": 1 },
+        "cwd": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "dex": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Dex metadata files used for class/method resolution; bytecode is not executed."
+    },
+    "native": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["class", "method", "signature"],
+      "properties": {
+        "class": { "type": "string", "minLength": 1 },
+        "method": { "type": "string", "minLength": 1 },
+        "signature": { "type": "string", "minLength": 1 },
+        "entry": {
+          "type": "string",
+          "pattern": "^(0x[0-9a-fA-F]+|[0-9]+)$",
+          "description": "Optional native entry offset kept for audit/traceability."
+        }
+      }
+    },
+    "signer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["offset"],
+      "properties": {
+        "offset": {
+          "type": "string",
+          "pattern": "^(0x[0-9a-fA-F]+|[0-9]+)$",
+          "description": "Thumb offset of the version-specific HTTP signer helper."
+        },
+        "scene": { "type": "integer", "default": 1 }
+      }
+    },
+    "bootstrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile", "initConfig"],
+      "properties": {
+        "profile": { "type": "string", "minLength": 1 },
+        "initConfig": { "type": "string", "minLength": 1 },
+        "reportHost": { "type": "string", "minLength": 1 },
+        "deviceId": { "type": "string", "minLength": 1 },
+        "installId": { "type": "string", "minLength": 1 },
+        "activity": { "type": "string", "minLength": 1 }
+      }
+    },
+    "timeoutMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 300000,
+      "default": 30000
+    }
+  }
+}
