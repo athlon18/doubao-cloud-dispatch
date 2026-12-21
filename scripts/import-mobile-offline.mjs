@@ -4,11 +4,14 @@
 // 用法：
 //   node scripts/import-mobile-offline.mjs --profile ios --capture /path/ios_capture.json \
 //     [--body /path/chat-body.json] [--ticket-guard /path/ios-ticket-material.json] [--key-index 0] \
+//     [--pb-template /path/ios_grace_pb.json] \
 //     [--expires-at <ISO8601> | --ttl-days <n>] [--captured-at <ISO8601>]
 //   node scripts/import-mobile-offline.mjs --profile android --capture /path/android_full.json
 // 抓包需包含最终 URL、完整 header 值（含 Cookie）与 body；只有 headerNames 的拦截层日志无法导入。
 // capture 支持：{req:{url,headers}}、{url,headers}、Frida 事件数组（取最后一条含 hdr 的 headers/url）、
 //               {events:[...]}、{payload:{data:{url,headers}}}；body 可来自 --body 或 capture.body。
+// --pb-template 接受原始 PB（hex/base64）、{"pb":"<hex>"} JSON 或含 pbTemplateB64 的 JSON；
+// 写入会话包前会校验长度并保持 0600 权限，模板本身不包含 Cookie。
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
@@ -180,11 +183,41 @@ function identityFromUrl(url) {
   };
 }
 
+export function normalizePbTemplateInput(value) {
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    return Buffer.from(value).toString('base64');
+  }
+  if (value && typeof value === 'object') {
+    for (const key of ['pbTemplateB64', 'pb', 'pbHex', 'hex', 'data']) {
+      if (value[key] !== undefined && value[key] !== null && value[key] !== '') return normalizePbTemplateInput(value[key]);
+    }
+    throw new Error('pb template JSON 需要包含 pb（hex）或 pbTemplateB64 字段');
+  }
+  if (typeof value !== 'string') throw new Error('pb template 必须是 Buffer、hex/base64 字符串或 JSON 对象');
+  const text = value.trim();
+  if (!text) throw new Error('pb template 为空');
+  if (text.startsWith('{')) {
+    let parsed;
+    try { parsed = JSON.parse(text); } catch { parsed = null; }
+    if (parsed) return normalizePbTemplateInput(parsed);
+  }
+  if (/^[0-9a-fA-F]+$/.test(text) && text.length % 2 === 0) {
+    return Buffer.from(text, 'hex').toString('base64');
+  }
+  const normalized = text.replace(/\s+/g, '');
+  const raw = Buffer.from(normalized, 'base64');
+  if (!raw.length || raw.toString('base64').replace(/=+$/, '') !== normalized.replace(/=+$/, '')) {
+    throw new Error('pb template 不是合法 hex 或 base64');
+  }
+  return raw.toString('base64');
+}
+
 export function buildBundleFromCapture({
   profile,
   capture,
   body,
   ticketMaterial,
+  pbTemplate,
   keyIndex = 0,
   conversationId,
   lastSectionId,
@@ -224,6 +257,9 @@ export function buildBundleFromCapture({
       throw new Error('iOS 脱机会话包需要 ticketGuard：请用 --ticket-guard 提供 hmacKeyB64/tsSignRee，或提供含 hmacKeysB64 的签名材料 + 抓包里的 bd-ticket-guard-client-data');
     }
     bundle.ticketGuard = ticketGuard;
+    if (pbTemplate !== undefined && pbTemplate !== null && pbTemplate !== '') {
+      bundle.pbTemplateB64 = normalizePbTemplateInput(pbTemplate);
+    }
   }
   const state = {
     ...parseBodyState(body !== undefined ? body : extractBodyFromCapture(capture)),
@@ -246,6 +282,7 @@ function parseArgs(argv) {
     else if (t === '--out') out.file = argv[++i];
     else if (t === '--body') out.bodyFile = argv[++i];
     else if (t === '--ticket-guard') out.ticketGuardFile = argv[++i];
+    else if (t === '--pb-template') out.pbTemplateFile = argv[++i];
     else if (t === '--key-index') out.keyIndex = Number(argv[++i]);
     else if (t === '--conversation-id') out.conversationId = argv[++i];
     else if (t === '--last-section-id') out.lastSectionId = argv[++i];
@@ -269,17 +306,19 @@ function readJsonMaybe(file) {
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || !args.profile || !args.capture) {
-    console.error('usage: import-mobile-offline.mjs --profile ios|android --capture <capture.json> [--body <body.json>] [--ticket-guard <material.json>] [--key-index 0] [--out <bundle.json>] [--captured-at <ISO8601>] [--expires-at <ISO8601>] [--ttl-days <n>]');
+    console.error('usage: import-mobile-offline.mjs --profile ios|android --capture <capture.json> [--body <body.json>] [--ticket-guard <material.json>] [--pb-template <pb-hex-or-json>] [--key-index 0] [--out <bundle.json>] [--captured-at <ISO8601>] [--expires-at <ISO8601>] [--ttl-days <n>]');
     process.exit(args.help ? 0 : 2);
   }
   const capture = readJsonMaybe(args.capture);
   const body = readJsonMaybe(args.bodyFile);
   const ticketMaterial = readJsonMaybe(args.ticketGuardFile);
+  const pbTemplate = args.pbTemplateFile ? fs.readFileSync(args.pbTemplateFile, 'utf8') : undefined;
   const bundle = buildBundleFromCapture({
     profile: args.profile,
     capture,
     body,
     ticketMaterial,
+    pbTemplate,
     keyIndex: args.keyIndex,
     conversationId: args.conversationId,
     lastSectionId: args.lastSectionId,
@@ -301,6 +340,7 @@ function main() {
     headers: Object.keys(loaded.headers).length,
     hasCookie: Boolean(headerValue(loaded.headers, 'cookie')),
     hasTicketGuard: Boolean(loaded.ticketGuard?.hmacKeyB64 && loaded.ticketGuard?.tsSignRee),
+    hasPbTemplate: Boolean(loaded.pbTemplateB64),
     conversationId: loaded.conversationId || '',
     lastMessageIndex: loaded.lastMessageIndex ?? null,
     needCreateConversation: loaded.needCreateConversation ?? null,
