@@ -21,6 +21,7 @@
 - **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
 - **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
 - **官方 CLI 多账号治理**：`dcd official` 管理官方豆包 CLI 的账号守护与版本跟随（可选，不影响纯网关用法）。
+- **iOS Grace 离线签名**：`profile=ios` 在提供 `pbTemplateB64` 时离线重算 X-Helios / X-Medusa / X-Argus / X-Ladon / X-Khronos、Grace f13 与 PB 动态字段，不依赖 UI、Frida 或在线设备。
 
 ## 架构
 
@@ -45,7 +46,7 @@ src/cloud/
   ├─ cookies.mjs / sse.mjs（含 ReplyAccumulator + SamanthaAccumulator） / sessions.mjs / signer.mjs
   ├─ samantha-runtime.mjs  热更新清单/本机 worklet 版本解析、动态画像与 web_tab_id
   ├─ version-drift.mjs     账号身份/UA/版本漂移检测
-  └─ mobile-*.mjs          iOS / Android 离线协议
+  └─ mobile-*.mjs          iOS / Android 离线协议（含 ios-grace.mjs / ios-grace-tables.mjs）
         ▼
 豆包云端（需要有效账号 Cookie）
 ```
@@ -460,13 +461,44 @@ try {
 } finally { signer.close(); }
 ```
 
+## 移动端离线签名（iOS Grace 16.2.1）
+
+iOS 脱机会话包在原有 `ticketGuard`（REE `bd-ticket-guard-client-data`）基础上，支持通过 `pbTemplateB64` 启用 Grace 16.2.1 全离线动态签名：
+
+- 自动选择 `_rticket` 查询后缀，使 Grace `f13` 命中 variant 12；
+- 重写 PB 的 `f12`、`f13`、`f14`、`f17`（可选随机化 `f3`）；
+- 生成 `X-Khronos`、`X-Helios`、`X-Medusa`、`X-Argus`、`X-Ladon`，默认移除旧快照的 `X-Gorgon`；
+- 不提供 `pbTemplateB64` 时保持旧快照兼容路径，不影响既有会话包。
+
+```bash
+# 从抓包导入 iOS 会话包并附带 PB 模板（写入 0600，不入库）
+node scripts/import-mobile-offline.mjs \
+  --profile ios \
+  --capture /path/to/ios_capture.json \
+  --ticket-guard /path/to/ios-ticket-material.json \
+  --pb-template /path/to/ios_grace_pb.json \
+  --ttl-days 7
+```
+
+```js
+import { dispatchMobileOffline } from './src/cloud/mobile-offline.mjs';
+
+// bundle 来自 ~/.config/doubao-cloud-dispatch/mobile-ios.json
+const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
+```
+
+算法细节、会话包字段、固定向量、验证记录与限制见 **[docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)**。
+
+> `pbTemplateB64`、Cookie、`x-Tt-Token` 与会话头均属于敏感材料；请只保存在 `0600` 会话包中，不要提交到仓库或写入日志。
+
 ## 测试
 
 ```bash
-npm test              # 离线单测（云核心 + 三协议网关 + 管理后台 + 官方 CLI 治理）
-npm run test:live     # 真实网络（默认跳过，需 DCD_LIVE=1 且已配置账号 Cookie）
-npm run check:version # 核对账号身份/UA/channel/runtime 与 samantha-hotupdate.json 是否漂移
-npm run check:legacy  # 扫描活跃模块是否重新混入假设备/旧版本/旧轮询代号
+npm test                                  # 离线单测（含 iOS Grace 固定向量与本地分发测试）
+node --test test/cloud-ios-grace.test.mjs # iOS Grace 专项测试
+npm run test:live                         # 真实网络（默认跳过，需 DCD_LIVE=1 且已配置账号 Cookie）
+npm run check:version                     # 核对账号身份/UA/channel/runtime 与 samantha-hotupdate.json 是否漂移
+npm run check:legacy                      # 扫描活跃模块是否重新混入假设备/旧版本/旧轮询代号
 ```
 
 ## 已知限制
@@ -478,6 +510,7 @@ npm run check:legacy  # 扫描活跃模块是否重新混入假设备/旧版本/
 - **流式粒度**：云端按文本块推送，网关逐块实时转发，不保证逐 token；模型输出 `{"tool_calls":[...]}` 时，单个调用对象闭合即转换发出；代码围栏内的工具 JSON 与 `apply_patch` 补丁需收齐后一次发出。
 - **会话退出**：管理后台 `logout` 清除浏览器 Cookie；会话令牌为无状态 HMAC 令牌，不维护服务端黑名单，泄露时可通过 `dcd admin reset-token` 重置管理员令牌与签名密钥使全部旧会话失效。
 - **超时**：默认 600 秒，可在后台配置或 `dcd config set --timeout` 调整；设备执行过久时云端可能转后台。
+- **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支；PB 的 `f3`、`f15`、`f16`、`f23`、`f24` 仍复用抓包模板（`f3` 可随机化），需要定期更新有效会话包；Android 不在该签名路径内。详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)。
 
 ## License
 

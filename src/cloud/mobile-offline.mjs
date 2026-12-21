@@ -13,16 +13,21 @@
 //     identity: { uid, deviceId, iid, klinkEgdi, flowProcessId, ... },
 //     headers: { Cookie: "...", ... },                             // 原生头快照（600 权限保存）
 //     ticketGuard: { hmacKeyB64, tsSignRee },                     // iOS REE 动态签名材料（32B HMAC key + ticket 签名）
+//     pbTemplateB64: "...",                                        // 可选：iOS Grace 16.2.1 PB 模板（base64，含 f12/f13/f14/f17）
 //     conversationId: ""                                           // 可选：续聊会话
 //   }
 // iOS 16.2.1 REE 的 bd-ticket-guard-client-data 已可本地按原生算法动态重算：
 //   req_sign_ree = HMAC-SHA256(ree_ecdh_hmac, "ticket=<x-Tt-Token>&path=<path>&timestamp=<秒>")
 //   req_content 固定为占位符 "ticket,path,timestamp"，tt-request-time 同步刷新。
+// 提供 pbTemplateB64 时，iOS 请求还会离线重算 X-Helios / X-Medusa / X-Argus /
+// X-Ladon / X-Khronos、Grace f13 与 PB f12/f14/f17，并追加 _rticket 选择 f13=12
+// 分支；未提供时保持旧快照兼容路径，只动态重算 ticket guard。
 // Android 仍需要有效的导出会话包头快照；缺材料会结构化失败，不伪造或拿桌面 Cookie 顶替。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildMobilePayload, buildMobileHeaders, buildMobileQueryEntries, signIosTicketGuardHeaders } from './mobile-protocol.mjs';
+import { signIosGraceRequest } from './ios-grace.mjs';
 import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
 import { DcdHttpError, DcdTimeoutError } from './dispatch.mjs';
 import { redactSensitiveText } from './redact.mjs';
@@ -106,6 +111,25 @@ function mobileEndpointBase(bundle, endpoint) {
   }
 }
 
+function decodeIosPbTemplateB64(value, { where = '' } = {}) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new MobileOfflineError(`ios 脱机会话包 pbTemplateB64 必须是非空 base64 字符串${where}`, { code: 'MOBILE_OFFLINE_PB_TEMPLATE_INVALID' });
+  }
+  const normalized = value.replace(/\s+/g, '');
+  let raw;
+  try { raw = Buffer.from(normalized, 'base64'); } catch { raw = null; }
+  if (!raw || !raw.length || raw.toString('base64').replace(/=+$/, '') !== normalized.replace(/=+$/, '')) {
+    throw new MobileOfflineError(`ios 脱机会话包 pbTemplateB64 不是有效 base64${where}`, { code: 'MOBILE_OFFLINE_PB_TEMPLATE_INVALID' });
+  }
+  if (raw.length < 209 || raw.length > 463) {
+    throw new MobileOfflineError(
+      `ios 脱机会话包 pbTemplateB64 解码后长度 ${raw.length} 不在 Grace 模板允许范围 209–463 字节${where}`,
+      { code: 'MOBILE_OFFLINE_PB_TEMPLATE_INVALID' },
+    );
+  }
+  return raw;
+}
+
 function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
   text = '只回复 OK',
   conversationId,
@@ -134,7 +158,35 @@ function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
   }
   headers['accept-encoding'] = headers['accept-encoding'] || 'identity';
   if (!Object.keys(headers).some((k) => k.toLowerCase() === 'accept')) headers['accept'] = 'application/json';
-  return { url: targetUrl, headers, payload, body: JSON.stringify(payload) };
+  let body = JSON.stringify(payload);
+  let requestUrl = targetUrl;
+  let iosGraceMeta = null;
+  if (profile === 'ios' && bundle.pbTemplateB64 !== undefined && bundle.pbTemplateB64 !== null && bundle.pbTemplateB64 !== '') {
+    const signed = signIosGraceRequest({
+      url: requestUrl,
+      headers,
+      body,
+      pbTemplate: decodeIosPbTemplateB64(String(bundle.pbTemplateB64)),
+      nowMs,
+    });
+    requestUrl = signed.url;
+    headers = signed.headers;
+    body = signed.body.toString('utf8');
+    iosGraceMeta = {
+      kh: signed.kh,
+      suffix: signed.suffix,
+      f13Hex: signed.f13.toString('hex'),
+      f14Hex: signed.f14.toString('hex'),
+      pbLength: signed.pb.length,
+    };
+  }
+  return {
+    url: requestUrl,
+    headers,
+    payload,
+    body,
+    ...(iosGraceMeta ? { iosGrace: iosGraceMeta } : {}),
+  };
 }
 
 function buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint } = {}) {
@@ -196,6 +248,9 @@ export function validateMobileOfflineBundle(profile, parsed, { file = '' } = {})
     try { key = Buffer.from(String(tg.hmacKeyB64), 'base64'); } catch { key = null; }
     if (!key || key.length !== 32) {
       throw new MobileOfflineError(`ios 脱机会话包 ticketGuard.hmacKeyB64 不是 32 字节 base64 key${where}`, { code: 'MOBILE_OFFLINE_TICKET_GUARD_INVALID', details: { profile, file: file || undefined } });
+    }
+    if (parsed.pbTemplateB64 !== undefined && parsed.pbTemplateB64 !== null && parsed.pbTemplateB64 !== '') {
+      decodeIosPbTemplateB64(String(parsed.pbTemplateB64), { where });
     }
   }
   for (const field of ['capturedAt', 'expiresAt']) {
@@ -272,7 +327,7 @@ export async function dispatchMobileOffline(profile, {
   if (!text || !String(text).trim()) throw new Error('dispatchMobileOffline: text is required');
   const bundle = loadMobileOfflineBundle(profile, { file, env, now });
   const targetUrl = resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
-  const { headers, body } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
+  const { url: requestUrl, headers, body } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
     text: String(text), conversationId, payloadOptions, nowMs: Date.now(),
   });
 
@@ -285,7 +340,7 @@ export async function dispatchMobileOffline(profile, {
   let raw = '';
   let status = 0;
   try {
-    const resp = await fetchImpl(targetUrl, {
+    const resp = await fetchImpl(requestUrl, {
       method: 'POST',
       headers,
       body,
@@ -294,7 +349,7 @@ export async function dispatchMobileOffline(profile, {
     status = resp.status;
     if (!resp.ok) {
       const errBody = await resp.text().catch(() => '');
-      throw new DcdHttpError(status, errBody, targetUrl, resp.headers);
+      throw new DcdHttpError(status, errBody, requestUrl, resp.headers);
     }
     const parser = new SseParser((ev) => {
       acc.consume(ev);
