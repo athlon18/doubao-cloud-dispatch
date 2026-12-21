@@ -112,10 +112,12 @@ function addCandidate(out, file, { source = 'local', unscopedJsonAllowed = true 
   } catch { /* ignore */ }
 }
 
-function collectMacAppLocalWebCandidates(out) {
-  // `/Applications/Doubao 2.app/Contents/Helpers/<helper>.app/Contents/Frameworks/<fw>.framework/Versions/<ver>/Resources/local_webcontents/apps/entry-main/main.js`
+function collectMacAppLocalWebCandidates(out, env = process.env) {
+  // `<appRoot>/Doubao 2.app/Contents/Helpers/<helper>.app/Contents/Frameworks/<fw>.framework/Versions/<ver>/Resources/local_webcontents/apps/entry-main/main.js`
+  // appRoot 默认 `/Applications`；可用 DCD_MAC_APP_DIR 覆盖（自定义安装卷/测试隔离）。
+  const appRoot = String(env?.DCD_MAC_APP_DIR || '/Applications');
   for (const appName of ['Doubao 2.app', 'Doubao.app']) {
-    const helpersDir = `/Applications/${appName}/Contents/Helpers`;
+    const helpersDir = path.join(appRoot, appName, 'Contents', 'Helpers');
     try {
       for (const helper of fs.readdirSync(helpersDir, { withFileTypes: true })) {
         if (!helper.isDirectory()) continue;
@@ -242,7 +244,7 @@ function candidateManifests(env = process.env, surface = 'mac-client') {
     // 热更新资源 > 已应用 hot_fix > 安装包内置 > 旧 flow_web 缓存。
     collectMacGeckoModernCandidates(out, home);
     collectMacHotFixCandidates(out, home);
-    collectMacAppLocalWebCandidates(out);
+    collectMacAppLocalWebCandidates(out, env);
     collectMacGeckoLegacyCandidates(out, home);
   } else {
     collectWindowsCandidates(out, env, home);

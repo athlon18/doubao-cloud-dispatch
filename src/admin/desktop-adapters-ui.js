@@ -13,8 +13,8 @@
     }
     return adapters.map((a) => {
       const eff = a.effective || {};
-      const verify = a.verification === 'live-verified-baseline'
-        ? '<span class="badge ok">基线实机验证</span>'
+      const verify = (a.verification === 'live-verified' || a.verification === 'live-verified-baseline')
+        ? `<span class="badge ok">${a.verification === 'live-verified' ? '实机验证通过' : '基线实机验证'}</span>`
         : (a.verification === 'resource-inspected' ? '<span class="badge warn">资源已核对 · 待实机验收</span>' : esc(a.verification || '未验证'));
       return `<tr>
         <td><b>${esc(a.label || a.surface)}</b><div class="help mono">${esc(a.surface)}</div></td>
