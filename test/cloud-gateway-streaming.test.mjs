@@ -541,3 +541,36 @@ test('failover does not retry on another profile after streamed text was emitted
   assert.equal(res.text, 'fallback');
   assert.equal(res.profile, 'ios');
 });
+
+test('gateway 在流式客户端断开时中止上游请求（释放通道并发槽）', async () => {
+  const ac = new AbortController();
+  let seenSignal = null;
+  let upstreamAborted = false;
+  const chat = async (args) => {
+    seenSignal = args.signal;
+    return await new Promise((resolve, reject) => {
+      const onAbort = () => {
+        upstreamAborted = true;
+        reject(Object.assign(new Error('client disconnected'), { name: 'AbortError', code: 'CLIENT_ABORTED' }));
+      };
+      if (args.signal?.aborted) onAbort();
+      else args.signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  };
+  await withGateway(chat, async (base) => {
+    const res = await fetch(`${base}/v1/chat/completions`, {
+      method: 'POST',
+      headers: openaiHeaders,
+      body: JSON.stringify({ model: 'model-a', stream: true, messages: [{ role: 'user', content: 'hi' }] }),
+      signal: ac.signal,
+    });
+    assert.equal(res.status, 200);
+    await new Promise((r) => setTimeout(r, 30));
+    ac.abort();
+    try { await res.body?.cancel?.(); } catch { /* ignore */ }
+    for (let i = 0; i < 100 && !upstreamAborted; i += 1) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(seenSignal instanceof AbortSignal, true);
+    assert.equal(seenSignal.aborted, true);
+    assert.equal(upstreamAborted, true);
+  });
+});

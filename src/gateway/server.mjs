@@ -51,7 +51,7 @@ function readBody(req, maxBytes = 20 * 1024 * 1024) {
 }
 
 function sendJson(res, status, obj) {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
   const body = JSON.stringify(obj);
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(body) });
   res.end(body);
@@ -118,7 +118,17 @@ function parseJsonBody(raw, family, res) {
 function writeKeepAlive(res, ms = 15000) {
   const interval = Number(ms);
   if (!Number.isFinite(interval) || interval <= 0) return null;
-  return setInterval(() => { if (!res.writableEnded) res.write(': keepalive\n\n'); }, interval);
+  return setInterval(() => { if (!res.writableEnded && !res.destroyed) res.write(': keepalive\n\n'); }, interval);
+}
+
+// 客户端断开（Codex 的 SSE 空闲超时 / 用户取消）时中止上游请求，
+// 否则无 timeout 的长请求会一直占着通道并发槽，堵死后续排队请求。
+function createClientAbortSignal(res) {
+  const ac = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) ac.abort(new Error('client disconnected'));
+  });
+  return ac.signal;
 }
 
 export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null } = {}) {
@@ -310,6 +320,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         return sendJson(res, 200, { object: 'list', data: listGatewayModels(models) });
       }
 
+      const clientSignal = createClientAbortSignal(res);
+
       if (req.method === 'POST' && isResponses) {
         const raw = await readBody(req, maxBodyBytes);
         const body = parseJsonBody(raw, 'openai', res);
@@ -348,17 +360,17 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             await streamGatewayChat({
               family: 'openai-responses', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
           } finally {
             clearInterval(keepalive);
           }
-          res.end();
+          if (!res.destroyed) res.end();
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const usage = usageFromResult(result, prompt);
@@ -413,17 +425,17 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
               allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
           } finally {
             clearInterval(keepalive);
           }
-          res.end();
+          if (!res.destroyed) res.end();
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const usage = usageFromResult(result, prompt);
         const completion = buildChatCompletion({ id, model, parsed, created, usage });
@@ -475,17 +487,17 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             await streamGatewayChat({
               family: 'anthropic', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
           } finally {
             clearInterval(keepalive);
           }
-          res.end();
+          if (!res.destroyed) res.end();
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
         const usedModel = result?.meta?.model || model;
@@ -501,7 +513,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       const status = err?.statusCode || 500;
       logger.error(`[gateway] ${reqId} ${req.method} ${path} error: ${err?.message || err}`);
       if (!res.headersSent) return sendProtocolError(res, status, family, { message: err?.message || String(err), type: status >= 500 ? 'gateway_error' : 'invalid_request_error', code: status >= 500 ? 'cloud_error' : undefined });
-      if (!res.writableEnded) res.end();
+      if (!res.writableEnded && !res.destroyed) res.end();
     }
   });
 

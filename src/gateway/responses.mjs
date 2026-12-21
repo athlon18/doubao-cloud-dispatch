@@ -672,7 +672,7 @@ function makeToolCallItem(call) {
 }
 
 export function writeSseEvent(res, event, data) {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
   res.write(`event: ${event}\n`);
   res.write(`data: ${JSON.stringify(data)}\n\n`);
 }

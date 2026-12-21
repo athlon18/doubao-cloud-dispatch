@@ -303,3 +303,42 @@ test('dispatchMobileOffline ios：缺少 ticketGuard 材料时结构化报 MOBIL
   assert.throws(() => loadMobileOfflineBundle('ios', { file }), (e) => e.code === 'MOBILE_OFFLINE_TICKET_GUARD_MISSING');
   await assert.rejects(dispatchMobileOffline('ios', { text: 'probe', file }), (e) => e.code === 'MOBILE_OFFLINE_TICKET_GUARD_MISSING');
 });
+
+test('dispatchMobileOffline ios：外部 AbortSignal 立即中止挂起上游，释放通道槽', async () => {
+  const file = tmpFile('mobile-ios-abort.json');
+  await withServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('id: 0\nevent: SSE_ACK\ndata: {"ack_client_meta":{"conversation_id":"conv-offline","section_id":"sec-1"},"query_list":[{"question_id":"q-1","local_message_id":"lm-1","message_index":1}]}\n\n');
+    // 故意不结束连接：模拟真实网关里挂起的上游请求（timeoutMs=0 时原本会永久占槽）
+  }, async (port) => {
+    const bundle = {
+      version: 1, profile: 'ios',
+      endpoint: `http://127.0.0.1:${port}/chat/completion`,
+      identity: { uid: '10001', deviceId: 'device-xyz', iid: 'iid-xyz', klinkEgdi: 'klink-xyz', flowProcessId: '99' },
+      headers: { Cookie: 'sessionid=fixture', 'X-OMNI-REQUEST': '1', 'x-Tt-Token': 'ticket-fixture', 'tt-request-time': '1' },
+      ticketGuard: { hmacKeyB64: Buffer.alloc(32, 7).toString('base64'), tsSignRee: 'ts.1.' + 'a'.repeat(128) },
+    };
+    saveMobileOfflineBundle(bundle, { file });
+    const ac = new AbortController();
+    const started = Date.now();
+    const pending = dispatchMobileOffline('ios', { text: 'hang forever?', file, timeoutMs: 0, signal: ac.signal });
+    setTimeout(() => ac.abort(new Error('client disconnected')), 60);
+    await assert.rejects(pending, (err) => err.code === 'CLIENT_ABORTED' && err.name === 'AbortError');
+    assert.ok(Date.now() - started < 2000, `abort took ${Date.now() - started}ms`);
+  });
+});
+
+test('dispatchWithFallback：客户端已中止时不再尝试其他 profile', async () => {
+  const ac = new AbortController();
+  ac.abort(new Error('client disconnected'));
+  let called = 0;
+  await assert.rejects(
+    dispatchWithFallback({
+      text: 'hi', clientProfile: 'ios', fallbackProfiles: ['android'], signal: ac.signal,
+      rateLimitFile: tmpFile('abort-risk.sqlite3'),
+      offlineImpl: async () => { called += 1; return { ok: true, text: 'x' }; },
+    }),
+    (err) => err.code === 'CLIENT_ABORTED',
+  );
+  assert.equal(called, 0);
+});

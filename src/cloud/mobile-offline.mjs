@@ -39,7 +39,7 @@ import { buildMobilePayload, buildMobileHeaders, buildMobileQueryEntries, signIo
 import { signIosGraceRequest } from './ios-grace.mjs';
 import { prepareAndroidOfflineRequest, validateAndroidMaterial, chacha20XorAtByteOffset } from './android-offline.mjs';
 import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
-import { DcdHttpError, DcdTimeoutError } from './dispatch.mjs';
+import { DcdHttpError, DcdTimeoutError, clientAbortError } from './dispatch.mjs';
 import { redactSensitiveText } from './redact.mjs';
 
 export const DEFAULT_MOBILE_ENDPOINT = 'https://api-normal.doubao.com/chat/completion';
@@ -400,6 +400,7 @@ export async function dispatchMobileOffline(profile, {
   captureRaw = false,
   persistState = false,
   now = Date.now(),
+  signal,
 } = {}) {
   if (!text || !String(text).trim()) throw new Error('dispatchMobileOffline: text is required');
   const bundle = loadMobileOfflineBundle(profile, { file, env, now });
@@ -412,6 +413,11 @@ export async function dispatchMobileOffline(profile, {
 
   const startedAt = Date.now();
   const ac = new AbortController();
+  const onExternalAbort = () => { try { ac.abort(signal?.reason); } catch { /* ignore */ } };
+  if (signal) {
+    if (signal.aborted) onExternalAbort();
+    else signal.addEventListener?.('abort', onExternalAbort, { once: true });
+  }
   const timer = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
     ? setTimeout(() => ac.abort(new Error('mobile-offline-timeout')), Number(timeoutMs))
     : null;
@@ -465,6 +471,7 @@ export async function dispatchMobileOffline(profile, {
           parser.push(chunk);
         }
       } catch (e) {
+        if (signal?.aborted) throw clientAbortError(e);
         if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, acc.state);
         throw e;
       } finally {
@@ -552,10 +559,12 @@ export async function dispatchMobileOffline(profile, {
       if (!e.transport) e.transport = 'mobile-offline';
       if (!e.httpStatus && status) e.httpStatus = status;
     }
+    if (signal?.aborted || e?.code === 'CLIENT_ABORTED') throw clientAbortError(e);
     if (e instanceof MobileOfflineError || e instanceof DcdHttpError || e instanceof DcdTimeoutError) throw e;
     if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, acc.state);
     throw e;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener?.('abort', onExternalAbort);
   }
 }

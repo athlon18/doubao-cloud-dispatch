@@ -171,7 +171,7 @@ export function buildChatCompletion({ id, model, parsed, created = Math.floor(Da
 }
 
 function writeChatChunk(res, payload) {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
   res.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
 
@@ -295,7 +295,7 @@ export function streamChatCompletion(res, { id, model, parsed, created = Math.fl
 }
 
 export function writeChatStreamError(res, message) {
-  if (res.writableEnded) return;
+  if (res.writableEnded || res.destroyed) return;
   writeChatChunk(res, { error: { message: String(message || 'cloud error'), type: 'server_error', code: 'cloud_error' } });
   res.write('data: [DONE]\n\n');
 }
