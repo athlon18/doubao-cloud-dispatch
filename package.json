@@ -26,7 +26,8 @@
     "fetch-sdk": "node scripts/fetch-sdk.mjs",
     "check:version": "node scripts/check-version-drift.mjs",
     "check:legacy": "node scripts/check-legacy-requests.mjs",
-    "desktop:inventory": "node scripts/desktop-client-inventory.mjs"
+    "desktop:inventory": "node scripts/desktop-client-inventory.mjs",
+    "desktop:sync": "node scripts/desktop-sync-manifest.mjs"
   },
   "engines": {
     "node": ">=22"

@@ -87,6 +87,7 @@
 - `src/cloud/version-drift.mjs`：版本漂移检测按 `surface` 分别计算期望 runtime / 画像。
 - `src/admin/http.mjs` + `src/admin/desktop-adapters-ui.js`：`GET /api/admin/overview` 返回 `desktopAdapters`，管理后台概览通过独立脚本挂载「桌面客户端适配器」矩阵（`/admin` 响应注入脚本标签，CSP 允许同源脚本）。
 - `scripts/desktop-client-inventory.mjs`（`npm run desktop:inventory`）：本机只读盘点入口，打印脱敏版本/来源摘要。
+- `scripts/desktop-sync-manifest.mjs`（`npm run desktop:sync`）：按端生成/写入同步清单（默认 dry-run，`--write` 原子写入 `0600` 并备份旧清单），不读写任何 Cookie/设备标识。
 
 ## 4. 动态版本解析与同步清单
 
@@ -120,6 +121,26 @@
 - 文件名：`<configDir>/samantha-hotupdate-windows.json` 与 `<configDir>/samantha-hotupdate-mac.json`；`configDir` 默认为 `~/.config/doubao-cloud-dispatch`，可用 `DCD_CONFIG_DIR` 覆盖。
 - 仅写公开版本元数据；禁止写 Cookie、Token、`device_id`、`iid`、`fp`、真实设备清单。
 - 文件更新有 30s 缓存；身份字段落盘回填在网关重启时执行，`buildSamanthaQuery` / `buildSamanthaHeaders` 在运行中会读取最新画像。升级后按第 6 节 Runbook 执行回填与漂移检查。
+
+### 4.3 一键生成/写入按端清单
+
+```bash
+# 在安装官方客户端的机器上：先看将要写入什么（默认 dry-run，不落盘）
+npm run desktop:sync -- --surface mac-client
+npm run desktop:sync -- --surface windows-client
+
+# 确认后原子写入 $DCD_CONFIG_DIR/samantha-hotupdate-<surface>.json（默认 ~/.config/doubao-cloud-dispatch）
+npm run desktop:sync -- --surface mac-client --write
+
+# 在没有客户端的网关机（如 Linux）上，可由运维显式传版本号写入
+npm run desktop:sync -- --surface windows-client \
+  --pc-version 2.40.20 --runtime-version 3.50.3 --write
+```
+
+- 版本来源优先级：命令行显式版本 > 本机官方客户端资源自动发现（Mac hot_fix/gecko > 安装包内置；Windows gecko > 安装包内置）> 报错退出，不回退到静态常量，避免把旧版本写成新清单。
+- 输出只含公开版本元数据与 `manifestFile` 文件名，不打印绝对路径、Cookie、`device_id`、`iid`、`fp`。
+- `--write` 仅在版本画像实际变化时落盘；已有目标文件会先备份为 `samantha-hotupdate-<surface>.json.bak-<UTC时间戳>`（`0600`），再原子替换目标文件（`0600`）。
+- 写入后按第 6 节第 4–6 步重启网关、回填账号身份、跑 `npm run check:version` 与线上验收。
 
 ## 5. 兼容边界与未验证项（诚实清单）
 
