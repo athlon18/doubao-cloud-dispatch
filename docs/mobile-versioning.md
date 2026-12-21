@@ -63,10 +63,10 @@ Schema 与侧车校验保持同向演进：schema 用于编辑器校验、审计
 
 按顺序执行，全部通过后才把矩阵状态改为 `verified-live`：
 
-1. **冻结输入**：记录目标 APK 的包名、`versionName`、`versionCode`、ABI 与构建号；从目标 APK 提取 `libmetasec_ml.so`、dex 元数据；计算库 SHA-256 写入私有 manifest（不要写进仓库）。
-2. **验证 native 注册**：用 `golem_doubao -dump-natives` 核对 `RegisterNatives` 表，更新 `native.class/method/signature/entry`；确认初始化序列仍可执行。
+1. **冻结输入**：记录目标 APK 的包名、`versionName`、`versionCode`、ABI 与构建号；从目标 APK 提取 `libmetasec_ml.so`、dex 元数据；计算库 SHA-256 写入私有 manifest（不要写进仓库）。可先用 `python scripts/android-dynamic-upgrade.py inspect --apk <new.apk> --base-manifest <old-private.json> --report <private-report.json>` 自动比对库哈希与 dex 类闭包。
+2. **验证 native 注册**：用 `golem_doubao -dump-natives` 核对 `RegisterNatives` 表，更新 `native.class/method/signature/entry`；确认初始化序列仍可执行。若预检报告包含 `native_class_not_found_in_dex`，需先通过 DEX/`-dump-natives` 确认真实入口，不能盲用旧类名。
 3. **刷新 bootstrap**：抓取该版本启动阶段真实 `w3.a` 初始化回调/命令，更新私有 `msb_profile.json`、`msb_init_config.json` 及可选设备字段；文件权限 `0600`，目录 `0700`。
-4. **定位 signer helper**：结合真机 Frida 调用栈或交叉引用分析确定签名 helper offset；用 `-test-offset` / `-stdin-request` 验证返回七个 `X-*` 头；更新 `signer.offset` 与 `scene`。
+4. **定位 signer helper**：结合真机 Frida 调用栈或交叉引用分析确定签名 helper offset；用 `-test-offset` / `-stdin-request` 验证返回七个 `X-*` 头；更新 `signer.offset` 与 `scene`。随后可用 `python scripts/android-dynamic-upgrade.py prepare --apk <new.apk> --base-manifest <old-private.json> --out-dir <empty-private-dir> --signer-offset <verified-offset> --bootstrap-profile <fresh> --bootstrap-init-config <fresh>` 生成候选 manifest（工具只标记 `candidate_unverified`，不替代真实服务端验收）。
 5. **本地离线验证**：使用合成/脱敏请求验证侧车退出码、七头非空、`X-Khronos` 为 Unix 秒，并对同输入重复调用确认动态输出会随请求变化（不是固定快照）。保存固定向量与运行日志到私有备份。
 6. **真实验收**：从已登录真机读取最新 `ee.info` 更新私有会话包，先跑新会话，再跑续聊；检查 HTTP 200、响应加密可解密、SSE 事件完整、`finishReason=succeed:completion`，并记录动态头长度与测试日期。
 7. **登记与提交**：更新总览矩阵、平台文档、`CHANGELOG.md`；公共仓库只提交脱敏代码/文档（如 schema 或 manifest 字段变化），真实 manifest、库、dex、bootstrap、会话包、请求/响应原始文件只进私有备份。
@@ -75,7 +75,10 @@ Schema 与侧车校验保持同向演进：schema 用于编辑器校验、审计
 
 ```powershell
 # 语法与契约单测
-node --test test/cloud-android-dynamic-signer.test.mjs test/cloud-android-offline.test.mjs test/cloud-mobile-docs.test.mjs
+node --test test/cloud-android-dynamic-signer.test.mjs test/cloud-android-dynamic-upgrade.test.mjs test/cloud-android-offline.test.mjs test/cloud-mobile-docs.test.mjs
+
+# 新版本预检（输出私有报告；不修改仓库）
+python scripts/android-dynamic-upgrade.py inspect --apk <private>/doubao_<new>.apk --base-manifest <private>/profile_<old>.json --report <private>/upgrade_report.json
 
 # 私有 manifest 语法检查（不打印密钥）
 python -c "import json,sys; m=json.load(open(sys.argv[1],encoding='utf-8')); print(m.get('schema'), (m.get('app') or {}).get('versionName'))" <private>/profile.json
@@ -137,7 +140,7 @@ python scripts/android-dynamic-signer-cli.py --manifest <private>/profile.json <
 提交前运行：
 
 ```bash
-node --test test/cloud-android-dynamic-signer.test.mjs test/cloud-ios-grace.test.mjs test/cloud-mobile-docs.test.mjs
+node --test test/cloud-android-dynamic-signer.test.mjs test/cloud-android-dynamic-upgrade.test.mjs test/cloud-ios-grace.test.mjs test/cloud-mobile-docs.test.mjs
 npm test
 npm run check:legacy
 ```
