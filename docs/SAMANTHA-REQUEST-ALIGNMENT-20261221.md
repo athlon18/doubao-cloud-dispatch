@@ -54,3 +54,15 @@
 8. **动态画像生效边界**：同步清单读取有 30s 缓存；更新 `samantha-hotupdate.json` 后重启网关触发账号身份回填（新账号身份同步），运行中旧账号字段在新版 `buildSamanthaQuery` 中会读取最新清单画像，但 `accounts.json` 落盘值需重启回填才更新；`check:version` 用于发现是否仍需重启/同步。
 9. **额度差值归因**：keepalive 按周期采样，单次请求与下次快照存在时间差；继续以日志 `quotaDelta` 与 `quota.json` 观测趋势，不把单周期差值等同单条请求消耗。
 10. **跨网关重启的账号粘性**：`sessionStickyEnabled` 的 warm 表是进程内存态，重启后同一 `session-id` 会按路由策略重新选号（本轮重启前 acc_f519 → 重启后 acc_1ffe）；同进程内已实测非流式+流式命中同账号同本地会话。若要求跨重启账号粘性需另做持久化，本轮未改。
+
+## 2026-12-21 晚些时候补记（桌面适配器迭代轮，不改写以上历史证据）
+
+- **Mac 热更新版本前进到 3.50.7**：再次只读核对 `/Applications/Doubao 2.app` 仍为 2.41.14、内置 entry-main 仍为 3.50.6；但 `~/Library/Application Support/Doubao/hot_fix/2.41.14/desktop2_web_resource/1.0.12.9127/apps/entry-main/main.js` 与 `gecko_cache/.../desktop2_web_resource/..._unzip/cn/apps/entry-main/main.js` 均为 `web_package_version:"3.50.7"` / `runtime_version:()=>"3.50.7"`，`apps/env.json` 的 `ScmProductionVersion=1.0.10.5503`。本轮未重新发真实聊天请求验证 3.50.7；静态兜底与代码默认基线已更新为 `3.50.7`，线上同步清单仍需按 Runbook 更新后重启回填。
+- **Windows 2.40.20 资源静态核对**：安装目录 `manifest.json` 为 2.40.20；内置 `local_webcontents/apps/entry-main/main.js` 为 3.49.14；`gecko_cache/.../desktop2_web_resource/..._unzip/cn/apps/entry-main/main.js` 为 3.50.3（manifest 更新包 1.0.12.5243）；Chromium 147.0.7727.149。资源内含 `/samantha/chat/completion` 路由及 `samantha_web/use-olympus-account/client_platform/pc_version/runtime_version/chromium_version/channel/fp` 公共参数构造。**未完成真实 Windows 官方客户端抓包或线上聊天验收**，因此 Windows 适配器保持 `resource-inspected`，不写入 `verified-live`。
+- **实现变化**：新增 [`desktop-client-adapters.md`](desktop-client-adapters.md) 与 `src/cloud/desktop-adapters.mjs`；版本画像按 `surface` 隔离为 `samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json`（旧 `samantha-hotupdate.json` 只兼容 Mac）；`windows-client` 账号走 `win:samantha` → `/samantha/chat/completion`（不签 `a_bogus`），未绑定身份的传统 `desktop` profile 仍走 `desktop:work` legacy；`detectVersionDrift` 按端计算；管理后台概览新增桌面适配器矩阵。详细版本证据、升级步骤与残余未验证项见 [`desktop-client-adapters.md`](desktop-client-adapters.md)。
+
+## 2026-12-21 真机验收回填（不改写以上历史证据）
+
+- **Mac 2.41.14 / runtime 3.50.7 已真实线上验收**：在 MacBook Pro 用 `Default` Profile 的真实豆包 Cookie 与 `sdk_storage` 的真实 `device_id/install_id` 构造 `freshClientIdentity('mac-client')`，经 `dispatch({ useSamanthaChat: true, clientProfile: 'mac' })` 直连 `/samantha/chat/completion`；runtime 由实际 `hot_fix/2.41.14/desktop2_web_resource/1.0.12.9127/apps/entry-main/main.js` 自动解析为 `3.50.7`（来源 `hot-update`），响应 `ok=true`、文本 `正常`、`finishReason=stop`，约 1.95s。
+- **Windows 2.40.20 / runtime 3.50.3 已真实线上验收**：在 Windows 3080 用 `Profile 2` 的真实 Cookie 与 `sdk_storage/common.db` 的真实 `device_id/install_id` 构造 `freshClientIdentity('windows-client')`，走 `win:samantha` 直连 `/samantha/chat/completion`；runtime 由 gecko/hot_fix 资源解析为 `3.50.3`（来源 `hot-update`），响应 `ok=true`、文本 `正常`、`finishReason=stop`，约 1.4s。
+- 两端验收均为真实客户端登录态与设备标识的线上请求，但**不是官方客户端流量抓包**；第 5 节残留的 wire 级 Header/字段差异仍保持诚实标注。Windows 适配器验证等级由 `resource-inspected` 升为 `live-verified`，Mac 由 `live-verified-baseline` 升为 `live-verified`；详细记录见 [`desktop-client-adapters.md`](desktop-client-adapters.md)。生产网关已部署桌面适配器并将 Mac 账号回填到 3.50.7（`0 drift`）；共享出口的 Mac 账号池曾遇上游 `710022004` 限流，Windows 账号尚未导入生产账号池。

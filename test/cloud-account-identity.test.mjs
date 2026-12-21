@@ -32,7 +32,7 @@ test('账号身份：新身份每次独立生成，Mac/Windows 元数据成套�
   assert.equal(mac1.fp, 'verify_' + mac1.deviceId);
   assert.equal(mac1.channel, 'mac_official');
   assert.equal(mac1.pcVersion, '2.41.14');
-  assert.equal(mac1.runtimeVersion, '3.50.6');
+  assert.equal(mac1.runtimeVersion, '3.50.7');
   assert.equal(mac1.teaUuid, mac1.deviceId);
   assert.match(mac1.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.14/);
   assert.equal(mac1.osType, 3);
@@ -61,7 +61,7 @@ test('账号身份：新身份每次独立生成，Mac/Windows 元数据成套�
 
 test('账号存储：独立身份随账号持久化，安全视图脱敏，禁止改成与身份不匹配的 profile', () => {
   const dir = tempDir();
-  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') } });
   const identity = freshClientIdentity('mac-client');
   const created = store.addAccount({ label: 'Mac 号', cookie: 'sessionid=aaa', identity });
   assert.equal(created.profile, 'mac');
@@ -103,7 +103,7 @@ test('协议参数：buildQuery 优先使用账号绑定身份，不被全局 DC
 
 test('账号池：绑定身份的账号带上自己的身份，且锁定单一 profile 不回退到其它端', async () => {
   const dir = tempDir();
-  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') } });
   const mac = freshClientIdentity('mac-client');
   const account = store.addAccount({ label: 'Mac', cookie: 'sessionid=aaa', identity: mac });
   const calls = [];
@@ -223,7 +223,7 @@ test('扫码登录：更新已有账号复用其身份，切换登录端则生�
 });
 
 
-test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 且版本同步到 2.41.14/3.50.6', () => {
+test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 且版本同步到 2.41.14/3.50.7', () => {
   const dir = tempDir();
   const accountsPath = path.join(dir, 'accounts.json');
   fs.mkdirSync(dir, { recursive: true });
@@ -241,13 +241,13 @@ test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 
       },
     }],
   }), { mode: 0o600 });
-  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') } });
   const acc = store.getAccount('acc_legacy');
   assert.match(acc.identity.webId, /^\d{19}$/);
   assert.equal(acc.identity.teaUuid, '1234567890123456');
   assert.equal(acc.identity.pcVersion, '2.41.14');
-  assert.equal(acc.identity.runtimeVersion, '3.50.6');
-  assert.equal(acc.identity.samanthaRuntimeVersion, '3.50.6');
+  assert.equal(acc.identity.runtimeVersion, '3.50.7');
+  assert.equal(acc.identity.samanthaRuntimeVersion, '3.50.7');
   assert.equal(acc.identity.channel, 'mac_official');
   assert.match(acc.identity.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.14/);
   assert.match(acc.identity.webTabId, /^[0-9a-f-]{36}$/);
@@ -261,7 +261,7 @@ test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 
 
 test('账号池 samantha：同一 sessionKey 固定粘住同一账号与身份，换会话才轮转，绝不跨账号复用 cookie/identity', async () => {
   const dir = tempDir();
-  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') } });
   const macA = freshClientIdentity('mac-client');
   const macB = freshClientIdentity('mac-client');
   const macC = freshClientIdentity('mac-client');

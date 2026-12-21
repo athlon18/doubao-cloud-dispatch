@@ -14,6 +14,7 @@ export function resolveAccountRequestContext({ account, cookieHeader, identity, 
 export function accountMetadataProfile(identity) {
   const p = String(identity?.profile || '').toLowerCase();
   if (p === 'mac' || identity?.surface === 'mac-client' || identity?.platform === 'macos') return 'mac';
+  if (p === 'desktop' || identity?.surface === 'windows-client' || identity?.platform === 'windows') return 'desktop';
   if (p === 'android') return 'android';
   if (p === 'ios') return 'ios';
   return 'mac';

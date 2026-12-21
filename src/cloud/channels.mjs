@@ -9,7 +9,8 @@ export function channelForRequest(profile, { useSamanthaChat = false, accountIde
   const surface = String(accountIdentity?.surface || '').trim().toLowerCase();
   const platform = String(accountIdentity?.platform || '').trim().toLowerCase();
   const t = String(transport || '').trim().toLowerCase();
-  if (useSamanthaChat || surface === 'mac-client' || platform === 'macos' || p === 'mac' || p === 'desktop-mac' || t === 'samantha') {
+  if (surface === 'windows-client') return 'win:samantha';
+  if (surface === 'mac-client' || platform === 'macos' || p === 'mac' || p === 'desktop-mac' || t === 'samantha' || useSamanthaChat) {
     return 'mac:samantha';
   }
   if (p === 'ios') return 'ios:mobile-offline';
@@ -26,14 +27,14 @@ export function accountChannel(account = {}) {
 
 export function endpointForChannel(channel) {
   const c = String(channel || '');
-  if (c === 'mac:samantha') return '/samantha/chat/completion';
+  if (c === 'mac:samantha' || c === 'win:samantha') return '/samantha/chat/completion';
   if (c === 'ios:mobile-offline' || c === 'android:mobile-offline') return '/chat/completion';
   if (c === 'desktop:work') return '/chat/completion';
   return '/chat/completion';
 }
 
 export function transportForChannel(channel) {
-  if (channel === 'mac:samantha') return 'samantha';
+  if (channel === 'mac:samantha' || channel === 'win:samantha') return 'samantha';
   if (channel === 'ios:mobile-offline' || channel === 'android:mobile-offline') return 'mobile-offline';
   return 'work';
 }

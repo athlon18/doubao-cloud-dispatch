@@ -4,11 +4,13 @@ import crypto from 'node:crypto';
 import { CLIENT_VERSION_DEFAULTS } from './signer.mjs';
 import { readSamanthaVersionProfile } from './samantha-runtime.mjs';
 
-// Mac 客户端版本与 2026-12-21 实机 2.41.14 日志对齐：
-//   pc_version/doubao_pc_version = 2.41.14；
-//   runtime_version = 3.50.6（chrome://doubao-chat/chat 的内置 entry-main）；
-//   channel = mac_official；UA = ... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14。
-// 旧账号在 store 启动时会通过 backfillClientIdentity 同步到下列默认值。
+// 桌面客户端版本基线（2026-12-21 实机资源核对）：
+//   Mac 2.41.14：pc_version=2.41.14；内置 entry-main=3.50.6，hot_fix/gecko 已热更新到 3.50.7；
+//     channel=mac_official；UA=... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14；
+//     2026-12-21 已用 Mac 官方客户端真实登录态 + 设备标识完成 3.50.7 Samantha 线上验收。
+//   Windows 2.40.20：pc_version=2.40.20；内置 entry-main=3.49.14，gecko 热更新到 3.50.3；
+//     channel=win（2026-12-21 已用 Windows 官方客户端真实登录态 + 设备标识完成 3.50.3 Samantha 线上验收，逐字节抓包比对仍待补）；UA=... Windows NT 10.0 ... SamanthaDoubao/2.40.20。
+// 旧账号在 store 启动时会通过 backfillClientIdentity 同步到下列默认值或同步清单画像。
 export const LEGACY_MAC_CHANNEL = 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos';
 export const LEGACY_MAC_PC_VERSION = '2.40.20';
 export const LEGACY_MAC_RUNTIME_VERSION = '3.49.14';
@@ -100,9 +102,17 @@ function genNumericId(length = 16) {
 }
 
 /** 生成一套全新的客户端身份；每次新扫码独立生成，不复用全局 DCD_MAC_* 或其它账号身份。 */
-export function freshClientIdentity(surface = 'mac-client', { deviceId, iid, webId, teaUuid, webTabId, browserLanguage, now = Date.now() } = {}) {
+export function freshClientIdentity(surface = 'mac-client', { deviceId, iid, webId, teaUuid, webTabId, browserLanguage, now = Date.now(), env = null } = {}) {
   const meta = CLIENT_SURFACES[surface];
   if (!meta) throw new Error(`unsupported client login surface: ${surface}`);
+  const hotProfile = env ? readSamanthaVersionProfile(env, now, { surface: meta.surface }) : null;
+  const target = hotProfile ? {
+    pcVersion: hotProfile.pcVersion || meta.pcVersion,
+    runtimeVersion: hotProfile.runtimeVersion || meta.runtimeVersion,
+    chromiumVersion: hotProfile.chromiumVersion || meta.chromiumVersion,
+    channel: hotProfile.channel || meta.channel,
+    userAgent: hotProfile.userAgent || meta.userAgent,
+  } : meta;
   const dev = clean(deviceId, 64) || genNumericId(16);
   const ins = clean(iid, 64) || genNumericId(16);
   // 2026-12-21 官方 Mac 2.41.14 页面日志/SDK 核对：
@@ -122,12 +132,12 @@ export function freshClientIdentity(surface = 'mac-client', { deviceId, iid, web
     webTabId: clean(webTabId, 64) || crypto.randomUUID(),
     browserLanguage: clean(browserLanguage, 20) || 'zh-CN',
     fp: 'verify_' + dev,
-    userAgent: meta.userAgent,
-    channel: meta.channel,
-    runtimeVersion: meta.runtimeVersion,
-    samanthaRuntimeVersion: meta.runtimeVersion,
-    pcVersion: meta.pcVersion,
-    chromiumVersion: meta.chromiumVersion,
+    userAgent: target.userAgent,
+    channel: target.channel,
+    runtimeVersion: target.runtimeVersion,
+    samanthaRuntimeVersion: target.runtimeVersion,
+    pcVersion: target.pcVersion,
+    chromiumVersion: target.chromiumVersion,
     appId: meta.appId,
     versionCode: meta.versionCode,
     osType: meta.osType,
@@ -232,9 +242,11 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
     if (!identity.browserLanguage) set('browserLanguage', 'zh-CN');
     const meta = CLIENT_SURFACES[identity.surface];
     if (meta) {
-      // 以同步热更新清单为最高优先级的可验证画像（未来 2.41.15 等只需更新清单）；
-      // 没有清单时用 CLIENT_SURFACES 静态基线。Mac 旧默认值一律自动纠正。
-      const hotProfile = identity.surface === 'mac-client' ? readSamanthaVersionProfile(env) : null;
+      // 以按端同步的热更新画像为最高优先级（未来 2.41.15 / 2.40.21 等只需更新对应清单）；
+      // 没有清单时用 CLIENT_SURFACES 静态基线，并自动纠正旧版 Mac 遗留默认值。
+      const hotProfile = meta.surface.endsWith('-client')
+        ? readSamanthaVersionProfile(env, Date.now(), { surface: meta.surface })
+        : null;
       const target = hotProfile ? {
         pcVersion: hotProfile.pcVersion || meta.pcVersion,
         runtimeVersion: hotProfile.runtimeVersion || meta.runtimeVersion,
@@ -243,7 +255,7 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
         userAgent: hotProfile.userAgent || meta.userAgent,
       } : meta;
       if (hotProfile) {
-        // 同步清单是实机可验证来源：Mac 账号身份全部跟随，升级客户端只需更新清单+重启网关。
+        // 同步清单是对应登录端的可验证来源：该端账号身份全部跟随，升级客户端只需更新清单+重启网关。
         set('pcVersion', target.pcVersion);
         set('runtimeVersion', target.runtimeVersion);
         set('samanthaRuntimeVersion', target.runtimeVersion);
