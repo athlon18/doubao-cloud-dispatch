@@ -14,6 +14,7 @@ import {
   ANDROID_DYNAMIC_SIGN_HEADERS,
 } from '../src/cloud/android-offline.mjs';
 import { dispatchMobileOffline, saveMobileOfflineBundle, loadMobileOfflineBundle } from '../src/cloud/mobile-offline.mjs';
+import { buildAndroidPayload } from '../src/cloud/mobile-protocol.mjs';
 
 const HMAC_KEY = Buffer.alloc(16, 0x11);
 const AES_KEY = Buffer.alloc(16, 0x22);
@@ -216,6 +217,35 @@ test('dispatchMobileOffline android：离线签名+加密请求+加密 SSE 响�
   } finally {
     await new Promise((r) => server.close(r));
   }
+});
+
+test('android-offline：普通聊天 conversationMode=chat 载荷与真机 295 抓包字段一致', () => {
+  const p = buildAndroidPayload('295', { mobileIdentity: { uid: '10001' }, conversationMode: 'chat' });
+  assert.deepEqual(p.option.aggregate_params, {
+    conversation_mode: 'chat', mode_id: '1', model_item_key: '0', provider_id: '', reasoning_effort: '5',
+  });
+  assert.deepEqual(p.option.chat_entry_source.biz_ext, p.option.aggregate_params);
+  assert.equal(p.option.agent_mode, 2);
+  assert.equal(p.ext.agent_mode, '2');
+  assert.equal(p.option.need_deep_think, 0);
+  assert.equal(p.ext.need_deep_think, '0');
+  assert.deepEqual(p.option.conversation_init_ext, { mode_id: '1', model_item_key: '0', reasoning_effort: '5' });
+  assert.deepEqual(p.option.model_config, { additional_list: [], model_extra_params: {}, model_item_key: '0', reasoning_effort: 5 });
+  const extGtp = JSON.parse(p.ext.general_task_param);
+  assert.deepEqual(Object.keys(extGtp), ['need_modify_conversation', 'server_do_compare', 'task_input_json']);
+  assert.equal(extGtp.need_modify_conversation, false);
+  assert.equal(extGtp.server_do_compare, true);
+  assert.equal(p.option.general_task_param.source_type, 0);
+  assert.equal(p.option.general_task_param.action, 0);
+  assert.equal('agent_task_param' in p.option.general_task_param, false);
+  assert.equal('runtime_type' in p.option.general_task_param, false);
+  // 默认仍是工作台 office 载荷，避免影响既有调用方
+  const office = buildAndroidPayload('295', { mobileIdentity: { uid: '10001' } });
+  assert.equal(office.option.aggregate_params.conversation_mode, 'office');
+  assert.equal(office.option.aggregate_params.mode_id, '3');
+  assert.equal(office.option.aggregate_params.agent_mode, undefined);
+  assert.equal(office.option.agent_mode, 1);
+  assert.equal(office.ext.need_deep_think, '10001');
 });
 
 test('android-offline：缺签名材料/非法 KDF 时结构化报错', async () => {

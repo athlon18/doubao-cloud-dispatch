@@ -169,15 +169,30 @@ export function buildAndroidPayload(text, opts = {}) {
   const msgUuid = opts.localMessageId || uuid();
   const blockId = uuid();
   const nowMs = Date.now();
-  const modelKey = opts.modelItemKey || 'person-deepseek-v4-1-flash-261017';
+  const conversationMode = opts.conversationMode === 'chat' ? 'chat' : 'office';
+  const isChatMode = conversationMode === 'chat';
+  const modelKey = opts.modelItemKey || (isChatMode ? '0' : 'person-deepseek-v4-1-flash-261017');
   const effort = String(opts.reasoningEffort ?? 5);
-  const modeId = opts.modeId != null ? String(opts.modeId) : '3';
-  const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
-  const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
+  const modeId = opts.modeId != null ? String(opts.modeId) : (isChatMode ? '1' : '3');
+  const agentMode = opts.agentMode != null ? Number(opts.agentMode) : (isChatMode ? 2 : 1);
+  const deepThink = opts.deepThink != null ? Number(opts.deepThink) : (isChatMode ? 0 : 10001);
   const uid = identityValue(opts.mobileIdentity, 'uid', 'DCD_MOBILE_UID');
   const taskInputJson = JSON.stringify({ local_connectors: opts.localConnectors || DEFAULT_ANDROID_CONNECTORS });
-  const gtp = androidGeneralTaskParam(taskInputJson, msgUuid);
-  const agg = { computer_status: 'online', computer_type: 'cloud', conversation_mode: 'office', mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: effort };
+  const gtp = isChatMode
+    ? {
+      action: 0, need_modify_conversation: false, selected_skills: [], server_do_compare: true,
+      skill_selections: [], source_type: 0, task_input_json: taskInputJson, thread_local_message_id: [],
+    }
+    : androidGeneralTaskParam(taskInputJson, msgUuid);
+  const agg = isChatMode
+    ? { conversation_mode: conversationMode, mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: effort }
+    : { computer_status: 'online', computer_type: 'cloud', conversation_mode: conversationMode, mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: effort };
+  const extGtp = isChatMode
+    ? JSON.stringify({ need_modify_conversation: false, server_do_compare: true, task_input_json: taskInputJson })
+    : JSON.stringify({ runtime_type: 1, need_modify_conversation: false, server_do_compare: true, source_type: 1, agent_task_param: { runtime_type: 1 }, task_input_json: taskInputJson });
+  const modelExtraParams = isChatMode && !(opts.modelExtraParams && typeof opts.modelExtraParams === 'object' && Object.keys(opts.modelExtraParams).length)
+    ? {}
+    : modelExtraParamsFor(modelKey, opts.modelExtraParams);
   const botId = opts.mobileBotId || MOBILE_BOT_ID;
   return {
     client_meta: {
@@ -205,7 +220,7 @@ export function buildAndroidPayload(text, opts = {}) {
       commerce_credit_config_enable: '0',
       create_time_ms: String(nowMs),
       enter_method_trace: '',
-      general_task_param: JSON.stringify({ runtime_type: 1, need_modify_conversation: false, server_do_compare: true, source_type: 1, agent_task_param: { runtime_type: 1 }, task_input_json: taskInputJson }),
+      general_task_param: extGtp,
       is_app_background: '0',
       is_audio: 'false',
       is_douyin_installed: '0',
@@ -249,12 +264,14 @@ export function buildAndroidPayload(text, opts = {}) {
       click_clear_context: false,
       collect_id: '',
       connector_info_list: [],
-      conversation_init_ext: {
-        agent_task_param: JSON.stringify({ runtime_type: 1, folder_name: null, device_name: null, workspace: null, local_device_id: null, local_app_id: null, cloud_host_id: null, cloud_host_os_type: null, selected_device_id: null, selected_app_id: null }),
-        mode_id: modeId,
-        model_item_key: modelKey,
-        reasoning_effort: effort,
-      },
+      conversation_init_ext: isChatMode
+        ? { mode_id: modeId, model_item_key: modelKey, reasoning_effort: effort }
+        : {
+          agent_task_param: JSON.stringify({ runtime_type: 1, folder_name: null, device_name: null, workspace: null, local_device_id: null, local_app_id: null, cloud_host_id: null, cloud_host_os_type: null, selected_device_id: null, selected_app_id: null }),
+          mode_id: modeId,
+          model_item_key: modelKey,
+          reasoning_effort: effort,
+        },
       conversation_init_option: { independent_sites: [], need_ack_conversation: true },
       create_time_ms: nowMs,
       disable_sse_cache: false,
@@ -271,7 +288,7 @@ export function buildAndroidPayload(text, opts = {}) {
       lark_mention: false,
       message_from: 0,
       moa_model_name: '',
-      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), model_item_key: modelKey, reasoning_effort: Number(effort) },
+      model_config: { additional_list: [], model_extra_params: modelExtraParams, model_item_key: modelKey, reasoning_effort: Number(effort) },
       need_create_conversation: opts.needCreateConversation ?? false,
       need_deep_think: deepThink,
       no_replace_for_regen: false,
