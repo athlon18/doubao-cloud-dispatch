@@ -157,6 +157,100 @@ test('anthropic streaming flushes text deltas before the upstream turn completes
   });
 });
 
+test('markdown starting with one or two asterisks is not held until stream completion', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const chat = async ({ onEvent }) => {
+    onEvent({ state: { text: '*' } });
+    onEvent({ state: { text: '**标题**' } });
+    await gate;
+    onEvent({ state: { text: '**标题**\n正文' } });
+    return { text: '**标题**\n正文', meta: { profile: 'fake' } };
+  };
+  await withGateway(chat, async (base) => {
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST', headers: anthropicHeaders,
+      body: JSON.stringify({
+        model: 'model-a', max_tokens: 1024, stream: true, tools: [readTool],
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const state = { text: '' };
+    try {
+      const first = await readUntilEvent(reader, decoder, state, (e) => e.event === 'content_block_delta' && e.data.delta?.text === '**标题**');
+      assert.equal(first.data.delta.type, 'text_delta');
+      release();
+      await readAll(reader, decoder, state);
+      const events = parseCompleteSse(state.text);
+      const text = events.filter((e) => e.event === 'content_block_delta').map((e) => e.data.delta.text).join('');
+      assert.equal(text, '**标题**\n正文');
+    } finally {
+      release();
+      await reader.cancel().catch(() => {});
+    }
+  });
+});
+
+test('inline code starting with a backtick streams without waiting for completion', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const chat = async ({ onEvent }) => {
+    onEvent({ state: { text: '`' } });
+    onEvent({ state: { text: '`code` 结束' } });
+    await gate;
+    return { text: '`code` 结束', meta: { profile: 'fake' } };
+  };
+  await withGateway(chat, async (base) => {
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST', headers: anthropicHeaders,
+      body: JSON.stringify({
+        model: 'model-a', max_tokens: 1024, stream: true, tools: [readTool],
+        messages: [{ role: 'user', content: 'hi' }],
+      }),
+    });
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const state = { text: '' };
+    try {
+      await readUntilEvent(reader, decoder, state, (e) => e.event === 'content_block_delta');
+      release();
+      await readAll(reader, decoder, state);
+      const events = parseCompleteSse(state.text);
+      const text = events.filter((e) => e.event === 'content_block_delta').map((e) => e.data.delta.text).join('');
+      assert.equal(text, '`code` 结束');
+    } finally {
+      release();
+      await reader.cancel().catch(() => {});
+    }
+  });
+});
+
+test('fenced JSON tool call is still parsed as tool_use after streaming classifier changes', async () => {
+  const full = '```json\n{"tool_calls":[{"name":"Read","arguments":{"path":"a.txt"}}]}\n```';
+  const chat = async ({ onEvent }) => {
+    for (let i = 0; i < full.length; i += 11) onEvent({ state: { text: full.slice(0, i + 11) } });
+    return { text: full, meta: { profile: 'fake' } };
+  };
+  await withGateway(chat, async (base) => {
+    const res = await fetch(`${base}/v1/messages`, {
+      method: 'POST', headers: anthropicHeaders,
+      body: JSON.stringify({
+        model: 'model-a', max_tokens: 1024, stream: true, tools: [readTool],
+        messages: [{ role: 'user', content: 'read' }],
+      }),
+    });
+    const events = parseCompleteSse(await res.text());
+    const start = events.find((e) => e.event === 'content_block_start' && e.data.content_block.type === 'tool_use');
+    assert.ok(start);
+    assert.equal(start.data.content_block.name, 'Read');
+    const delta = events.find((e) => e.event === 'content_block_delta' && e.data.delta.type === 'input_json_delta');
+    assert.equal(JSON.parse(delta.data.delta.partial_json).path, 'a.txt');
+    assert.equal(events.find((e) => e.event === 'message_delta').data.delta.stop_reason, 'tool_use');
+  });
+});
+
 test('anthropic streaming emits tool_use as soon as each tool call object closes upstream', async () => {
   const full = JSON.stringify({
     tool_calls: [

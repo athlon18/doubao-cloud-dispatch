@@ -4,8 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
 import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry } from '../cloud/failover.mjs';
+import { summarizeAccountAvailability } from '../gateway/account-health.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createQrLoginManager } from '../cloud/qr-login.mjs';
+import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
+import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
+import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
@@ -69,19 +73,28 @@ function sessionCookie(req, value, maxAgeSec) {
 function rateLimitEntries(store, now = Date.now()) {
   const state = loadRateLimitState(store.paths.rateLimit);
   return Object.entries(state.profiles || {}).map(([key, rec]) => {
+    const manual = rec?.requiresManualVerification === true;
     const blockedUntil = Number(rec?.blockedUntil) || 0;
-    const remainingMs = Math.max(0, blockedUntil - now);
+    const remainingMs = manual ? null : Math.max(0, blockedUntil - now);
     return {
       key,
-      active: remainingMs > 0,
-      blockedUntil: blockedUntil ? new Date(blockedUntil).toISOString() : null,
+      active: manual || remainingMs > 0,
+      requiresManualVerification: manual,
+      manualVerification: manual,
+      scope: rec?.scope || (key.endsWith(':*') ? 'account' : 'profile'),
+      blockedUntil: manual || !blockedUntil ? null : new Date(blockedUntil).toISOString(),
       remainingMs,
       code: rec?.code ?? null,
       kind: rec?.kind || '',
+      subtype: rec?.subtype || '',
+      verifyScene: rec?.verifyScene || '',
+      logId: rec?.logId || '',
+      strikes: rec?.strikes ?? null,
+      cooldownMs: rec?.cooldownMs ?? null,
       reason: rec?.reason ? redactSensitiveText(String(rec.reason)).slice(0, 200) : '',
       markedAt: rec?.markedAt ? new Date(Number(rec.markedAt)).toISOString() : null,
     };
-  }).sort((a, b) => Number(b.active) - Number(a.active) || b.remainingMs - a.remainingMs);
+  }).sort((a, b) => Number(b.active) - Number(a.active) || Number(b.manualVerification) - Number(a.manualVerification) || (Number(b.remainingMs) || 0) - (Number(a.remainingMs) || 0));
 }
 
 function modelList(catalog) {
@@ -94,6 +107,106 @@ function modelList(catalog) {
   }));
 }
 
+function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccountProfile = fetchAccountProfile, onProfile = null, onQuota = null, ttlMs = 60 * 1000, failTtlMs = 15 * 1000, timeoutMs = 8000 } = {}) {
+  const cache = new Map();
+  function persistQuota(id, quota) {
+    if (!id || !quota) return;
+    try {
+      const summary = summarizeQuotaForRouting(quota);
+      if (summary.ok) onQuota?.(id, summary);
+    } catch { /* 快照落盘失败不影响后台展示 */ }
+  }
+  function withTimeout(promise) {
+    let timer;
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve({ ok: false, error: 'overview timeout' }), timeoutMs); timer.unref?.(); });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+  function buildValue(quota, checkin) {
+    const balance = quota?.balance || null;
+    const safeCheckin = checkin && typeof checkin === 'object' ? {
+      ok: checkin.ok === true,
+      checkedInToday: checkin.checkedInToday === true,
+      continuousDays: checkin.continuousDays ?? null,
+      rewardAmount: checkin.rewardAmount ?? null,
+      totalRewardAmount: checkin.totalRewardAmount ?? null,
+      noTask: checkin.noTask === true,
+      authInvalid: checkin.authInvalid === true,
+      error: checkin.ok ? '' : String(checkin.error || '').slice(0, 160),
+    } : null;
+    const quotaOk = quota?.ok === true;
+    const checkinOk = safeCheckin?.ok === true || safeCheckin?.noTask === true;
+    return {
+      ok: quotaOk || checkinOk,
+      quotaOk,
+      quotaError: quotaOk ? '' : String(quota?.error || '额度读取失败').slice(0, 160),
+      totalRemaining: balance?.totalRemaining ?? null,
+      summaries: Array.isArray(balance?.summaries) ? balance.summaries.map((x) => ({ category: x.category, title: x.title, remainingAmount: x.remainingAmount })) : [],
+      planName: String(quota?.subscription?.productName || quota?.subscription?.shortName || '').trim().slice(0, 40),
+      isTrialing: quota?.subscription?.isTrialing === true,
+      checkin: safeCheckin,
+      fetchedAt: new Date().toISOString(),
+    };
+  }
+  function set(id, { quota, checkin } = {}) {
+    if (!id) return null;
+    const prev = cache.get(id)?.value || buildValue(null, null);
+    const value = { ...prev };
+    if (quota !== undefined) {
+      const q = buildValue(quota, null);
+      Object.assign(value, { quotaOk: q.quotaOk, quotaError: q.quotaError, totalRemaining: q.totalRemaining, summaries: q.summaries, planName: q.planName, isTrialing: q.isTrialing });
+      persistQuota(id, quota);
+    }
+    if (checkin !== undefined) {
+      value.checkin = buildValue(null, checkin).checkin;
+    }
+    value.ok = value.quotaOk === true || value.checkin?.ok === true || value.checkin?.noTask === true;
+    value.fetchedAt = new Date().toISOString();
+    const prevHit = cache.get(id);
+    cache.set(id, {
+      value,
+      expiresAt: Date.now() + (value.ok ? ttlMs : failTtlMs),
+      quota: quota !== undefined ? quota : (prevHit?.quota ?? null),
+      checkin: checkin !== undefined ? checkin : (prevHit?.checkin ?? null),
+    });
+    return value;
+  }
+  async function load(account, { force = false } = {}) {
+    const hit = cache.get(account.id);
+    if (!force && hit && hit.expiresAt > Date.now()) return hit.value;
+    let quota = null;
+    let checkin = null;
+    let profile = null;
+    const needProfile = !account.nickname || force;
+    const safeReject = (err) => ({ ok: false, error: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 160) });
+    try {
+      [quota, checkin, profile] = await Promise.all([
+        withTimeout(Promise.resolve().then(() => getAccountQuota({ account })).catch(safeReject)),
+        withTimeout(Promise.resolve().then(() => getAccountCheckin({ account })).catch(safeReject)),
+        needProfile
+          ? withTimeout(Promise.resolve().then(() => getAccountProfile({ account })).catch(safeReject))
+          : Promise.resolve(null),
+      ]);
+    } catch (err) {
+      quota = quota || { ok: false, error: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 160) };
+    }
+    if (profile?.ok && profile.nickname) {
+      try { onProfile?.(account.id, profile.nickname); } catch { /* ignore profile persist errors */ }
+    }
+    const value = buildValue(quota, checkin);
+    persistQuota(account.id, quota);
+    const ok = quota?.ok === true || checkin?.ok === true || checkin?.noTask === true;
+    cache.set(account.id, { value, expiresAt: Date.now() + (ok ? ttlMs : failTtlMs), quota, checkin });
+    return value;
+  }
+  function clear(id) { if (id) cache.delete(id); else cache.clear(); }
+  function peek(id) { return id ? (cache.get(id)?.value || null) : null; }
+  function peekRaw(id) {
+    const hit = id ? cache.get(id) : null;
+    return hit ? { quota: hit.quota ?? null, checkin: hit.checkin ?? null } : null;
+  }
+  return { load, set, clear, peek, peekRaw };
+}
+
 export function createAdminHandler({
   store,
   getLiveConfig,
@@ -102,22 +215,59 @@ export function createAdminHandler({
   getChat,
   getStats,
   getLegacyKeyConfigured = () => false,
-  getCatalogForAccount = (cookies) => fetchModelCatalog({ cookies, timeoutMs: 20000 }),
+  getCatalogForAccount = (account) => fetchModelCatalog({ account, timeoutMs: 20000 }),
   qrFetch = null,
   qrSigner = null,
+  getAccountQuota = fetchAccountQuota,
+  getAccountCheckin = fetchDailyCheckin,
+  runAccountCheckin = claimDailyCheckin,
+  getAccountProfile = fetchAccountProfile,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
+
+  const quotaOverview = createQuotaOverviewCache({
+    getAccountQuota, getAccountCheckin, getAccountProfile, logger,
+    onProfile: (id, nickname) => store.applyAccountProfile?.(id, { nickname }),
+    onQuota: (id, summary) => {
+      const saved = store.saveAccountQuotaSnapshot?.(id, summary);
+      if (saved && saved.deltaFromPrevious != null) {
+        try { logger?.info?.(`[admin] account=${id} quotaDelta=${saved.deltaFromPrevious} (${saved.previousTotalRemaining}→${saved.totalRemaining})`); } catch { /* ignore */ }
+      }
+      return saved;
+    },
+  });
 
   const qrLogin = createQrLoginManager({
     fetchImpl: qrFetch || globalThis.fetch,
     signer: qrSigner,
     logger,
-    onConfirmed: ({ label, accountId, enabled, primary, cookieHeader }) => {
-      if (accountId) return store.updateAccount(accountId, { cookie: cookieHeader });
-      return store.addAccount({ label, cookie: cookieHeader, enabled, primary });
+    onConfirmed: async ({ label, accountId, enabled, primary, cookieHeader, identity, profile }) => {
+      const normalizedIdentity = identity ? normalizeAccountIdentity(identity) : null;
+      const boundProfile = normalizedIdentity?.profile || profile || '';
+      let account = accountId
+        ? store.updateAccount(accountId, {
+          cookie: cookieHeader,
+          ...(normalizedIdentity ? { identity: normalizedIdentity, profile: boundProfile } : {}),
+        })
+        : store.addAccount({
+          label, cookie: cookieHeader, enabled, primary,
+          profile: boundProfile,
+          ...(normalizedIdentity ? { identity: normalizedIdentity } : {}),
+        });
+      return account;
     },
   });
+
+  function requestedLoginSurface(rawSurface, existing) {
+    const raw = String(rawSurface || '').trim().toLowerCase();
+    if (raw && !CLIENT_SURFACES[raw]) {
+      throw Object.assign(new Error(`unsupported login surface: ${raw} (allowed: ${Object.keys(CLIENT_SURFACES).join(', ')})`), { statusCode: 400 });
+    }
+    if (raw) return raw;
+    if (existing?.identity?.surface && CLIENT_SURFACES[existing.identity.surface]) return existing.identity.surface;
+    return defaultSurfaceForProfile(existing?.profile || '');
+  }
 
   function authenticated(req) {
     const cookies = parseCookies(req.headers.cookie || '');
@@ -214,14 +364,21 @@ export function createAdminHandler({
       if (sub === '/accounts/qr' && req.method === 'POST') {
         const body = await readBody(req);
         const accountId = String(body.accountId || '').trim();
-        if (accountId && !store.getAccount(accountId)) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+        const existing = accountId ? store.getAccount(accountId) : null;
+        if (accountId && !existing) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+        let surface;
+        try { surface = requestedLoginSurface(body.surface || body.loginSurface, existing); }
+        catch (err) { return sendJson(res, err.statusCode || 400, { error: { message: err.message } }), true; }
         const view = await qrLogin.start({
           label: body.label,
           accountId,
           enabled: body.enabled !== false,
           primary: body.primary === true,
+          surface,
+          identity: existing?.identity || null,
+          accountProfile: existing?.profile || '',
         });
-        logger?.info?.(`[admin] POST /accounts/qr accountId=${accountId ? 'yes' : 'no'} -> status=${view.status}`);
+        logger?.info?.(`[admin] POST /accounts/qr accountId=${accountId ? 'yes' : 'no'} surface=${surface} -> status=${view.status}`);
         if (view.status === 'error') return sendJson(res, 502, { error: { message: view.message }, ...view }), true;
         return sendJson(res, 200, { ok: true, ...view }), true;
       }
@@ -240,14 +397,78 @@ export function createAdminHandler({
         }
       }
 
+      if (sub === '/accounts/sms' && req.method === 'POST') {
+        const body = await readBody(req);
+        const accountId = String(body.accountId || '').trim();
+        const existing = accountId ? store.getAccount(accountId) : null;
+        if (accountId && !existing) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+        if (typeof qrLogin.startSms !== 'function') return sendJson(res, 501, { error: { message: 'sms login is not available' } }), true;
+        let surface;
+        try { surface = requestedLoginSurface(body.surface || body.loginSurface, existing); }
+        catch (err) { return sendJson(res, err.statusCode || 400, { error: { message: err.message } }), true; }
+        const view = await qrLogin.startSms({
+          label: body.label,
+          mobile: body.mobile,
+          accountId,
+          enabled: body.enabled !== false,
+          primary: body.primary === true,
+          surface,
+          identity: existing?.identity || null,
+          accountProfile: existing?.profile || '',
+        });
+        logger?.info?.(`[admin] POST /accounts/sms accountId=${accountId ? 'yes' : 'no'} surface=${surface} -> status=${view.status}`);
+        if (view.status === 'error') return sendJson(res, view.httpStatus || 502, { error: { message: view.message }, ...view }), true;
+        return sendJson(res, 200, { ok: true, ...view }), true;
+      }
+      const smsVerifyMatch = sub.match(/^\/accounts\/sms\/([^/]+)\/verify$/);
+      if (smsVerifyMatch && req.method === 'POST') {
+        const id = decodeURIComponent(smsVerifyMatch[1]);
+        const body = await readBody(req);
+        if (typeof qrLogin.verifySms !== 'function') return sendJson(res, 501, { error: { message: 'sms login is not available' } }), true;
+        try {
+          const view = await qrLogin.verifySms(id, body.code);
+          if (!view) return sendJson(res, 404, { error: { message: 'sms login session not found or expired' } }), true;
+          logger?.info?.(`[admin] POST /accounts/sms/:id/verify -> status=${view.status}`);
+          if (view.status === 'error') return sendJson(res, 502, { error: { message: view.message }, ...view }), true;
+          return sendJson(res, 200, { ok: view.status !== 'error', ...view }), true;
+        } catch (err) {
+          logger?.warn?.(`[admin] POST /accounts/sms/:id/verify failed: ${redactSensitiveText(String(err?.message || err))}`);
+          return sendJson(res, 400, { error: { message: String(err?.message || err) } }), true;
+        }
+      }
+      const smsMatch = sub.match(/^\/accounts\/sms\/([^/]+)$/);
+      if (smsMatch) {
+        const id = decodeURIComponent(smsMatch[1]);
+        if (req.method === 'DELETE') {
+          const ok = qrLogin.cancel(id);
+          if (!ok) return sendJson(res, 404, { error: { message: 'sms login session not found' } }), true;
+          return sendJson(res, 200, { ok: true }), true;
+        }
+      }
+
       if (sub === '/accounts' && req.method === 'GET') {
         const stats = getStats ? getStats().snapshot() : {};
         const limits = rateLimitEntries(store);
-        const accounts = store.listAccounts().map((a) => ({
-          ...a,
-          stats: stats[a.id] || null,
-          cooldowns: limits.filter((x) => x.key.startsWith(`${a.id}:`) && x.active),
+        const force = url?.searchParams?.get('refresh') === '1';
+        const baseAccounts = store.listAccounts();
+        const overviews = new Map();
+        await Promise.all(baseAccounts.map(async (a) => {
+          const full = store.getAccount(a.id);
+          // 列表加载只读本地缓存；只有管理员显式 refresh=1 才向上游请求额度/签到/资料。
+          const overview = !full ? null : (force ? await quotaOverview.load(full, { force: true }) : quotaOverview.peek(a.id));
+          overviews.set(a.id, overview);
         }));
+        const fresh = new Map(store.listAccounts().map((a) => [a.id, a]));
+        const accounts = baseAccounts.map((a) => {
+          const cur = fresh.get(a.id) || a;
+          return {
+            ...cur,
+            stats: stats[a.id] || null,
+            usage: typeof store.getAccountUsageSummary === 'function' ? store.getAccountUsageSummary(a.id) : null,
+            quotaOverview: overviews.get(a.id) || null,
+            cooldowns: limits.filter((x) => x.key.startsWith(`${a.id}:`) && x.active),
+          };
+        });
         return sendJson(res, 200, { accounts, legacyKeyConfigured: getLegacyKeyConfigured() }), true;
       }
       if (sub === '/accounts' && req.method === 'POST') {
@@ -289,15 +510,53 @@ export function createAdminHandler({
           return sendJson(res, 400, { error: { message: String(err?.message || err) } }), true;
         }
       }
-      const accountMatch = sub.match(/^\/accounts\/([^/]+)(?:\/(primary|test|clear-cooldowns))?$/);
+      const accountMatch = sub.match(/^\/accounts\/([^/]+)(?:\/(primary|test|clear-cooldowns|usage|checkin|refresh))?$/);
       if (accountMatch) {
         const id = decodeURIComponent(accountMatch[1]);
         const action = accountMatch[2] || '';
+        if (action === 'refresh' && req.method === 'POST') {
+          const account = store.getAccount(id);
+          if (!account) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+          const overview = await quotaOverview.load(account, { force: true });
+          const safe = store.listAccounts().find((a) => a.id === id) || null;
+          logger?.info?.(`[admin] POST /accounts/:id/refresh quota=${overview?.quotaOk ? 'ok' : 'error'} checkin=${overview?.checkin?.ok ? (overview.checkin.checkedInToday ? 'done' : 'todo') : 'error'}`);
+          return sendJson(res, 200, { ok: true, account: safe, quotaOverview: overview }), true;
+        }
+        if (action === 'usage' && req.method === 'GET') {
+          const account = store.getAccount(id);
+          if (!account) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+          const localUsage = typeof store.getAccountUsage === 'function'
+            ? store.getAccountUsage(id)
+            : { totals: { requests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, lastUsedAt: null, lastModel: '' }, daily: [], recent: [] };
+          const stats = getStats ? getStats().snapshot()[id] || null : null;
+          const refresh = url?.searchParams?.get('refresh') === '1';
+          let overview = refresh ? await quotaOverview.load(account, { force: true }) : quotaOverview.peek(id);
+          if (!overview) overview = { ok: false, quotaOk: false, quotaError: '尚未刷新，请点击刷新按钮显式读取', checkin: null };
+          const raw = quotaOverview.peekRaw(id) || {};
+          const quota = raw.quota || { ok: false, error: overview.quotaError || '尚未刷新' };
+          const checkin = raw.checkin || null;
+          if (refresh) logger?.info?.(`[admin] GET /accounts/:id/usage refresh quota=${quota?.ok ? 'ok' : 'error'} checkin=${checkin?.ok ? (checkin.checkedInToday ? 'done' : 'todo') : 'error'}`);
+          const safe = store.listAccounts().find((a) => a.id === id) || null;
+          return sendJson(res, 200, { ok: true, account: safe, stats, quota, checkin, quotaOverview: overview, usage: localUsage }), true;
+        }
+        if (action === 'checkin' && req.method === 'POST') {
+          const account = store.getAccount(id);
+          if (!account) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+          let result;
+          try { result = await runAccountCheckin({ account }); }
+          catch (err) { result = { ok: false, error: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 240) }; }
+          let checkin = null;
+          try { checkin = await getAccountCheckin({ account }); } catch { /* keep claim result */ }
+          logger?.info?.(`[admin] POST /accounts/:id/checkin ok=${result?.ok === true} state=${result?.state || '-'}`);
+          if (checkin) quotaOverview.set(id, { checkin });
+          else quotaOverview.clear(id);
+          return sendJson(res, 200, { ok: result?.ok === true, result, checkin }), true;
+        }
         if (action === 'test' && req.method === 'POST') {
           const account = store.getAccount(id);
           if (!account) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
           try {
-            const catalog = await getCatalogForAccount(account.cookieHeader);
+            const catalog = await getCatalogForAccount(account);
             return sendJson(res, 200, { ok: true, modelCount: catalog.models.length }), true;
           } catch (err) {
             return sendJson(res, 200, { ok: false, message: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 300) }), true;
@@ -323,6 +582,7 @@ export function createAdminHandler({
         if (req.method === 'DELETE' && !action) {
           const ok = store.removeAccount(id);
           if (!ok) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
+          quotaOverview.clear(id);
           return sendJson(res, 200, { ok: true }), true;
         }
       }
@@ -356,9 +616,14 @@ export function createAdminHandler({
       }
 
       if (req.method === 'GET' && sub === '/status') {
+        const summary = summarizeAccountAvailability(store);
         return sendJson(res, 200, {
           cooldowns: rateLimitEntries(store),
           stats: getStats ? getStats().snapshot() : {},
+          accountSummary: summary,
+          availableAccounts: summary.usable,
+          manualVerificationAccounts: summary.manualVerification,
+          allAccountsUnavailable: summary.allUnavailable,
         }), true;
       }
       if (req.method === 'POST' && sub === '/status/clear-cooldowns') {

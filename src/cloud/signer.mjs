@@ -5,10 +5,33 @@ import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
 import { ensureBdmsSdk } from './sdk.mjs';
 
+export const WINDOWS_PC_VERSION = '2.40.20';
+export const MAC_PC_VERSION = '2.41.14';
+export const WINDOWS_CHROMIUM_VERSION = '147.0.7727.149';
+export const MAC_CHROMIUM_VERSION = '147.0.7727.149';
+// 2026-12-21 官方 Mac 2.41.14 实际页面日志（chrome://doubao-chat/chat）：
+// UA 采用 Chrome/147.0.0.0 的 reduced major 形态，SamanthaDoubao/2.41.14；
+// 协议 query 里的 chromium_version 仍是完整内核版本 147.0.7727.149。
 export const DEFAULT_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.40.20';
+  `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/${WINDOWS_PC_VERSION}`;
 export const MAC_UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/2.40.20';
+  `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/${MAC_PC_VERSION}`;
+export const CLIENT_VERSION_DEFAULTS = Object.freeze({
+  mac: Object.freeze({
+    pcVersion: MAC_PC_VERSION,
+    chromiumVersion: MAC_CHROMIUM_VERSION,
+    runtimeVersion: '3.50.6',
+    channel: 'mac_official',
+    userAgent: MAC_UA,
+  }),
+  windows: Object.freeze({
+    pcVersion: WINDOWS_PC_VERSION,
+    chromiumVersion: WINDOWS_CHROMIUM_VERSION,
+    runtimeVersion: '3.50.3',
+    channel: 'win',
+    userAgent: DEFAULT_UA,
+  }),
+});
 
 // 和 chat.js 里调用 window.bdms.init 的参数保持一致（pageId/paths/ic/ddrt 是页面里的真实值）
 export const BDMS_INIT = {

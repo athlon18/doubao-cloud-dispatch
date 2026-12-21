@@ -27,7 +27,7 @@ Usage:
   dcd config show [--json]
   dcd config set [--host <host>] [--port <port>] [--default-model <id>] [--profile <auto|desktop|mac|ios|android>] [--fallback-profiles <csv>] [--timeout <seconds>]
                  [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
-                 [--routing-strategy <round_robin|priority>] [--failover-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>]
+                 [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>] [--account-min-interval-ms <ms>]
                  [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
   dcd admin status
   dcd admin reset-token
@@ -133,8 +133,11 @@ const CONFIG_FLAG_MAP = {
   'chat-stream-include-usage': ['chatStreamIncludeUsage', 'bool'],
   'routing-strategy': ['routingStrategy', 'string'],
   'failover-enabled': ['failoverEnabled', 'bool'],
+  'session-sticky-enabled': ['sessionStickyEnabled', 'bool'],
+  'context-reuse-enabled': ['contextReuseEnabled', 'bool'],
   'max-account-attempts': ['maxAccountAttempts', 'number'],
   'cooldown-sec': ['cooldownSec', 'number'],
+  'account-min-interval-ms': ['accountMinIntervalMs', 'number'],
   'enable-responses': ['enableResponses', 'bool'],
   'enable-chat-completions': ['enableChatCompletions', 'bool'],
   'enable-anthropic': ['enableAnthropic', 'bool'],
@@ -169,9 +172,17 @@ function adminUrlFromConfig(cfg) {
 }
 
 function formatCooldown(rec, key, now = Date.now()) {
+  const manual = rec?.requiresManualVerification === true;
   const until = Number(rec?.blockedUntil) || 0;
-  const remaining = Math.max(0, until - now);
-  return { key, active: remaining > 0, remainingMs: remaining, code: rec?.code ?? null, reason: rec?.reason ? redactSensitiveText(String(rec.reason)).slice(0, 120) : '' };
+  const remaining = manual ? null : Math.max(0, until - now);
+  return {
+    key, active: manual || remaining > 0,
+    requiresManualVerification: manual,
+    remainingMs: remaining,
+    code: rec?.code ?? null,
+    subtype: rec?.subtype || '',
+    reason: rec?.reason ? redactSensitiveText(String(rec.reason)).slice(0, 120) : '',
+  };
 }
 
 export async function runAdminCli(argv, { env = process.env, stdout = console.log, stderr = console.error } = {}) {
@@ -450,7 +461,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
         stdout(`fallbackProfiles: ${(cfg.fallbackProfiles || []).join(',') || '(default chain)'}`);
         stdout(`timeoutSec: ${cfg.timeoutSec}`);
         stdout(`streamEnabled: ${cfg.streamEnabled !== false}  nonStreamEnabled: ${cfg.nonStreamEnabled !== false}  streamKeepaliveMs: ${cfg.streamKeepaliveMs}  chatStreamIncludeUsage: ${cfg.chatStreamIncludeUsage === true}`);
-        stdout(`routingStrategy: ${cfg.routingStrategy}  failoverEnabled: ${cfg.failoverEnabled !== false}  maxAccountAttempts: ${cfg.maxAccountAttempts}  cooldownSec: ${cfg.cooldownSec}`);
+        stdout(`routingStrategy: ${cfg.routingStrategy}  sessionSticky: ${cfg.sessionStickyEnabled !== false}  contextReuse: ${cfg.contextReuseEnabled !== false}  failoverEnabled: ${cfg.failoverEnabled !== false}  maxAccountAttempts: ${cfg.maxAccountAttempts}  cooldownSec: ${cfg.cooldownSec}  accountMinIntervalMs: ${cfg.accountMinIntervalMs}`);
         stdout(`protocols: responses=${cfg.enableResponses !== false} chat=${cfg.enableChatCompletions !== false} anthropic=${cfg.enableAnthropic !== false}`);
         stdout(`maxBodyMb: ${cfg.maxBodyMb}`);
       }
@@ -470,7 +481,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       const saved = store.saveGatewayConfig(patch);
       stdout(`已保存配置到 ${store.paths.config}`);
       stdout(`host=${saved.host} port=${saved.port} defaultModel=${saved.defaultModel || '(catalog first)'} profile=${saved.profile} fallback=${(saved.fallbackProfiles || []).join(',') || '(default)'} timeout=${saved.timeoutSec}s`);
-      stdout(`stream=${saved.streamEnabled !== false}/${saved.nonStreamEnabled !== false} keepalive=${saved.streamKeepaliveMs}ms routing=${saved.routingStrategy} failover=${saved.failoverEnabled !== false} maxAttempts=${saved.maxAccountAttempts} cooldown=${saved.cooldownSec}s`);
+      stdout(`stream=${saved.streamEnabled !== false}/${saved.nonStreamEnabled !== false} keepalive=${saved.streamKeepaliveMs}ms routing=${saved.routingStrategy} failover=${saved.failoverEnabled !== false} maxAttempts=${saved.maxAccountAttempts} cooldown=${saved.cooldownSec}s minInterval=${saved.accountMinIntervalMs}ms`);
       stdout('提示：host/port 需要重启网关进程生效；其它配置热生效。');
       return 0;
     }
@@ -508,7 +519,10 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
     if (action === 'list' || action === 'ls') {
       const entries = Object.entries(state.profiles || {}).map(([key, rec]) => formatCooldown(rec, key));
       if (!entries.length) { stdout('没有冷却记录。'); return 0; }
-      for (const e of entries) stdout(`${e.key}\t${e.active ? 'active ' + Math.ceil(e.remainingMs / 1000) + 's' : 'expired'}\t${e.code ?? ''}\t${e.reason}`);
+      for (const e of entries) {
+        const st = e.requiresManualVerification ? `manual-verify${e.subtype ? '(' + e.subtype + ')' : ''}` : (e.active ? 'active ' + Math.ceil(e.remainingMs / 1000) + 's' : 'expired');
+        stdout(`${e.key}\t${st}\t${e.code ?? ''}\t${e.reason}`);
+      }
       return 0;
     }
     if (action === 'clear') {

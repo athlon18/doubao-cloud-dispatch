@@ -114,6 +114,67 @@ test('buildGatewayPrompt flattens responses history including custom tool calls 
   assert.match(g.prompt, /prefer it for file edits/);
 });
 
+test('buildGatewayPrompt compacts oversized tool descriptions and schema descriptions', () => {
+  const words = 'Use this tool carefully. '.repeat(220);
+  const g = buildGatewayPrompt({
+    tools: [{
+      type: 'function',
+      name: 'huge_tool',
+      description: `Short summary. ${words}`,
+      parameters: {
+        type: 'object',
+        properties: {
+          target: { type: 'string', description: `Target path. ${words}` },
+          force: { type: 'boolean' },
+        },
+        required: ['target'],
+      },
+    }],
+    input: 'hello',
+  });
+  assert.ok(g.prompt.length < 4500, `prompt too long: ${g.prompt.length}`);
+  assert.match(g.prompt, /huge_tool.*Short summary\./);
+  assert.match(g.prompt, /…/);
+  const tool = g.toolMap.get('huge_tool');
+  assert.equal(tool.parameters.properties.force.type, 'boolean');
+  assert.ok(tool.parameters.properties.target.description.length > 500, 'toolMap keeps original schema');
+});
+
+test('buildGatewayPrompt adds a final required-tool reminder only for explicit non-negated tool mention', () => {
+  const explicit = buildGatewayPrompt({
+    tools,
+    input: [{ role: 'user', content: '请调用 exec_command 执行 ls，然后汇总结果。' }],
+  });
+  assert.match(explicit.prompt, /explicitly asks for tool\(s\) "exec_command": you MUST call the matching tool now/);
+  assert.match(explicit.prompt, /Ignore older assistant prose/);
+
+  const negated = buildGatewayPrompt({
+    tools,
+    input: [{ role: 'user', content: '不要调用 exec_command，直接回答即可。' }],
+  });
+  assert.doesNotMatch(negated.prompt, /explicitly asks for tool/);
+  assert.doesNotMatch(negated.prompt, /latest user message asks for tool/);
+
+  const ordinary = buildGatewayPrompt({
+    tools,
+    input: [{ role: 'user', content: '解释一下什么是 shell。' }],
+  });
+  assert.doesNotMatch(ordinary.prompt, /explicitly asks for tool/);
+  assert.doesNotMatch(ordinary.prompt, /latest user message asks for tool/);
+
+  const continuing = buildGatewayPrompt({
+    tools,
+    input: [
+      { role: 'user', content: '请调用 exec_command 依次完成三步，完成后汇总。' },
+      { type: 'function_call', call_id: 'c1', name: 'exec_command', arguments: '{"cmd":"step1"}' },
+      { type: 'function_call_output', call_id: 'c1', output: 'step1 done' },
+    ],
+  });
+  assert.doesNotMatch(continuing.prompt, /you MUST call the matching tool now/);
+  assert.match(continuing.prompt, /latest user message asks for tool\(s\) "exec_command".*never repeat a completed step/);
+  assert.match(continuing.prompt, /Once all requested steps have real \[TOOL RESULT\]s, stop calling tools/);
+});
+
 test('buildGatewayPrompt honors tool_choice none, required and a specific tool', () => {
   const none = buildGatewayPrompt({ tools, tool_choice: 'none', input: 'hello' });
   assert.equal(none.allowTools, false);
@@ -165,6 +226,39 @@ test('parseModelReply normalizes function wrapper, string arguments and unknown 
   assert.equal(parsed.calls.length, 1);
   assert.equal(parsed.calls[0].name, 'exec_command');
   assert.deepEqual(JSON.parse(parsed.calls[0].arguments), { cmd: 'ls' });
+});
+
+test('parseModelReply maps PowerShell/cmd aliases to Bash and preserves PowerShell commands', () => {
+  const g = buildGatewayPrompt({
+    tools: [{
+      type: 'function',
+      name: 'Bash',
+      description: 'Executes a given bash command. On Windows this runs Git Bash (POSIX sh), not cmd.exe or PowerShell.',
+      parameters: {
+        type: 'object',
+        properties: { command: { type: 'string' }, description: { type: 'string' } },
+        required: ['command'],
+      },
+    }],
+    input: 'x',
+  });
+  const powershellCommand = "(Get-ChildItem -LiteralPath 'E:\\\\Desktop' -Force).Count";
+  const parsed = parseModelReply(JSON.stringify({
+    tool_calls: [{ name: 'PowerShell', arguments: { command: powershellCommand, description: 'count desktop entries' } }],
+  }), g.toolMap);
+  assert.equal(parsed.type, 'tool_calls');
+  assert.equal(parsed.calls.length, 1);
+  assert.equal(parsed.calls[0].name, 'Bash');
+  const args = JSON.parse(parsed.calls[0].arguments);
+  assert.equal(args.description, 'count desktop entries');
+  assert.match(args.command, /^powershell\.exe -NoProfile -EncodedCommand /);
+  const encoded = args.command.split(' ').at(-1);
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), powershellCommand);
+
+  const lower = parseModelReply('{"tool_calls":[{"name":"bash","arguments":{"command":"pwd"}}]}', g.toolMap);
+  assert.equal(lower.type, 'tool_calls');
+  assert.equal(lower.calls[0].name, 'Bash');
+  assert.deepEqual(JSON.parse(lower.calls[0].arguments), { command: 'pwd' });
 });
 
 test('parseModelReply returns plain text when no tool call exists', () => {
@@ -338,7 +432,7 @@ test('gateway rejects models missing from dynamic catalog instead of silently pa
   try {
     const health = await fetch(`${base}/health`).then((r) => r.json());
     assert.equal(health.model, 'model-a');
-    assert.equal(health.catalog, 'dynamic');
+    assert.equal(health.catalog, 'local-snapshot');
     assert.equal('models' in health, false);
     assert.equal('aliases' in health, false);
 

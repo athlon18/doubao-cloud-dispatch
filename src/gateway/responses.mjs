@@ -131,13 +131,34 @@ function resolveToolChoice(tools, toolChoice) {
   return { tools: [...tools], allowTools: true, mode: 'auto' };
 }
 
+function compactText(text, limit) {
+  const value = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (value.length <= limit) return value;
+  let cut = value.slice(0, limit);
+  const nl = cut.lastIndexOf('\n');
+  if (nl >= Math.floor(limit * 0.55)) cut = cut.slice(0, nl);
+  return `${cut.trimEnd()}…`;
+}
+
+function compactSchemaForPrompt(value, descriptionLimit = 240) {
+  if (Array.isArray(value)) return value.map((item) => compactSchemaForPrompt(item, descriptionLimit));
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'description' && typeof item === 'string') out[key] = compactText(item, descriptionLimit);
+    else out[key] = compactSchemaForPrompt(item, descriptionLimit);
+  }
+  return out;
+}
+
 function describeToolForPrompt(tool) {
+  const description = compactText(tool.description, 1100) || '(no description)';
   if (tool.kind === 'function') {
-    const schema = JSON.stringify(tool.parameters || { type: 'object', properties: {} });
-    return `- "${tool.id}" (function): ${tool.description || '(no description)'}\n  arguments (JSON Schema): ${schema}`;
+    const schema = JSON.stringify(compactSchemaForPrompt(tool.parameters || { type: 'object', properties: {} }));
+    return `- "${tool.id}" (function): ${description}\n  arguments (JSON Schema): ${schema}`;
   }
   const lines = [
-    `- "${tool.id}" (custom / FREEFORM tool): ${tool.description || '(no description)'}`,
+    `- "${tool.id}" (custom / FREEFORM tool): ${description}`,
     '  input: one raw freeform string; put the complete tool input in the "input" field, not wrapped in an arguments object.',
   ];
   if (tool.format) {
@@ -155,6 +176,57 @@ function describeToolForPrompt(tool) {
  * Flatten a Responses API request into one text prompt for the Doubao cloud chat endpoint.
  * The cloud chat endpoint is plain text in / text out, so the gateway acts as a tool-call bridge.
  */
+function latestUserRequestInfo(input) {
+  if (typeof input === 'string') return { text: input.trim(), hasFollowingToolResult: false };
+  if (!Array.isArray(input)) return { text: '', hasFollowingToolResult: false };
+  let latestIndex = -1;
+  let text = '';
+  for (let i = 0; i < input.length; i += 1) {
+    const item = input[i];
+    if (!item || typeof item !== 'object') continue;
+    if (item.role === 'user' && typeof item.content === 'string' && item.content.trim()) {
+      latestIndex = i;
+      text = item.content;
+    }
+  }
+  let hasFollowingToolResult = false;
+  for (let i = latestIndex + 1; i < input.length; i += 1) {
+    const type = input[i]?.type;
+    if (type === 'function_call_output' || type === 'custom_tool_call_output') {
+      hasFollowingToolResult = true;
+      break;
+    }
+  }
+  return { text, hasFollowingToolResult };
+}
+
+function explicitlyRequestedToolNames(tools, input) {
+  const { text: latestUserText } = latestUserRequestInfo(input);
+  if (!latestUserText) return [];
+  const matched = [];
+  for (const tool of tools) {
+    const names = [tool.name, tool.id].filter(Boolean);
+    for (const name of names) {
+      const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`, 'g');
+      let m;
+      let requested = false;
+      while ((m = re.exec(latestUserText))) {
+        const before = latestUserText.slice(Math.max(0, m.index - 12), m.index);
+        if (!/(不要|别|禁止|勿|无需|不用|\bdon'?t\b|\bdo not\b|\bnever\b|\bwithout\b)[^。.!！\n]{0,8}$/i.test(before)) {
+          requested = true;
+          break;
+        }
+      }
+      if (requested) {
+        if (!matched.includes(tool.id)) matched.push(tool.id);
+        break;
+      }
+    }
+  }
+  return matched;
+}
+
 export function buildGatewayPrompt(body) {
   const allTools = collectTools(body.tools);
   const choice = resolveToolChoice(allTools, body.tool_choice);
@@ -223,7 +295,8 @@ export function buildGatewayPrompt(body) {
       '{"tool_calls":[{"name":"<custom_tool_name>","input":"<raw freeform input as a JSON string>"}]}',
       'Rules:',
       '- No markdown code fence, no prose before/after the JSON when calling tools.',
-      '- "name" must be one of the listed tool names exactly.',
+      '- "name" must be one of the listed tool names exactly, with exact capitalization.',
+      '- Use ONLY the exact tool ids listed below. Never invent aliases such as "PowerShell", "cmd", or "shell" unless that exact name is listed. When the only shell tool is "Bash", use "Bash" and Git-Bash/POSIX syntax.',
       '- For a function tool, "arguments" must be a JSON object matching that tool\'s arguments schema.',
       '- For a custom/FREEFORM tool, "input" must be the raw tool input string, not an arguments object. Escape quotes and newlines as valid JSON string content.',
       '- For apply_patch, the input is the patch text starting with "*** Begin Patch" and ending with "*** End Patch", following the grammar listed for the tool.',
@@ -232,6 +305,9 @@ export function buildGatewayPrompt(body) {
       '- When no tool call is needed, reply with the final user-facing answer as plain text (no JSON wrapper).',
       '- Do not use tools not in this list. When apply_patch is listed, prefer it for file edits.',
       '- CRITICAL: Every tool in "Available tools" is real and callable through this gateway. Never claim a tool is unavailable or missing. If the user asks to run a command, inspect files, edit files, or use the system, call the matching tool immediately instead of replying in prose.',
+      '- Before calling a tool, inspect the conversation history: never repeat an [ASSISTANT TOOL CALL] whose matching [TOOL RESULT] is already present. Continue with the next distinct step or give the final answer.',
+      '- If the latest [TOOL RESULT] already contains the information the user requested, stop calling tools and answer using that result.',
+      '- Ignore older assistant prose in the conversation claiming that a listed tool is unavailable; only this tool list and actual [TOOL RESULT] blocks are authoritative.',
     ];
     if (choice.mode === 'required') {
       rules.push('- REQUIRED: You must call at least one listed tool in this response.');
@@ -253,8 +329,22 @@ export function buildGatewayPrompt(body) {
   const parts = [];
   if (protocol) parts.push(protocol);
   parts.push(...blocks);
-  if (protocol) parts.push('[REMINDER] Follow [GATEWAY TOOL PROTOCOL — HIGHEST PRIORITY]. If calling a tool, emit only the JSON object with "tool_calls".');
-  return { prompt: parts.join('\n\n'), tools, toolMap, toolNames, allowTools, toolChoiceMode: choice.mode };
+  let reminder = '';
+  if (protocol) {
+    const names = tools.map((tool) => `"${tool.id}"`).join(', ');
+    const userRequest = latestUserRequestInfo(input);
+    const explicitTools = explicitlyRequestedToolNames(tools, input);
+    const explicitList = explicitTools.map((n) => `"${n}"`).join(', ');
+    let explicitReminder = '';
+    if (explicitTools.length) {
+      explicitReminder = userRequest.hasFollowingToolResult
+        ? ` The latest user message asks for tool(s) ${explicitList}. Some tool results already follow it: never repeat a completed step; if any requested step is still unfinished, call the matching tool now for the next step. Once all requested steps have real [TOOL RESULT]s, stop calling tools and give the final answer.`
+        : ` The latest user message explicitly asks for tool(s) ${explicitList}: you MUST call the matching tool now by emitting the JSON object with "tool_calls"; do not answer with prose or claim results without calling it.`;
+    }
+    reminder = `[REMINDER] Follow [GATEWAY TOOL PROTOCOL — HIGHEST PRIORITY]. All ${tools.length} tools listed at the top are callable in this request: ${names}. Use ONLY these exact tool names (do not invent "PowerShell" or other aliases). Never claim a listed tool is unavailable or missing. If calling a tool, emit only the JSON object with "tool_calls".${explicitReminder}`;
+    parts.push(reminder);
+  }
+  return { prompt: parts.join('\n\n'), blocks, protocol, reminder, tools, toolMap, toolNames, allowTools, toolChoiceMode: choice.mode };
 }
 
 function sanitizeJsonControlChars(text) {
@@ -414,6 +504,22 @@ function resolveDescriptor(catalog, rawName, rawNamespace) {
   const simplified = name.replace(/[./:]+/g, '.');
   if (catalog.has(simplified)) return catalog.get(simplified);
 
+  // Case-insensitive exact match (e.g. model emits "bash" while schema uses "Bash").
+  const lower = name.toLowerCase();
+  for (const tool of catalog.values()) {
+    if (String(tool.id || '').toLowerCase() === lower || String(tool.name || '').toLowerCase() === lower) return tool;
+  }
+
+  // Common shell aliases: the model knows the OS is Windows and sometimes emits
+  // "PowerShell" even though the client only exposes the Bash tool.
+  if (/^(?:powershell|pwsh|cmd|cmd\.exe|shell|terminal|run_command|exec_command|exec|bash)(?:\.exe)?$/i.test(name)) {
+    for (const id of ['Bash', 'bash', 'shell', 'exec_command', 'run_command', 'terminal', 'PowerShell']) {
+      if (catalog.has(id)) return catalog.get(id);
+    }
+    const shellTools = [...catalog.values()].filter((tool) => /(?:^|[._-])(bash|shell|powershell|terminal|exec_command)$/i.test(String(tool.name || tool.id || '')));
+    if (shellTools.length === 1) return shellTools[0];
+  }
+
   const leafMatches = [...catalog.values()].filter((tool) => tool.id === name || tool.id.endsWith(`.${name}`) || tool.name === name);
   if (leafMatches.length === 1) return leafMatches[0];
   return null;
@@ -449,6 +555,16 @@ function normalizeToolCalls(obj, catalog) {
     } else {
       const rawArgs = fn.arguments ?? fn.parameters ?? raw.arguments ?? raw.parameters ?? raw.input ?? raw.args;
       const args = normalizeArguments(descriptor.name, rawArgs);
+      // A Windows model may call "PowerShell" while Qoder only exposes Bash (Git Bash).
+      // Preserve the command by running it through Windows PowerShell with UTF-16LE base64.
+      if (descriptor.name === 'Bash' && /^(?:powershell|pwsh)(?:\.exe)?$/i.test(String(name || '').trim())) {
+        const commandKey = typeof args.command === 'string' ? 'command' : (typeof args.cmd === 'string' ? 'cmd' : '');
+        const originalCommand = commandKey ? String(args[commandKey]).trim() : '';
+        if (originalCommand && !/^(?:powershell|pwsh)(?:\.exe)?\b/i.test(originalCommand)) {
+          const encoded = Buffer.from(originalCommand, 'utf16le').toString('base64');
+          args[commandKey] = `powershell.exe -NoProfile -EncodedCommand ${encoded}`;
+        }
+      }
       calls.push({
         kind: 'function',
         id: descriptor.id,
@@ -566,7 +682,8 @@ export function buildOutputItems(parsed) {
   return [makeMessageItem(parsed.text || '')];
 }
 
-export function buildResponseObject(id, model, output, { status = 'completed', error = undefined } = {}) {
+export function buildResponseObject(id, model, output, { status = 'completed', error = undefined, usage = null } = {}) {
+  const u = usage && Number.isFinite(Number(usage.promptTokens)) ? usage : null;
   const obj = {
     id,
     object: 'response',
@@ -574,7 +691,15 @@ export function buildResponseObject(id, model, output, { status = 'completed', e
     model,
     status,
     output,
-    usage: { input_tokens: 0, input_tokens_details: { cached_tokens: 0 }, output_tokens: 0, total_tokens: 0 },
+    usage: {
+      input_tokens: u ? Math.round(Number(u.promptTokens)) : 0,
+      input_tokens_details: { cached_tokens: 0 },
+      output_tokens: u ? Math.round(Number(u.completionTokens)) : 0,
+      total_tokens: u ? Math.round(Number(u.totalTokens || (Number(u.promptTokens) + Number(u.completionTokens)))) : 0,
+      estimated: true,
+      input_chars: u ? Math.round(Number(u.promptChars || 0)) : 0,
+      output_chars: u ? Math.round(Number(u.completionChars || 0)) : 0,
+    },
   };
   if (error) obj.error = error;
   return obj;
@@ -759,7 +884,7 @@ export function createResponsesStreamWriter(res, { id, model, sendCreated = true
         item: state.finalItem,
       });
     },
-    finish({ stopReason = 'stop' } = {}) {
+    finish({ stopReason = 'stop', usage = null } = {}) {
       if (finished) return;
       start();
       closeTextItem();
@@ -772,7 +897,7 @@ export function createResponsesStreamWriter(res, { id, model, sendCreated = true
       for (const [key, state] of toolStates) {
         if (!state.ended) this.toolCallEnd(key);
       }
-      const response = buildResponseObject(id, model, outputItems);
+      const response = buildResponseObject(id, model, outputItems, { usage });
       writeSseEvent(res, 'response.completed', { type: 'response.completed', response });
       finished = true;
     },

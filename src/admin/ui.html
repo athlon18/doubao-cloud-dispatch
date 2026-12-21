@@ -183,19 +183,90 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .cb-option.custom .opt-name{color:var(--brand)}
 
 /* account cards */
-.account-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(350px,1fr));gap:14px}
-.account-card{border:1px solid var(--line);border-radius:14px;background:#fff;padding:17px;transition:.16s}
+.account-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px;align-items:start}
+.account-card{border:1px solid var(--line);border-radius:14px;background:#fff;padding:16px;transition:.16s}
 .account-card:hover{border-color:#ccd6e4;box-shadow:0 8px 24px rgba(16,24,40,.06)}
-.acc-head{display:flex;align-items:flex-start;gap:11px}
+.acc-head{display:flex;align-items:center;gap:10px}
+.acc-head-main{min-width:0;flex:1}
+.acc-refresh-btn{width:32px;height:32px;flex:0 0 auto;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--muted);display:grid;place-items:center;transition:.14s}
+.acc-refresh-btn:hover{color:var(--brand);border-color:#bfd3ff;background:var(--brand-soft)}
+.acc-refresh-btn:disabled{opacity:.55;cursor:wait}
+.acc-name{font-weight:700;font-size:15px;letter-spacing:-.15px;color:#101828;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acc-nick{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:#f2f4f7;color:#475467;font-size:10.5px;font-weight:600;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .avatar{width:38px;height:38px;border-radius:11px;background:linear-gradient(145deg,#dbeafe,#bfdbfe);color:#1d4ed8;display:grid;place-items:center;font-weight:700;font-size:14px;flex:0 0 auto}
 .acc-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-weight:650;font-size:14px;min-width:0}
 .acc-sub{color:var(--muted);font-size:11.5px;margin-top:3px;line-height:1.6}
-.acc-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0 0;padding:11px 12px;background:#f8fafc;border:1px solid #eef1f5;border-radius:10px}
+.acc-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:11px 0 0;padding:8px 11px;background:#f8fafc;border:1px solid #eef1f5;border-radius:10px}
 .acc-meta .k{color:var(--muted);font-size:10.5px}
 .acc-meta .v{font-size:12px;font-weight:600;margin-top:2px;word-break:break-word}
-.acc-note{font-size:11.5px;color:var(--muted);margin-top:10px;line-height:1.65;word-break:break-word}
-.acc-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px;padding-top:13px;border-top:1px solid #eef1f5}
+.acc-note{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.6;word-break:break-word}
+.acc-actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:11px;padding-top:11px;border-top:1px solid #eef1f5}
+.acc-actions .btn{height:30px;padding:0 9px;font-size:11.5px;border-radius:8px}
+.acc-actions .btn.icon-only{width:30px;padding:0}
+.acc-actions .btn.icon-only.danger{width:30px}
 
+
+.acc-quota{margin-top:10px;padding:13px 14px;border-radius:12px;border:1px solid #dbe7ff;background:linear-gradient(135deg,#f1f6ff 0%,#fbfdff 72%);display:flex;justify-content:space-between;gap:12px;align-items:stretch}
+.acc-quota.is-empty{background:#f8fafc;border-color:#eef1f5}
+.acc-quota-main{min-width:0}
+.acc-quota-label{font-size:11px;color:#5b6b82;font-weight:600;letter-spacing:.2px;display:flex;align-items:center;gap:6px}
+.acc-quota-label .dot{width:6px;height:6px;border-radius:50%;background:#3b6ef6;box-shadow:0 0 0 3px rgba(59,110,246,.14)}
+.acc-quota-value{font-size:30px;font-weight:750;letter-spacing:-1px;line-height:1.15;color:#173a8a;font-variant-numeric:tabular-nums;margin-top:1px}
+.acc-quota-value small{font-size:12px;font-weight:600;color:#6b7a90;margin-left:4px;letter-spacing:0}
+.acc-quota.is-empty .acc-quota-value{color:#98a2b3;font-size:22px}
+.acc-quota-sub{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:5px;font-size:11px;color:#667085}
+.quota-plan-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:#e8f0ff;color:#2457c5;font-weight:600;font-size:10.5px}
+.quota-sub-item{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border-radius:999px;background:rgba(255,255,255,.8);border:1px solid #e3ecfb;color:#4a5b73}
+.quota-sub-item b{font-weight:650;color:#27364d;font-variant-numeric:tabular-nums}
+.acc-quota-side{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:8px;flex-shrink:0}
+.checkin-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:3px 9px;border-radius:999px;font-weight:600;white-space:nowrap}
+.checkin-pill.done{background:#e7f7ed;color:#15803d}
+.checkin-pill.todo{background:#fff4e5;color:#b54708}
+.checkin-pill.none{background:#f2f4f7;color:#667085}
+.checkin-pill.error{background:#fef3f2;color:#b42318}
+.acc-usage-brief{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border-radius:9px;background:#f8fafc;border:1px solid #eef1f5;font-size:11.5px;color:var(--muted)}
+.acc-usage-brief b{color:#344054;font-size:13px;font-variant-numeric:tabular-nums}
+.acc-usage-brief small{margin-left:auto;font-size:11px}
+.checkin-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:11px}
+.quota-plan{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border:1px solid #eef1f5;border-radius:11px;background:#fff;margin-bottom:9px;font-size:12px}
+.quota-plan b{display:block;font-size:13px;color:#101828}
+.quota-plan span:not(.muted){font-size:11px;color:var(--muted);margin-left:8px}
+.usage-section{border:1px solid var(--line);border-radius:14px;padding:15px;background:#fcfdff}
+.usage-section-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.usage-section-head h3{margin:0;font-size:13.5px}
+.usage-section-head .sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.55}
+.usage-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.usage-kpi{border:1px solid #eef1f5;background:#fff;border-radius:11px;padding:10px 11px}
+.usage-kpi .k{font-size:10.5px;color:var(--muted)}
+.usage-kpi .v{font-size:16px;font-weight:700;margin-top:3px;letter-spacing:-.2px;font-variant-numeric:tabular-nums;word-break:break-word}
+.usage-kpi .v small{font-size:10.5px;color:var(--muted);font-weight:500}
+.usage-subtitle{font-size:12px;font-weight:650;color:#344054;margin-bottom:7px}
+.usage-loading{display:flex;align-items:center;justify-content:center;gap:9px;padding:34px 12px;color:var(--muted);font-size:13px}
+.quota-card{border:1px solid #eef1f5;background:#fff;border-radius:12px;padding:12px;display:grid;gap:9px}
+.quota-card + .quota-card{margin-top:9px}
+.quota-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.quota-name{font-weight:650;font-size:12.5px;color:#101828}
+.quota-pct{font-weight:700;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.quota-bar{height:8px;border-radius:999px;background:#edf1f7;overflow:hidden}
+.quota-bar>i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#2563eb,#60a5fa)}
+.quota-bar.warn>i{background:linear-gradient(90deg,#f79009,#fdb022)}
+.quota-bar.danger>i{background:linear-gradient(90deg,#d92d20,#f97066)}
+.quota-meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);line-height:1.55}
+.quota-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 16px;border:1px solid #dbe7ff;border-radius:13px;background:linear-gradient(135deg,#f5f9ff,#eef4ff);margin-bottom:10px}
+.quota-hero .k{font-size:11px;color:#667085}
+.quota-hero .v{font-size:28px;font-weight:750;letter-spacing:-.5px;color:#0b2a6b;line-height:1.15;font-variant-numeric:tabular-nums}
+.quota-hero .v small{font-size:12px;font-weight:500;color:#667085;margin-left:4px}
+.quota-pills{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}
+.quota-pill{padding:5px 10px;border-radius:999px;background:#fff;border:1px solid #dbe7ff;font-size:11.5px;color:#475467;white-space:nowrap}
+.quota-pill b{color:#1d4ed8;font-size:13px;font-variant-numeric:tabular-nums;margin-left:4px}
+.quota-balance-list{display:grid;gap:7px;margin:0 0 10px}
+.quota-item{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;padding:9px 11px;border:1px solid #eef1f5;border-radius:10px;background:#fff;font-size:12px}
+.quota-item .nm b{font-size:12.5px;color:#101828;margin-right:7px}
+.quota-item .nm span{color:var(--muted);font-size:11px}
+.quota-item .amt{font-variant-numeric:tabular-nums;color:#1d4ed8;font-weight:650;white-space:nowrap}
+.quota-item .amt small{color:var(--muted);font-weight:500;margin-left:7px}
+.checkin-card{margin-top:12px}
+.checkin-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:11px}
 
 /* advanced account management */
 .account-card{display:flex;flex-direction:column}
@@ -205,7 +276,7 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .select-check input:checked{background:var(--brand);border-color:var(--brand)}
 .select-check input:checked::after{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .rank-chip{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 6px;border-radius:7px;background:#eef2f7;color:#475467;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
-.acc-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.acc-summary{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:16px}
 .acc-sum-item{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:#fcfdff;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .acc-sum-item .k{font-size:11px;color:var(--muted)}
 .acc-sum-item .v{font-size:18px;font-weight:700;letter-spacing:-.3px;margin-top:1px}
@@ -291,6 +362,7 @@ tbody tr:hover td{background:#fcfdff}
 /* dialogs */
 dialog{border:0;padding:0;background:transparent;width:min(460px,94vw);max-width:94vw;box-shadow:none}
 #accountEditDialog{width:min(520px,94vw)}
+#accountUsageDialog{width:min(720px,94vw)}
 dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
 .modal-card{background:#fff;border-radius:20px;box-shadow:0 30px 90px rgba(15,23,42,.28);overflow:hidden;max-height:92vh;display:flex;flex-direction:column}
 .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px;border-bottom:1px solid #eef1f5}
@@ -333,7 +405,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
 @media (max-width:1080px){
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
   .two-col{grid-template-columns:1fr}
-  .acc-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .acc-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media (max-width:900px){
   .sidebar{position:fixed;left:-260px;top:0;transition:.2s;box-shadow:0 0 40px rgba(0,0,0,.2)}
@@ -352,7 +424,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   .stats{grid-template-columns:1fr}
   .card{padding:17px}
   .acc-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .acc-summary{grid-template-columns:1fr}
+  .acc-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mode-tabs{grid-template-columns:1fr}
   .toolbar-left{width:100%}
 }
@@ -425,12 +497,35 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     </div>
     <div class="modal-body">
       <div id="qrSetup" class="stack">
-        <div class="alert info">使用豆包 App 扫一扫完成登录，登录成功后会自动写入账号池；服务端保存登录态，浏览器不会接触 Cookie 明文。</div>
-        <div class="field">
-          <label for="qrLabel">账号备注</label>
-          <input id="qrLabel" type="text" maxlength="80" placeholder="例如：主账号 / 备用账号">
+        <div class="segmented" id="loginModeSeg" role="tablist" aria-label="登录方式">
+          <button class="seg-btn active" type="button" data-mode="qr" role="tab">扫码登录</button>
+          <button class="seg-btn" type="button" data-mode="sms" role="tab">手机号验证码</button>
         </div>
-        <button class="btn primary block" type="button" id="qrStartBtn" style="height:42px">生成登录二维码</button>
+        <div class="field" id="qrSurfaceField">
+          <label>登录端 · 绑定独立设备身份</label>
+          <input type="hidden" id="qrSurface" value="mac-client">
+          <div class="segmented" id="qrSurfaceSeg" role="radiogroup" aria-label="登录端">
+            <button class="seg-btn active" type="button" data-surface="mac-client" role="radio">Mac 客户端</button>
+            <button class="seg-btn" type="button" data-surface="windows-client" role="radio">Windows 客户端</button>
+          </div>
+          <div class="help">每次新登录都会生成一套独立的 device_id / iid / fp 并绑定该账号；账号只走对应登录端，不与其他端复用 Cookie。可多点几次分别扫 Mac、Windows 账号。</div>
+        </div>
+        <div class="alert info" id="qrSetupHint">使用豆包 App 扫一扫完成登录，登录成功后会自动写入账号池；服务端保存登录态，浏览器不会接触 Cookie 明文。</div>
+        <div class="field">
+          <label for="qrLabel">账号名称（可选）</label>
+          <input id="qrLabel" type="text" maxlength="80" placeholder="留空自动使用豆包昵称">
+        </div>
+        <div id="qrSetupQr" class="stack">
+          <button class="btn primary block" type="button" id="qrStartBtn" style="height:42px">生成登录二维码</button>
+        </div>
+        <div id="smsSetup" class="stack hidden">
+          <div class="field">
+            <label for="smsMobile">手机号</label>
+            <input id="smsMobile" type="text" inputmode="tel" maxlength="20" placeholder="中国大陆 11 位手机号" autocomplete="tel-national">
+            <div class="help">使用豆包 Mac 客户端同款 passport 短信接口发送验证码，仅支持中国大陆手机号。</div>
+          </div>
+          <button class="btn primary block" type="button" id="smsSendBtn" style="height:42px">发送验证码</button>
+        </div>
       </div>
       <div id="qrStage" class="qr-stage hidden">
         <div class="qr-steps">
@@ -456,9 +551,28 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
         <div id="qrStatusText" class="qr-text">请使用豆包 App 扫码登录</div>
         <div id="qrHint" class="qr-hint">登录成功后会自动保存到账号池，Cookie 只留存在服务端，不会回传浏览器。</div>
         <div class="qr-switch">
+          <button class="btn-link" type="button" id="qrUseSmsBtn">改用手机号登录</button>
           <button class="btn-link" type="button" id="qrManualBtn">改用 Cookie 手动导入</button>
           <button class="btn-link" type="button" id="qrRegenerateBtn" style="display:none">重新生成二维码</button>
         </div>
+      </div>
+      <div id="smsStage" class="qr-stage hidden">
+        <div class="qr-steps">
+          <span class="qr-step active" data-sms-step="send">1 · 发送验证码</span>
+          <span class="qr-step" data-sms-step="verify">2 · 输入验证码</span>
+          <span class="qr-step" data-sms-step="done">3 · 自动保存</span>
+        </div>
+        <div id="smsStatusText" class="qr-text">正在发送验证码…</div>
+        <div class="field" style="width:100%;max-width:330px;text-align:left">
+          <label for="smsCode">短信验证码</label>
+          <input id="smsCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code">
+        </div>
+        <button class="btn primary block" type="button" id="smsVerifyBtn" style="height:42px;max-width:330px">验证并登录</button>
+        <div class="qr-switch">
+          <button class="btn-link" type="button" id="smsResendBtn">重新发送验证码</button>
+          <button class="btn-link" type="button" id="smsBackBtn">更换手机号</button>
+        </div>
+        <div class="qr-hint">登录成功后会自动保存到账号池，Cookie 只留存在服务端，不会回传浏览器。</div>
       </div>
     </div>
     <div class="modal-foot">
@@ -496,8 +610,9 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     <div class="modal-body">
       <div class="form-grid">
         <div class="field">
-          <label for="editAccountLabel">账号备注</label>
-          <input id="editAccountLabel" type="text" maxlength="80" placeholder="例如：主账号 / 备用账号">
+          <label for="editAccountLabel">账号名称</label>
+          <input id="editAccountLabel" type="text" maxlength="80" placeholder="留空自动使用豆包昵称">
+          <div class="help" id="editAccountNickHelp">留空会自动使用豆包账号昵称。</div>
         </div>
         <div class="field">
           <label for="editAccountPriority">排序序号</label>
@@ -516,7 +631,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
           <button type="button" class="seg-btn" data-profile="ios" role="radio">ios</button>
           <button type="button" class="seg-btn" data-profile="android" role="radio">android</button>
         </div>
-        <div class="help">留空跟随网关全局 profile；指定后该账号的请求优先走此通道（仍遵守全局 fallback 链）。</div>
+        <div class="help">绑定独立身份的账号固定走对应登录端 profile，不再跨端 fallback 复用 Cookie；旧账号重新扫码即可绑定。</div>
       </div>
       <div class="row" style="gap:10px">
         <label class="chip-check"><input id="editAccountEnabled" type="checkbox"> 启用账号，参与路由</label>
@@ -529,6 +644,21 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
       <button class="btn primary" type="submit" id="accountEditSaveBtn">保存修改</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="accountUsageDialog">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2 id="accountUsageTitle">账号用量</h2>
+      <button class="btn sm icon-only ghost" type="button" id="accountUsageCloseBtn" aria-label="关闭"></button>
+    </div>
+    <div class="modal-body" id="accountUsageBody"></div>
+    <div class="modal-foot">
+      <span class="muted small" id="accountUsageFoot" style="margin-right:auto">Token 为网关按文本长度估算</span>
+      <button class="btn" type="button" id="accountUsageRefreshBtn">刷新</button>
+      <button class="btn primary" type="button" id="accountUsageDoneBtn">关闭</button>
+    </div>
+  </div>
 </dialog>
 
 <div class="toast" id="toast"></div>
@@ -565,6 +695,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
     stream: '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M7 16v-5"/><path d="M12 16V7"/><path d="M17 16v-8"/>',
   };
   function icon(name, cls = '') {
     return '<svg class="icon ' + cls + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
@@ -584,7 +715,10 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   function esc(v) { return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
   function maskKey(k) { const s = String(k || ''); if (s.length <= 12) return s ? '••••' : ''; return s.slice(0, 10) + '…' + s.slice(-4); }
   function fmtTime(iso) { if (!iso) return '—'; const d = new Date(iso); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { hour12:false }); }
+  function fmtInt(v) { const n = Math.round(Number(v) || 0); return n.toLocaleString('zh-CN'); }
   function fmtDuration(ms) { const n = Number(ms); if (!Number.isFinite(n) || n <= 0) return '—'; if (n < 1000) return n + ' ms'; if (n < 60000) return (n/1000).toFixed(1) + ' s'; return Math.floor(n/60000) + ' 分 ' + Math.round((n%60000)/1000) + ' 秒'; }
+  function isManualCooldown(x) { return x?.requiresManualVerification === true; }
+  function cooldownSummary(x) { return isManualCooldown(x) ? ('需人工验证' + (x.subtype ? ' · ' + x.subtype : '')) : ('冷却 ' + fmtDuration(x.remainingMs)); }
   function toast(msg, err = false) {
     const el = document.createElement('div'); if (err) el.className = 'err';
     el.innerHTML = icon(err ? 'close' : 'check', 'sm') + '<span>' + esc(msg) + '</span>';
@@ -736,7 +870,28 @@ dcd doctor</div>
     if (!stats) return '请求 0 · 成功 0 · 失败 0';
     return `请求 ${stats.requests} · 成功 ${stats.successes} · 失败 ${stats.failures}` + (stats.lastDurationMs != null ? ` · 上次 ${fmtDuration(stats.lastDurationMs)}` : '') + (stats.lastUsedAt ? ` · ${fmtTime(stats.lastUsedAt)}` : '');
   }
-  async function fetchAccounts() { const data = await api('/accounts'); state.accounts = data.accounts || []; return data; }
+  async function fetchAccounts(force = false) {
+    const data = await api('/accounts' + (force ? '?refresh=1' : ''));
+    state.accounts = data.accounts || [];
+    return data;
+  }
+
+  function quotaOverviewParts(a) {
+    const o = a.quotaOverview || null;
+    const quotaOk = o?.quotaOk === true && o.totalRemaining != null;
+    const ck = o?.checkin || null;
+    let status = 'loading';
+    let pillText = '签到读取中';
+    let pillTitle = '';
+    if (ck) {
+      if (ck.noTask) { status = 'none'; pillText = '无签到活动'; }
+      else if (ck.ok && ck.checkedInToday) { status = 'done'; pillText = '今日已签到' + (ck.continuousDays ? ' · 连续' + ck.continuousDays + '天' : ''); }
+      else if (ck.ok) { status = 'todo'; pillText = '今日未签到' + (ck.rewardAmount ? ' · +' + fmtInt(ck.rewardAmount) : ''); }
+      else if (ck.authInvalid) { status = 'error'; pillText = '登录态失效'; pillTitle = ck.error || ''; }
+      else { status = 'error'; pillText = '签到异常'; pillTitle = ck.error || ''; }
+    }
+    return { o, quotaOk, total: quotaOk ? o.totalRemaining : null, summaries: quotaOk ? (o.summaries || []) : [], planName: o?.planName || '', status, pillText, pillTitle };
+  }
 
   function accountMatchesFilter(a) {
     const q = state.accQuery.trim().toLowerCase();
@@ -751,7 +906,8 @@ dcd doctor</div>
   }
 
   async function renderAccounts(c) {
-    const data = await fetchAccounts();
+    const force = state.accForceRefresh === true; state.accForceRefresh = false;
+    const data = await fetchAccounts(force);
     const ids = new Set(state.accounts.map((a) => a.id));
     state.accSelected = new Set([...state.accSelected].filter((id) => ids.has(id)));
     const filterDefs = [ ['all', '全部'], ['enabled', '启用'], ['disabled', '停用'], ['attention', '需关注'] ];
@@ -759,7 +915,7 @@ dcd doctor</div>
       ${data.legacyKeyConfigured && !state.accounts.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
       <div class="card">
         <div class="card-head">
-          <div><h2>豆包账号池</h2><div class="desc">按主账号与排序顺位分配请求；失败切换、最大尝试次数、冷却时间与路由策略可在「网关配置 → 高级设置」中调整。</div></div>
+          <div><h2>豆包账号池</h2><div class="desc">按主账号与排序顺位分配请求；同账号串行节流，710022004 人机验证会整号挂起并在人工过验证后手动恢复；路由与节流参数可在「网关配置 → 高级设置」中调整。</div></div>
           <div class="row">
             <button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
             <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>
@@ -785,7 +941,7 @@ dcd doctor</div>
             <div class="details-body">
               <form id="accountForm" class="stack">
                 <div class="inline">
-                  <div class="field"><label for="accLabel">账号备注</label><input id="accLabel" type="text" placeholder="例如：主账号 / 备用账号" maxlength="80"></div>
+                  <div class="field"><label for="accLabel">账号名称（可选）</label><input id="accLabel" type="text" placeholder="留空自动使用豆包昵称" maxlength="80"></div>
                   <div class="field" style="flex:0 0 auto;min-width:auto"><label>启用</label><label class="chip-check"><input id="accEnabled" type="checkbox" checked> 添加后立即参与路由</label></div>
                 </div>
                 <div class="field"><label for="accCookie">Cookie 登录态</label><textarea id="accCookie" placeholder="粘贴 doubao.com 的 Cookie 头字符串，或 {&quot;sessionid&quot;:&quot;...&quot;} 形式的 JSON 对象" required></textarea><div class="help">需要包含 sessionid / sessionid_ss 等登录字段；添加前会校验格式并只返回脱敏摘要。</div></div>
@@ -811,11 +967,17 @@ dcd doctor</div>
       const enabled = list.filter((a) => a.enabled).length;
       const sessionOk = list.filter((a) => a.hasSession).length;
       const cooling = list.filter((a) => a.cooldowns && a.cooldowns.length).length;
+      const partsList = list.map((a) => ({ a, p: quotaOverviewParts(a) }));
+      const quotaKnown = partsList.filter((x) => x.p.quotaOk);
+      const quotaTotal = quotaKnown.reduce((sum, x) => sum + (Number(x.p.total) || 0), 0);
+      const checkedCount = partsList.filter((x) => x.p.status === 'done').length;
       $('#accSummary', c).innerHTML = `
+        <div class="acc-sum-item" title="所有账号当前可用额度之和"><div><div class="k">可用额度合计</div><div class="v">${quotaKnown.length ? fmtInt(quotaTotal) : '—'}<small> 积分 · ${quotaKnown.length}/${list.length} 个账号</small></div></div><div class="stat-icon brand">${icon('chart', 'sm')}</div></div>
+        <div class="acc-sum-item" title="今日已完成签到的账号数"><div><div class="k">今日已签到</div><div class="v">${checkedCount}<small> / ${list.length}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">全部账号</div><div class="v">${list.length}</div></div><div class="stat-icon brand">${icon('accounts', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">启用 / 停用</div><div class="v">${enabled}<small> / ${list.length - enabled}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
         <div class="acc-sum-item"><div><div class="k">登录态正常</div><div class="v">${sessionOk}<small> / ${list.length}</small></div></div><div class="stat-icon warn">${icon('qr', 'sm')}</div></div>
-        <div class="acc-sum-item"><div><div class="k">冷却中账号</div><div class="v">${cooling}</div></div><div class="stat-icon danger">${icon('clock', 'sm')}</div></div>`;
+        <div class="acc-sum-item"><div><div class="k">冷却 / 验证挂起</div><div class="v">${cooling}</div></div><div class="stat-icon danger">${icon('clock', 'sm')}</div></div>`;
       $$('#accFilterSeg .seg-btn', c).forEach((b) => { const on = b.dataset.filter === state.accFilter; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
       const filtered = filteredList();
       const grid = $('#accountGrid', c);
@@ -832,37 +994,51 @@ dcd doctor</div>
           const idx = list.findIndex((x) => x.id === a.id);
           const checked = state.accSelected.has(a.id);
           const cooldownHtml = a.cooldowns && a.cooldowns.length
-            ? '<br><span class="badge warn">冷却：' + a.cooldowns.map((x) => esc(x.key.split(':').slice(1).join(':') + ' ' + fmtDuration(x.remainingMs))).join(' / ') + '</span>'
+            ? '<br><span class="badge ' + (a.cooldowns.some(isManualCooldown) ? 'danger' : 'warn') + '">' + a.cooldowns.map((x) => esc(cooldownSummary(x))).join(' / ') + '</span>'
             : '';
           return `
           <div class="account-card ${checked ? 'selected' : ''}" data-id="${esc(a.id)}">
             <div class="acc-head">
               <label class="select-check" title="选择账号"><input type="checkbox" data-select-id="${esc(a.id)}" ${checked ? 'checked' : ''} aria-label="选择账号 ${esc(a.label)}"></label>
-              <div class="avatar">${esc(String(a.label || '豆').slice(0, 1).toUpperCase())}</div>
-              <div style="min-width:0;flex:1">
-                <div class="acc-title"><span class="rank-chip">#${idx + 1}</span><span>${esc(a.label)}</span>${a.primary ? '<span class="badge brand">主账号</span>' : ''}<span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span>${a.profile ? `<span class="badge brand">${esc(a.profile)}</span>` : ''}</div>
-                <div class="acc-sub">ID <span class="mono">${esc(a.id)}</span> · 优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))}</div>
+              <div class="avatar">${esc(String(a.nickname || a.label || '豆').slice(0, 1).toUpperCase())}</div>
+              <div class="acc-head-main">
+                <div class="acc-title"><span class="rank-chip">#${idx + 1}</span><span class="acc-name" title="${esc(a.nickname || a.label)}">${esc(a.label)}</span>${a.nickname && a.nickname !== a.label ? `<span class="acc-nick" title="豆包账号昵称">${esc(a.nickname)}</span>` : ''}${a.primary ? '<span class="badge brand">主账号</span>' : ''}<span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span>${a.profile ? `<span class="badge brand">${esc(a.profile)}</span>` : ''}${a.identity ? `<span class="badge ok" title="独立设备身份 ${esc(a.identity.deviceIdMasked || '')}">${esc(a.identity.label || a.surface)}</span>` : `<span class="badge warn" title="旧账号未绑定独立设备身份，建议点击扫码续期重新绑定">身份未绑定</span>`}</div>
+                <div class="acc-sub" title="账号 ID：${esc(a.id)}">优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))} · <span class="mono">${esc(a.id)}</span></div>
               </div>
+              <button class="acc-refresh-btn" type="button" data-action="refresh-account" data-id="${esc(a.id)}" title="刷新该账号额度、签到与名称" aria-label="刷新账号 ${esc(a.label)}">${icon('refresh', 'sm')}</button>
             </div>
             <div class="acc-meta">
               <div><div class="k">登录态</div><div class="v"><span class="badge ${a.hasSession ? 'ok' : 'warn'}" style="padding:1px 6px">${a.hasSession ? '有效 sessionid' : '缺少 sessionid'}</span></div></div>
-              <div><div class="k">通道 profile</div><div class="v">${a.profile ? esc(a.profile) : '跟随全局'}</div></div>
+              <div><div class="k">登录端身份</div><div class="v">${a.identity ? `${esc(a.identity.label || a.surface)} · <span class="mono">${esc(a.identity.deviceIdMasked || a.identity.fpMasked)}</span>` : '未绑定独立身份'}</div></div>
               <div><div class="k">最近使用</div><div class="v">${a.stats?.lastUsedAt ? esc(fmtTime(a.stats.lastUsedAt)) : '尚未调用'}</div></div>
             </div>
+            ${(() => {
+              const qp = quotaOverviewParts(a);
+              const subHtml = [qp.planName ? `<span class="quota-plan-pill">${esc(qp.planName)}</span>` : '', ...qp.summaries.map((sm) => `<span class="quota-sub-item">${esc(sm.title)} <b>${fmtInt(sm.remainingAmount)}</b></span>`)].join('');
+              return `<div class="acc-quota ${qp.quotaOk ? '' : 'is-empty'}" title="${esc(qp.o?.quotaError || '')}">
+                <div class="acc-quota-main">
+                  <div class="acc-quota-label"><span class="dot"></span>可用额度</div>
+                  <div class="acc-quota-value">${qp.quotaOk ? fmtInt(qp.total) + '<small>积分</small>' : '暂不可用'}</div>
+                  <div class="acc-quota-sub">${subHtml || (qp.quotaOk ? '<span>暂无套餐分项</span>' : `<span>${esc(qp.o?.quotaError || '正在读取…')}</span>`)}</div>
+                </div>
+                <div class="acc-quota-side">
+                  <span class="checkin-pill ${qp.status}" title="${esc(qp.pillTitle)}">${esc(qp.pillText)}</span>
+                </div>
+              </div>`;
+            })()}
             <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${cooldownHtml}</div>
+            <div class="acc-usage-brief"><span>Token 消耗（估算）</span><b>${fmtInt(a.usage?.totals?.totalTokens || 0)}</b><small>${fmtInt(a.usage?.totals?.requests || 0)} 次成功请求</small></div>
             <div class="acc-actions">
               <button class="btn sm icon-only" type="button" data-action="move-up" data-id="${esc(a.id)}" title="上移" aria-label="上移" ${idx === 0 ? 'disabled' : ''}>${icon('up', 'sm')}</button>
               <button class="btn sm icon-only" type="button" data-action="move-down" data-id="${esc(a.id)}" title="下移" aria-label="下移" ${idx === list.length - 1 ? 'disabled' : ''}>${icon('down', 'sm')}</button>
+              <button class="btn sm soft" type="button" data-action="usage" data-id="${esc(a.id)}">${icon('chart', 'sm')}积分 · Token</button>
               <button class="btn sm soft" type="button" data-action="edit" data-id="${esc(a.id)}">${icon('edit', 'sm')}编辑</button>
-              ${a.cooldowns && a.cooldowns.length ? `<button class="btn sm soft" type="button" data-action="clear-cd" data-id="${esc(a.id)}">清除冷却</button>` : ''}
+              <button class="btn sm soft" type="button" data-action="qr-update" data-id="${esc(a.id)}" data-label="${esc(a.label)}" data-surface="${esc(a.surface || '')}" data-profile="${esc(a.profile || '')}">${icon('qr', 'sm')}扫码续期</button>
+              <button class="btn sm" type="button" data-action="test" data-id="${esc(a.id)}">测试连通</button>
+              ${a.cooldowns && a.cooldowns.length ? `<button class="btn sm soft" type="button" data-action="clear-cd" data-id="${esc(a.id)}">${a.cooldowns.some(isManualCooldown) ? '已验证 · 恢复账号' : '清除冷却'}</button>` : ''}
               <span class="spacer"></span>
               ${a.primary ? '' : `<button class="btn sm" type="button" data-action="primary" data-id="${esc(a.id)}">设为主账号</button>`}
               <button class="btn sm" type="button" data-action="toggle" data-id="${esc(a.id)}" data-enabled="${a.enabled ? '0' : '1'}">${a.enabled ? '停用' : '启用'}</button>
-            </div>
-            <div class="acc-actions" style="margin-top:9px;padding-top:9px">
-              <button class="btn sm soft" type="button" data-action="qr-update" data-id="${esc(a.id)}" data-label="${esc(a.label)}">${icon('qr', 'sm')}扫码续期</button>
-              <button class="btn sm" type="button" data-action="test" data-id="${esc(a.id)}">测试连通</button>
-              <span class="spacer"></span>
               <button class="btn sm icon-only danger" type="button" data-action="delete" data-id="${esc(a.id)}" data-label="${esc(a.label)}" title="删除账号" aria-label="删除账号">${icon('trash', 'sm')}</button>
             </div>
           </div>`;
@@ -911,7 +1087,7 @@ dcd doctor</div>
 
   function bindAccountEvents(c, repaint, updateSelectionUI) {
     const addBtn = $('#qrAddBtn', c); if (addBtn) addBtn.addEventListener('click', () => openQrDialog({}));
-    const reload = $('#accReloadBtn', c); if (reload) reload.addEventListener('click', () => loadTab('accounts'));
+    const reload = $('#accReloadBtn', c); if (reload) reload.addEventListener('click', () => { state.accForceRefresh = true; loadTab('accounts'); });
     c.onclick = async (e) => {
       const bulkBtn = e.target.closest('button[data-bulk]');
       if (bulkBtn) {
@@ -930,8 +1106,18 @@ dcd doctor</div>
       const btn = e.target.closest('button[data-action]'); if (!btn) return;
       const id = btn.dataset.id, action = btn.dataset.action;
       if (action === 'qr-add') { openQrDialog({}); return; }
-      if (action === 'qr-update') { openQrDialog({ accountId: id, label: btn.dataset.label || '' }); return; }
+      if (action === 'qr-update') { openQrDialog({ accountId: id, label: btn.dataset.label || '', surface: btn.dataset.surface || '', profile: btn.dataset.profile || '' }); return; }
       if (action === 'clear-filters') { state.accQuery = ''; state.accFilter = 'all'; state.accSelected.clear(); repaint(c); const s = $('#accSearch', c); if (s) s.value = ''; return; }
+      if (action === 'usage') { const acc = state.accounts.find((a) => a.id === id); if (acc) openAccountUsageDialog(acc); return; }
+      if (action === 'refresh-account') {
+        btn.disabled = true; const oldHtml = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span>';
+        try {
+          await api('/accounts/' + encodeURIComponent(id) + '/refresh', { method: 'POST', body: {} });
+          toast('已刷新该账号额度、签到与名称');
+          await loadTab('accounts');
+        } catch (err) { showToastError(err); btn.disabled = false; btn.innerHTML = oldHtml; }
+        return;
+      }
       if (action === 'edit') { const acc = state.accounts.find((a) => a.id === id); if (acc) openAccountEditDialog(acc); return; }
       if (action === 'move-up' || action === 'move-down') {
         const list = state.accounts.map((a) => a.id); const i = list.indexOf(id); const j = action === 'move-up' ? i - 1 : i + 1;
@@ -941,8 +1127,11 @@ dcd doctor</div>
         try { await api('/accounts/reorder', { method: 'POST', body: { ids: list } }); toast('账号顺序已更新'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }
       } else if (action === 'clear-cd') {
+        const acc = state.accounts.find((a) => a.id === id);
+        const manual = Boolean(acc?.cooldowns?.some(isManualCooldown));
+        if (manual && !confirm('确认已在豆包官方客户端完成该账号的人机验证（滑块/语义验证）？清除后网关会重新放行该账号，且不会自动探测。')) return;
         btn.disabled = true;
-        try { await api('/accounts/' + encodeURIComponent(id) + '/clear-cooldowns', { method: 'POST' }); toast('已清除该账号冷却'); await loadTab('accounts'); }
+        try { await api('/accounts/' + encodeURIComponent(id) + '/clear-cooldowns', { method: 'POST' }); toast(manual ? '已恢复账号，网关将重新放行' : '已清除该账号冷却'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }
       } else if (action === 'toggle') {
         btn.disabled = true;
@@ -1116,7 +1305,7 @@ dcd doctor</div>
     const profiles = ['auto', 'desktop', 'mac', 'ios', 'android']; const fallbackOpts = ['desktop', 'mac', 'ios', 'android'];
     const on = (v, def = true) => (v === undefined || v === null ? def : !!v);
     const num = (v, def) => (v === undefined || v === null || Number.isNaN(Number(v)) ? def : Number(v));
-    const routing = gw.routingStrategy === 'priority' ? 'priority' : 'round_robin';
+    const routing = ['priority', 'round_robin', 'balanced'].includes(gw.routingStrategy) ? gw.routingStrategy : 'round_robin';
     c.innerHTML = `
       ${cfgRes.restartRequired ? '<div class="alert warn" style="margin-bottom:14px">监听地址或端口已修改（当前进程仍绑定 ' + esc(cfgRes.bound.host) + ':' + esc(cfgRes.bound.port) + '），保存后需重启网关进程才生效。</div>' : ''}
       <div class="grid two-col">
@@ -1161,7 +1350,7 @@ dcd doctor</div>
               <div class="form-section">
                 <h3 style="margin-bottom:12px">超时</h3>
                 <div class="form-grid">
-                  <div class="field"><label for="cfgTimeout">上游超时</label><div class="input-suffix"><input id="cfgTimeout" type="number" min="1" max="86400" value="${esc(gw.timeoutSec)}"><span>秒</span></div></div>
+                  <div class="field"><label for="cfgTimeout">上游超时</label><div class="input-suffix"><input id="cfgTimeout" type="number" min="0" max="86400" step="1" value="${esc(gw.timeoutSec ?? 0)}"><span>秒</span></div><div class="help">0 表示不超时（默认），长任务不会被中途掐断；填写大于 0 的秒数则超过该时间中止本次上游请求。</div></div>
                 </div>
               </div>
             </div>
@@ -1177,7 +1366,7 @@ dcd doctor</div>
                     <div class="input-suffix"><input id="cfgKeepalive" type="number" min="0" max="300000" step="500" value="${esc(num(gw.streamKeepaliveMs, 15000))}"><span>ms</span></div>
                     <div class="help">流式响应长时间无输出时发送 : keepalive 心跳；0 表示关闭心跳。</div>
                   </div>
-                  <div class="switch-row"><div><div class="sw-title">Chat 流式强制附带 usage</div><div class="sw-desc">对 OpenAI Chat Completions 流式响应强制带上 stream_options.include_usage 的统计块。</div></div><label class="switch"><input type="checkbox" id="cfgIncludeUsage" ${on(gw.chatStreamIncludeUsage, false) ? 'checked' : ''} aria-label="Chat 流式强制附带 usage"></label></div>
+                  <div class="switch-row"><div><div class="sw-title">Chat 流式附带 usage 统计</div><div class="sw-desc">仅影响 /v1/chat/completions 流式响应：开启后末尾追加一个只含 usage 的统计分片（类似 stream_options.include_usage），方便客户端统计 token；部分客户端可能不识别该分片，默认关闭。Responses / Anthropic 协议不受影响。</div></div><label class="switch"><input type="checkbox" id="cfgIncludeUsage" ${on(gw.chatStreamIncludeUsage, false) ? 'checked' : ''} aria-label="Chat 流式附带 usage 统计"></label></div>
                 </div>
               </div>
               <div class="form-section">
@@ -1190,10 +1379,13 @@ dcd doctor</div>
                     <div class="segmented" id="routingSeg" role="radiogroup" aria-label="账号路由策略">
                       <button type="button" class="seg-btn ${routing === 'round_robin' ? 'active' : ''}" data-strategy="round_robin" role="radio" aria-checked="${routing === 'round_robin'}">轮询 round_robin</button>
                       <button type="button" class="seg-btn ${routing === 'priority' ? 'active' : ''}" data-strategy="priority" role="radio" aria-checked="${routing === 'priority'}">主账号优先 priority</button>
+                      <button type="button" class="seg-btn ${routing === 'balanced' ? 'active' : ''}" data-strategy="balanced" role="radio" aria-checked="${routing === 'balanced'}">额度均衡 balanced</button>
                     </div>
-                    <div class="help">round_robin：在启用的账号间轮流分配；priority：每次按主账号与排序顺位优先尝试。</div>
+                    <div class="help">round_robin：在启用的账号间轮流分配；priority：每次按主账号与排序顺位优先尝试；balanced：按剩余额度占比、闲置时长与临期额度做加权抽签（加性基线，不饿死低额度号）。</div>
                   </div>
                   <div class="setting-grid">
+                    <div class="switch-row"><div><div class="sw-title">会话粘性路由</div><div class="sw-desc">同一会话（Codex session-id / prompt_cache_key）优先固定在同一账号，故障切号后保留暖账号列表，减少长会话跨号前缀缓存重算。</div></div><label class="switch"><input type="checkbox" id="cfgSessionSticky" ${on(gw.sessionStickyEnabled, true) ? 'checked' : ''} aria-label="会话粘性路由"></label></div>
+                    <div class="switch-row"><div><div class="sw-title">复用云端会话（上下文增量续聊）</div><div class="sw-desc">同一账号且历史严格前缀增长时，只把新增的用户消息 / 工具结果增量发到已有豆包会话，避免每轮重发完整历史与工具定义；上下文压缩、换号或协议变化时自动新开会话。</div></div><label class="switch"><input type="checkbox" id="cfgContextReuse" ${on(gw.contextReuseEnabled, true) ? 'checked' : ''} aria-label="复用云端会话"></label></div>
                     <div class="switch-row"><div><div class="sw-title">账号失败自动切换</div><div class="sw-desc">关闭后每个请求只尝试一个账号；输出开始后仍不会重试，避免流式内容错位。</div></div><label class="switch"><input type="checkbox" id="cfgFailoverEnabled" ${on(gw.failoverEnabled, true) ? 'checked' : ''} aria-label="账号失败自动切换"></label></div>
                     <div class="field">
                       <label for="cfgMaxAttempts">单请求最大尝试账号数</label>
@@ -1201,9 +1393,14 @@ dcd doctor</div>
                       <div class="help">0 表示不限制，按可用账号持续故障切换。</div>
                     </div>
                     <div class="field">
-                      <label for="cfgCooldownSec">限流 / 验证冷却时间</label>
+                      <label for="cfgCooldownSec">限流冷却基准时间</label>
                       <div class="input-suffix"><input id="cfgCooldownSec" type="number" min="0" max="86400" step="1" value="${esc(num(gw.cooldownSec, 0))}"><span>秒</span></div>
-                      <div class="help">0 表示沿用内置默认值（限流 30 分钟、验证类 10 分钟）；retryAfter 优先。</div>
+                      <div class="help">仅用于网关限流 710022002 / 普通 429：0=默认（710022002 首档至少 120 秒，连续命中指数退避，封顶 15 分钟）；retryAfter 优先。710022004 / shark_admin verify 不受此项控制，会整号挂起直到后台手动恢复。</div>
+                    </div>
+                    <div class="field">
+                      <label for="cfgAccountMinInterval">同账号最小请求间隔</label>
+                      <div class="input-suffix"><input id="cfgAccountMinInterval" type="number" min="0" max="600000" step="100" value="${esc(num(gw.accountMinIntervalMs, 1200))}"><span>ms</span></div>
+                      <div class="help">同一账号请求强制串行；命中限流后该账号间隔自适应翻倍（上限 15 秒），成功后每次只回落 20%。0 表示关闭最小间隔但仍保持串行。</div>
                     </div>
                   </div>
                 </div>
@@ -1274,8 +1471,11 @@ dcd doctor</div>
         ['--chat-stream-include-usage', $('#cfgIncludeUsage', c).checked ? 'true' : 'false'],
         ['--routing-strategy', $('#cfgRoutingStrategy', c).value],
         ['--failover-enabled', $('#cfgFailoverEnabled', c).checked ? 'true' : 'false'],
+        ['--session-sticky-enabled', $('#cfgSessionSticky', c).checked ? 'true' : 'false'],
+        ['--context-reuse-enabled', $('#cfgContextReuse', c).checked ? 'true' : 'false'],
         ['--max-account-attempts', $('#cfgMaxAttempts', c).value.trim()],
         ['--cooldown-sec', $('#cfgCooldownSec', c).value.trim()],
+        ['--account-min-interval-ms', $('#cfgAccountMinInterval', c).value.trim()],
         ['--enable-responses', $('#cfgEnableResponses', c).checked ? 'true' : 'false'],
         ['--enable-chat-completions', $('#cfgEnableChat', c).checked ? 'true' : 'false'],
         ['--enable-anthropic', $('#cfgEnableAnthropic', c).checked ? 'true' : 'false'],
@@ -1290,7 +1490,9 @@ dcd doctor</div>
       const pills = [
         ['流式输出', $('#cfgStreamEnabled', c).checked ? '已开启' : '已关闭', $('#cfgStreamEnabled', c).checked],
         ['非流式输出', $('#cfgNonStreamEnabled', c).checked ? '已开启' : '已关闭', $('#cfgNonStreamEnabled', c).checked],
-        ['路由策略', $('#cfgRoutingStrategy', c).value === 'priority' ? '优先级' : '轮询', true],
+        ['路由策略', ({ priority: '优先级', balanced: '额度均衡' })[$('#cfgRoutingStrategy', c).value] || '轮询', true],
+        ['会话粘性', $('#cfgSessionSticky', c).checked ? '开启' : '关闭', $('#cfgSessionSticky', c).checked],
+        ['上下文续聊', $('#cfgContextReuse', c).checked ? '开启' : '关闭', $('#cfgContextReuse', c).checked],
         ['故障切换', $('#cfgFailoverEnabled', c).checked ? '开启' : '关闭', $('#cfgFailoverEnabled', c).checked],
         ['协议端点', protocolCount + ' / 3', protocolCount > 0],
       ];
@@ -1324,7 +1526,9 @@ dcd doctor</div>
         streamEnabled: $('#cfgStreamEnabled', c).checked, nonStreamEnabled: $('#cfgNonStreamEnabled', c).checked,
         streamKeepaliveMs: Number($('#cfgKeepalive', c).value), chatStreamIncludeUsage: $('#cfgIncludeUsage', c).checked,
         routingStrategy: $('#cfgRoutingStrategy', c).value, failoverEnabled: $('#cfgFailoverEnabled', c).checked,
+        sessionStickyEnabled: $('#cfgSessionSticky', c).checked, contextReuseEnabled: $('#cfgContextReuse', c).checked,
         maxAccountAttempts: Number($('#cfgMaxAttempts', c).value), cooldownSec: Number($('#cfgCooldownSec', c).value),
+        accountMinIntervalMs: Number($('#cfgAccountMinInterval', c).value),
         enableResponses: $('#cfgEnableResponses', c).checked, enableChatCompletions: $('#cfgEnableChat', c).checked, enableAnthropic: $('#cfgEnableAnthropic', c).checked,
         maxBodyMb: Number($('#cfgMaxBodyMb', c).value),
       };
@@ -1338,12 +1542,12 @@ dcd doctor</div>
     try { data = await api('/models' + (force ? '?refresh=1' : '')); state.models = data.models || []; }
     catch (err) { errMsg = err.message || String(err); }
     if (!data) {
-      c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录</h2><div class="desc">从当前账号实时读取豆包动态模型列表</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div><div class="alert danger">读取模型目录失败：${esc(errMsg)}</div><div class="muted small" style="margin-top:10px">请先在“账号池”扫码登录或检查账号是否已失效（可点账号的“测试连通”）。</div></div>`;
+      c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录</h2><div class="desc">本地模型快照不可用时，点强制刷新用当前账号身份读取豆包目录</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div><div class="alert danger">读取模型目录失败：${esc(errMsg)}</div><div class="muted small" style="margin-top:10px">请先在“账号池”扫码登录或检查账号是否已失效（可点账号的“测试连通”）。</div></div>`;
       $('#modelsRefresh').addEventListener('click', () => loadTab('models', true)); return;
     }
     const gw = state.overview?.gateway || {};
     const rows = state.models.map((m) => `<tr><td class="mono small">${esc(m.id)}</td><td><b>${esc(m.name)}</b>${m.id === gw.defaultModel ? ' <span class="badge brand">默认</span>' : ''}</td><td>${esc(m.modeName || '—')}</td><td>${m.contextWindow ? esc(Number(m.contextWindow).toLocaleString()) + ' tokens' : '—'}</td></tr>`).join('');
-    c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录 <span class="badge">${state.models.length} 个</span></h2><div class="desc">模型列表从豆包账号接口动态读取，不写死白名单</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div>${rows ? '<div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>名称</th><th>模式</th><th>上下文窗口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">模型目录为空</div>'}</div>`;
+    c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录 <span class="badge">${state.models.length} 个</span></h2><div class="desc">默认读本地快照；点强制刷新才用当前账号身份请求豆包目录</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div>${rows ? '<div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>名称</th><th>模式</th><th>上下文窗口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">模型目录为空</div>'}</div>`;
     $('#modelsRefresh').addEventListener('click', () => loadTab('models', true));
   }
 
@@ -1387,27 +1591,36 @@ dcd doctor</div>
     const accounts = state.accounts.length ? state.accounts : (((await api('/accounts')).accounts) || []);
     state.accounts = accounts;
     const nameById = Object.fromEntries(accounts.map((a) => [a.id, a.label]));
+    const sum = data.accountSummary || {};
+    const summaryBanner = `<div class="alert ${Number(sum.usable) > 0 ? 'ok' : 'danger'}" style="margin-bottom:12px">当前可用账号 <b>${esc(String(sum.usable ?? 0))}</b> / 启用 <b>${esc(String(sum.enabled ?? 0))}</b> · 待人工验证 <b>${esc(String(sum.manualVerification ?? 0))}</b> · 限流冷却 <b>${esc(String(sum.coolingDown ?? 0))}</b>${Number(sum.allUnavailable) ? ' · 全部账号不可用，请先确认上游状态后再到后台手动恢复' : ''}</div>`;
     const statRows = stats.length ? stats.map(([id, s]) => `<tr><td>${esc(nameById[id] || id)}<div class="muted small mono">${esc(id)}</div></td><td>${s.requests}</td><td style="color:var(--ok)">${s.successes}</td><td style="color:${s.failures ? 'var(--danger)' : 'inherit'}">${s.failures}</td><td>${esc(fmtDuration(s.lastDurationMs))}</td><td class="small">${esc(fmtTime(s.lastUsedAt))}</td><td class="small">${esc(s.lastError || '—')}</td></tr>`).join('') : '<tr><td colspan="7"><div class="empty">暂无账号调用统计</div></td></tr>';
-    const cdRows = (data.cooldowns || []).length ? data.cooldowns.map((x) => `<tr><td class="mono small">${esc(x.key)}</td><td><span class="badge ${x.active ? 'warn' : ''}">${x.active ? '冷却中' : '已过期'}</span></td><td>${esc(fmtDuration(x.remainingMs))}</td><td class="small">${esc(x.code ?? '—')}</td><td class="small">${esc(x.reason || '—')}</td><td><button class="btn sm" data-clear="${esc(x.key)}">清除</button></td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">没有冷却记录</div></td></tr>';
+    const cdRows = (data.cooldowns || []).length ? data.cooldowns.map((x) => {
+      const manual = isManualCooldown(x);
+      const st = manual ? '需人工验证' : (x.active ? '限流冷却' : '已过期');
+      const extra = [x.subtype ? 'subtype=' + x.subtype : '', x.verifyScene ? 'scene=' + x.verifyScene : '', x.reason || ''].filter(Boolean).join(' · ') || '—';
+      return `<tr><td class="mono small">${esc(x.key)}</td><td><span class="badge ${manual ? 'danger' : (x.active ? 'warn' : '')}">${st}</span></td><td class="small" title="${esc(x.markedAt || '')}">${esc(x.markedAt ? fmtTime(x.markedAt) : '—')}</td><td class="small" title="${esc(x.blockedUntil || '')}">${esc(manual ? '人工确认后恢复' : (x.blockedUntil ? fmtTime(x.blockedUntil) : '—'))}</td><td>${esc(manual ? '—' : fmtDuration(x.remainingMs))}</td><td class="small">${esc(x.code ?? '—')}</td><td class="small">${esc(extra)}</td><td><button class="btn sm" data-clear="${esc(x.key)}">${manual ? '恢复账号' : '清除'}</button></td></tr>`;
+    }).join('') : '<tr><td colspan="8"><div class="empty">没有冷却记录</div></td></tr>';
+    const nowText = fmtTime(new Date().toISOString());
     c.innerHTML = `
       <div class="stack">
+        ${summaryBanner}
         <div class="card">
-          <div class="card-head"><div><h2>账号调用统计</h2><div class="desc">按账号汇总请求、成功/失败次数与最近错误</div></div><button class="btn sm" id="statusRefresh">${icon('refresh', 'sm')}刷新</button></div>
+          <div class="card-head"><div><h2>账号调用统计</h2><div class="desc">按账号汇总请求、成功/失败次数与最近错误 · 页面读取时间 ${esc(nowText)}</div></div><button class="btn sm" id="statusRefresh">${icon('refresh', 'sm')}刷新</button></div>
           <div class="table-wrap"><table><thead><tr><th>账号</th><th>请求</th><th>成功</th><th>失败</th><th>上次耗时</th><th>上次使用</th><th>最近错误</th></tr></thead><tbody>${statRows}</tbody></table></div>
         </div>
         <div class="card">
-          <div class="card-head"><div><h2>通道冷却台账</h2><div class="desc">账号池条目按 <span class="mono">账号ID:profile</span> 隔离记录；清理冷却不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
-          <div class="table-wrap"><table><thead><tr><th>条目</th><th>状态</th><th>剩余</th><th>错误码</th><th>原因</th><th>操作</th></tr></thead><tbody>${cdRows}</tbody></table></div>
+          <div class="card-head"><div><h2>通道冷却 / 验证台账</h2><div class="desc">账号池条目按 <span class="mono">账号ID:*</span> 整号记录；限流冷却有截止时间，710022004 / shark_admin verify 挂起不会自动过期；确认上游已放行后再点「恢复账号」，清除本地记录不等于解除上游状态。清理不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
+          <div class="table-wrap"><table><thead><tr><th>条目</th><th>状态</th><th>标记时间</th><th>冷却至</th><th>剩余</th><th>错误码</th><th>原因</th><th>操作</th></tr></thead><tbody>${cdRows}</tbody></table></div>
         </div>
       </div>`;
     $('#statusRefresh').addEventListener('click', () => loadTab('status'));
     $('#clearAllCd').addEventListener('click', async () => {
-      if (!confirm('确认清除全部通道冷却记录？')) return;
+      if (!confirm('确认清除全部冷却与 710022004 挂起？仅清除本地记录，不会解除上游状态。')) return;
       try { const r = await api('/status/clear-cooldowns', { method: 'POST', body: { all: true } }); toast('已清除 ' + (r.cleared || []).length + ' 条冷却'); await loadTab('status'); } catch (err) { showToastError(err); }
     });
     c.onclick = async (e) => {
       const b = e.target.closest('[data-clear]'); if (!b) return; b.disabled = true;
-      try { await api('/status/clear-cooldowns', { method: 'POST', body: { key: b.dataset.clear } }); toast('已清除该条冷却'); await loadTab('status'); } catch (err) { showToastError(err); b.disabled = false; }
+      try { await api('/status/clear-cooldowns', { method: 'POST', body: { key: b.dataset.clear } }); toast('已清除该条记录'); await loadTab('status'); } catch (err) { showToastError(err); b.disabled = false; }
     };
   }
 
@@ -1417,6 +1630,8 @@ dcd doctor</div>
     const cur = $('#editAccountProfile').value;
     $$('#editProfileSeg .seg-btn', accountEditDialog).forEach((b) => {
       const active = (b.dataset.profile || '') === (cur || '');
+      const blocked = Boolean(state.editingBoundProfile && (b.dataset.profile || '') !== state.editingBoundProfile);
+      b.disabled = blocked;
       b.classList.toggle('active', active);
       b.setAttribute('aria-checked', active ? 'true' : 'false');
     });
@@ -1425,20 +1640,24 @@ dcd doctor</div>
     state.editingAccountId = account.id;
     $('#accountEditTitle').textContent = '编辑账号 · ' + account.label;
     $('#editAccountLabel').value = account.label || '';
+    $('#editAccountNickHelp').textContent = account.nickname
+      ? `已读取豆包昵称：${account.nickname}。留空保存会使用该昵称；昵称仅在手动刷新资料时读取。`
+      : '留空保存会使用账号标签；需要更新昵称请点卡片刷新。';
     $('#editAccountPriority').value = account.priority != null ? account.priority : 0;
     $('#editAccountProfile').value = account.profile || '';
     $('#editAccountEnabled').checked = !!account.enabled;
     const primaryBox = $('#editAccountPrimary');
     primaryBox.checked = !!account.primary;
     primaryBox.disabled = !!account.primary;
-    $('#editAccountMeta').textContent = '账号 ID：' + account.id + ' · 登录态：' + (account.hasSession ? '有效' : '缺少 sessionid') + ' · Cookie 字段 ' + account.cookieCount + ' 个';
+    $('#editAccountMeta').textContent = (account.nickname ? '豆包昵称：' + account.nickname + ' · ' : '') + '账号 ID：' + account.id + ' · 登录态：' + (account.hasSession ? '有效' : '缺少 sessionid') + ' · Cookie 字段 ' + account.cookieCount + ' 个' + (account.identity ? ' · 登录端：' + (account.identity.label || account.surface) + '（' + account.identity.deviceIdMasked + '）' : ' · 身份未绑定');
+    state.editingBoundProfile = account.identity?.profile || '';
     syncEditProfileSeg();
     accountEditDialog.showModal();
   }
   $('#accountEditCloseBtn').addEventListener('click', () => accountEditDialog.close());
   $('#accountEditCancelBtn').addEventListener('click', () => accountEditDialog.close());
   $('#editProfileSeg').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-profile]'); if (!btn) return;
+    const btn = e.target.closest('[data-profile]'); if (!btn || btn.disabled) return;
     $('#editAccountProfile').value = btn.dataset.profile || '';
     syncEditProfileSeg();
   });
@@ -1447,7 +1666,6 @@ dcd doctor</div>
     const id = state.editingAccountId; const acc = state.accounts.find((a) => a.id === id);
     if (!id || !acc) return;
     const label = $('#editAccountLabel').value.trim();
-    if (!label) { toast('账号备注不能为空', true); return; }
     const payload = {
       label,
       priority: Number($('#editAccountPriority').value),
@@ -1466,8 +1684,209 @@ dcd doctor</div>
     }
   });
 
+  // ---- account usage dialog (quota + token) ----
+  const accountUsageDialog = $('#accountUsageDialog');
+  const usageDialogState = { accountId: '', data: null };
+
+  function quotaBarClass(pct) {
+    const p = Number(pct) || 0;
+    if (p >= 90) return 'danger';
+    if (p >= 70) return 'warn';
+    return '';
+  }
+
+  function usageQuotaHtml(quota, checkin, account) {
+    if (!quota || !quota.ok) {
+      return `<div class="usage-section">
+        <div class="usage-section-head"><div><h3>积分 / 额度详情</h3><div class="sub">来自豆包账号当前套餐与额度详情</div></div></div>
+        <div class="alert warn">暂时无法读取上游额度：${esc(quota?.error || '未知错误')}。可点「刷新」重试；若持续失败请检查账号登录态是否有效。</div>
+      </div>` + usageCheckinHtml(checkin, account);
+    }
+    const sub = quota.subscription || {};
+    const balance = quota.balance || null;
+    const totals = quota.totals || {};
+    const statusBadge = quota.hasActiveSubscription ? '<span class="badge ok">生效中</span>' : '<span class="badge">未订阅</span>';
+    const trialBadge = sub.isTrialing ? '<span class="badge warn">体验期</span>' : '';
+    const planTitle = esc(sub.shortName || sub.productName || '未识别套餐');
+    const planMeta = [
+      sub.productName && sub.productName !== sub.shortName ? esc(sub.productName) : '',
+      sub.price ? '套餐价 ' + esc(sub.price) : '',
+      sub.trialPrice ? '体验价 ' + esc(sub.trialPrice) : '',
+    ].filter(Boolean).join(' · ');
+    const period = sub.isTrialing && sub.trialEndTime
+      ? '体验结束 ' + fmtTime(sub.trialEndTime)
+      : (sub.endTime ? '到期 ' + fmtTime(sub.endTime) : '—');
+    const totalRemaining = balance && balance.totalRemaining != null ? balance.totalRemaining : totals.remainingAmount;
+    const heroHtml = totalRemaining != null ? `<div class="quota-hero">
+      <div><div class="k">可用额度</div><div class="v">${fmtInt(totalRemaining)}<small>积分</small></div>${balance && balance.totalAmount != null ? `<div class="muted small" style="margin-top:3px">总计 ${fmtInt(balance.totalAmount)} · 已用 ${fmtInt(balance.usedAmount)}</div>` : ''}</div>
+      <div class="quota-pills">${(balance?.summaries || []).map((sm) => `<span class="quota-pill">${esc(sm.title)}<b>${fmtInt(sm.remainingAmount)}</b></span>`).join('')}</div>
+    </div>` : '';
+    const balanceItemsHtml = balance && Array.isArray(balance.groups) && balance.groups.length ? `<div class="quota-balance-list">${balance.groups.map((g) => g.items.map((it) => {
+      const amt = it.remainingAmount != null ? `剩余 ${fmtInt(it.remainingAmount)}` : '—';
+      const detail = (it.usedAmount != null && it.totalAmount != null) ? `已用 ${fmtInt(it.usedAmount)} / ${fmtInt(it.totalAmount)}` : '';
+      const end = it.endTime ? ' · 到期 ' + fmtTime(it.endTime) : '';
+      return `<div class="quota-item"><div class="nm"><b>${esc(it.name)}</b><span>${esc(g.title + end)}</span></div><div class="amt">${amt}${detail ? `<small>${detail}</small>` : ''}</div></div>`;
+    }).join('')).join('')}</div>` : '';
+    const quotaCards = (quota.quotas || []).map((q) => {
+      const wins = Array.isArray(q.windows) ? q.windows : [];
+      if (!wins.length) return '';
+      return wins.map((w) => {
+        const pct = Math.max(0, Math.min(100, Number(w.usedPercent) || 0));
+        const cls = quotaBarClass(pct);
+        const meta = [
+          q.entitlementCount ? '共 ' + q.entitlementCount + ' 项权益' : '',
+          w.endTime ? '到期/重置 ' + fmtTime(w.endTime) : '',
+          q.usageExhausted || pct >= 100 ? '额度已用尽' : '',
+        ].filter(Boolean).join(' · ');
+        const amountLine = (w.remainingAmount != null && w.totalAmount != null)
+          ? `剩余 ${fmtInt(w.remainingAmount)} / 总计 ${fmtInt(w.totalAmount)}`
+          : `剩余约 ${Math.max(0, 100 - pct)}%`;
+        return `<div class="quota-card">
+          <div class="quota-top">
+            <div><div class="quota-name">${esc(q.name)}</div><div class="quota-meta">${esc(meta || '—')}</div></div>
+            <div class="quota-pct">已用 ${pct}%</div>
+          </div>
+          <div class="quota-bar ${cls}"><i style="width:${pct}%"></i></div>
+          <div class="quota-meta"><span>${amountLine}</span><span>${balance ? '按上游额度明细计' : '上游摘要未返回具体积分数值'}</span></div>
+        </div>`;
+      }).join('');
+    }).join('');
+    return `<div class="usage-section">
+      <div class="usage-section-head">
+        <div><h3>积分 / 额度详情</h3><div class="sub">来自豆包账号当前套餐与额度详情</div></div>
+        <div class="row" style="gap:6px">${statusBadge}${trialBadge}</div>
+      </div>
+      ${heroHtml}
+      <div class="quota-plan"><div><b>${planTitle}</b>${planMeta ? '<span>' + planMeta + '</span>' : ''}</div><span class="muted small">${esc(period)}</span></div>
+      ${balanceItemsHtml}
+      ${quotaCards || '<div class="empty" style="padding:14px">上游暂无额度分组数据</div>'}
+    </div>` + usageCheckinHtml(checkin, account);
+  }
+
+  function usageCheckinHtml(checkin, account) {
+    if (!checkin) return '';
+    if (!checkin.ok) {
+      return `<div class="usage-section checkin-card">
+        <div class="usage-section-head"><div><h3>每日签到</h3><div class="sub">天天领额度 · 每日签到赠送活动额度</div></div><div class="row" style="gap:6px"><span class="badge">${checkin.noTask ? '无活动' : '不可用'}</span></div></div>
+        <div class="alert warn">${esc(checkin.error || '暂时无法读取签到状态')}</div>
+      </div>`;
+    }
+    const done = checkin.checkedInToday === true;
+    return `<div class="usage-section checkin-card">
+      <div class="usage-section-head">
+        <div><h3>每日签到</h3><div class="sub">天天领额度 · 每日签到赠送活动额度</div></div>
+        <div class="row" style="gap:6px">${done ? '<span class="badge ok">今日已签到</span>' : '<span class="badge warn">今日未签到</span>'}</div>
+      </div>
+      <div class="usage-kpis">
+        <div class="usage-kpi"><div class="k">今日状态</div><div class="v">${done ? '已签到' : '未签到'}</div></div>
+        <div class="usage-kpi"><div class="k">本次奖励</div><div class="v">${fmtInt(checkin.rewardAmount)}<small> 额度</small></div></div>
+        <div class="usage-kpi"><div class="k">连续签到</div><div class="v">${fmtInt(checkin.continuousDays)}<small> 天</small></div></div>
+        <div class="usage-kpi"><div class="k">累计签到奖励</div><div class="v">${fmtInt(checkin.totalRewardAmount)}</div></div>
+      </div>
+      <div class="checkin-actions">
+        <span class="muted small">${checkin.lastCheckinDate ? '上次签到：' + esc(checkin.lastCheckinDate) : '暂无签到记录'}</span>
+        <button class="btn ${done ? '' : 'primary'} sm" type="button" id="usageCheckinBtn" ${done ? 'disabled' : ''}>${done ? '今日已签到' : '立即签到 +' + fmtInt(checkin.rewardAmount)}</button>
+      </div>
+    </div>`;
+  }
+
+  function usageTokenHtml(usage, stats) {
+    const totals = usage?.totals || {};
+    const daily = (Array.isArray(usage?.daily) ? usage.daily : []).slice().reverse().slice(0, 7);
+    const recent = (Array.isArray(usage?.recent) ? usage.recent : []).slice(0, 10);
+    const dailyRows = daily.length ? daily.map((d) => `<tr><td>${esc(d.date)}</td><td>${fmtInt(d.requests)}</td><td>${fmtInt(d.promptTokens)}</td><td>${fmtInt(d.completionTokens)}</td><td><b>${fmtInt(d.totalTokens)}</b></td></tr>`).join('')
+      : '<tr><td colspan="5" class="empty" style="padding:14px">暂无按日记录</td></tr>';
+    const recentRows = recent.length ? recent.map((r) => `<tr><td>${esc(fmtTime(r.at))}</td><td>${esc(r.model || '—')}</td><td>${fmtInt(r.promptTokens)}</td><td>${fmtInt(r.completionTokens)}</td><td><b>${fmtInt(r.totalTokens)}</b></td><td>${esc(fmtDuration(r.durationMs))}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="empty" style="padding:14px">暂无调用记录，等下一次请求完成后会自动累计</td></tr>';
+    return `<div class="usage-section">
+      <div class="usage-section-head">
+        <div><h3>Token 消耗</h3><div class="sub">按账号累计的成功请求；上游不返回精确 usage，以下为文本长度估算</div></div>
+        <span class="badge">估算</span>
+      </div>
+      <div class="usage-kpis">
+        <div class="usage-kpi"><div class="k">成功请求</div><div class="v">${fmtInt(totals.requests)}<small> 次</small></div></div>
+        <div class="usage-kpi"><div class="k">输入 Token</div><div class="v">${fmtInt(totals.promptTokens)}</div></div>
+        <div class="usage-kpi"><div class="k">输出 Token</div><div class="v">${fmtInt(totals.completionTokens)}</div></div>
+        <div class="usage-kpi"><div class="k">合计 Token</div><div class="v">${fmtInt(totals.totalTokens)}</div></div>
+      </div>
+      <div class="muted small" style="margin-top:8px">最近使用：${esc(fmtTime(totals.lastUsedAt))}${totals.lastModel ? ' · 模型 ' + esc(totals.lastModel) : ''}${stats ? ' · 请求失败 ' + fmtInt(stats.failures || 0) + ' 次' : ''}</div>
+      <div style="margin-top:14px"><div class="usage-subtitle">近 7 天</div><div class="table-wrap"><table><thead><tr><th>日期</th><th>请求</th><th>输入</th><th>输出</th><th>合计</th></tr></thead><tbody>${dailyRows}</tbody></table></div></div>
+      <div style="margin-top:14px"><div class="usage-subtitle">最近调用</div><div class="table-wrap"><table><thead><tr><th>时间</th><th>模型</th><th>输入</th><th>输出</th><th>合计</th><th>耗时</th></tr></thead><tbody>${recentRows}</tbody></table></div></div>
+    </div>`;
+  }
+
+  function renderAccountUsage(data) {
+    const body = $('#accountUsageBody'); if (!body) return;
+    body.innerHTML = usageQuotaHtml(data.quota, data.checkin, data.account) + usageTokenHtml(data.usage, data.stats);
+  }
+
+  async function loadAccountUsage(id, { refresh = false } = {}) {
+    const body = $('#accountUsageBody'); if (!body) return;
+    body.innerHTML = '<div class="usage-loading"><span class="spinner"></span> ' + (refresh ? '正在刷新额度与签到状态…' : '正在读取本地缓存与 Token 统计…') + '</div>';
+    const btn = $('#accountUsageRefreshBtn'); if (btn) btn.disabled = true;
+    try {
+      const data = await api('/accounts/' + encodeURIComponent(id) + '/usage' + (refresh ? '?refresh=1' : ''));
+      if (usageDialogState.accountId !== id) return;
+      usageDialogState.data = data;
+      renderAccountUsage(data);
+    } catch (err) {
+      body.innerHTML = `<div class="alert danger">读取失败：${esc(String(err?.message || err))}</div>`;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function openAccountUsageDialog(account) {
+    usageDialogState.accountId = account.id;
+    usageDialogState.data = null;
+    $('#accountUsageTitle').textContent = '账号用量 · ' + account.label + (account.nickname && account.nickname !== account.label ? '（' + account.nickname + '）' : '');
+    $('#accountUsageFoot').textContent = 'Token 为网关按文本长度估算；签到仅在你手动确认后提交';
+    if (!accountUsageDialog.open) accountUsageDialog.showModal();
+    loadAccountUsage(account.id);
+  }
+  $('#accountUsageCloseBtn').addEventListener('click', () => accountUsageDialog.close());
+  $('#accountUsageDoneBtn').addEventListener('click', () => accountUsageDialog.close());
+  $('#accountUsageRefreshBtn').addEventListener('click', () => { if (usageDialogState.accountId) loadAccountUsage(usageDialogState.accountId, { refresh: true }); });
+  accountUsageDialog.addEventListener('close', () => { usageDialogState.accountId = ''; usageDialogState.data = null; });
+  accountUsageDialog.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('#usageCheckinBtn');
+    if (!btn || btn.disabled) return;
+    const id = usageDialogState.accountId;
+    if (!id) return;
+    if (!window.confirm('确认立即替该账号执行每日签到并领取额度吗？')) return;
+    const orig = btn.textContent;
+    btn.disabled = true; btn.textContent = '签到中…';
+    try {
+      const res = await api('/accounts/' + encodeURIComponent(id) + '/checkin', { method: 'POST', body: {} });
+      if (res.ok) {
+        const state = res.result?.state;
+        const amt = res.result?.rewardAmount;
+        toast(state === 'already' ? '今日已签到，无需重复领取' : ('签到成功' + (amt ? '，获得 ' + fmtInt(amt) + ' 额度' : '')));
+      } else {
+        toast(res.result?.error || '签到失败', true);
+      }
+      await loadAccountUsage(id, { refresh: true });
+    } catch (err) {
+      toast(String(err?.message || err || '签到失败'), true);
+      btn.disabled = false; btn.textContent = orig;
+    }
+  });
+
   // ---- QR login dialog ----
-  const qrState = { id: '', targetId: '', targetLabel: '', label: '', timer: null, active: false };
+  const qrState = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', timer: null, active: false };
+  const smsState = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', active: false, cooldownTimer: null, cooldownUntil: 0 };
+  function getLoginSurface() { return $('#qrSurface')?.value || 'mac-client'; }
+  function setLoginSurface(surface) {
+    const next = surface === 'windows-client' ? 'windows-client' : 'mac-client';
+    const input = $('#qrSurface'); if (input) input.value = next;
+    $$('#qrSurfaceSeg .seg-btn', qrDialog).forEach((b) => {
+      const on = b.dataset.surface === next;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    qrState.surface = next; smsState.surface = next;
+  }
+  let loginMode = 'qr';
   const qrDialog = $('#qrDialog');
   const qrLogoImg = $('#qrLogoImg');
   if (qrLogoImg) qrLogoImg.addEventListener('error', () => {
@@ -1477,9 +1896,34 @@ dcd doctor</div>
   function qrSetSteps(step) {
     const order = ['scan', 'confirm', 'done'];
     $$('.qr-step', qrDialog).forEach((el) => {
+      if (!el.dataset.step) return;
       const idx = order.indexOf(el.dataset.step), cur = order.indexOf(step);
       el.classList.toggle('active', idx === cur);
     });
+  }
+  function smsSetSteps(step) {
+    const order = ['send', 'verify', 'done'];
+    $$('[data-sms-step]', qrDialog).forEach((el) => {
+      const idx = order.indexOf(el.dataset.smsStep), cur = order.indexOf(step);
+      el.classList.toggle('active', idx === cur);
+    });
+  }
+  function setLoginMode(mode) {
+    loginMode = mode === 'sms' ? 'sms' : 'qr';
+    $$('#loginModeSeg .seg-btn', qrDialog).forEach((b) => {
+      const on = b.dataset.mode === loginMode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $('#qrSetupQr').classList.toggle('hidden', loginMode !== 'qr');
+    $('#smsSetup').classList.toggle('hidden', loginMode !== 'sms');
+    $('#qrSetupHint').textContent = loginMode === 'qr'
+      ? '使用豆包 App 扫一扫完成登录，按所选登录端生成独立身份并自动写入账号池；服务端保存登录态，浏览器不会接触 Cookie 明文。'
+      : '输入中国大陆手机号，接收短信验证码完成登录；按所选登录端生成独立身份并写入账号池，Cookie 只留存在服务端。';
+    if (!$('#qrStage').classList.contains('hidden') || !$('#smsStage').classList.contains('hidden')) return;
+    const target = qrState.targetId || smsState.targetId;
+    $('#qrTitle').textContent = (target ? '更新登录态 · ' + (qrState.targetLabel || smsState.targetLabel) : '')
+      || (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号');
   }
   function stopQrPolling() { if (qrState.timer) { clearTimeout(qrState.timer); qrState.timer = null; } }
   function qrReset() {
@@ -1548,6 +1992,109 @@ dcd doctor</div>
     const id = qrState.id; const active = qrState.active; stopQrPolling(); qrState.id = ''; qrState.active = false;
     if (id && active) { try { await api('/accounts/qr/' + encodeURIComponent(id), { method: 'DELETE' }); } catch {} }
   }
+  function stopSmsCooldown() {
+    if (smsState.cooldownTimer) { clearInterval(smsState.cooldownTimer); smsState.cooldownTimer = null; }
+    const btn = $('#smsResendBtn'); if (btn) { btn.disabled = false; btn.textContent = '重新发送验证码'; }
+  }
+  function tickSmsCooldown() {
+    const btn = $('#smsResendBtn'); if (!btn) return;
+    const left = Math.ceil((smsState.cooldownUntil - Date.now()) / 1000);
+    if (left > 0) { btn.disabled = true; btn.textContent = '重新发送验证码（' + left + 's）'; }
+    else { stopSmsCooldown(); }
+  }
+  function startSmsCooldown(seconds = 60) {
+    if (smsState.cooldownTimer) { clearInterval(smsState.cooldownTimer); smsState.cooldownTimer = null; }
+    smsState.cooldownUntil = Date.now() + seconds * 1000;
+    tickSmsCooldown();
+    if (smsState.cooldownUntil > Date.now()) smsState.cooldownTimer = setInterval(tickSmsCooldown, 1000);
+  }
+  function cancelActiveSms() {
+    stopSmsCooldown();
+    const id = smsState.id; const active = smsState.active;
+    smsState.id = ''; smsState.active = false; smsState.cooldownUntil = 0;
+    if (id && active) { try { api('/accounts/sms/' + encodeURIComponent(id), { method: 'DELETE' }).catch(() => {}); } catch {} }
+  }
+  function resetSmsStage() {
+    cancelActiveSms();
+    $('#smsStage').classList.add('hidden');
+    $('#smsCode').value = ''; $('#smsCode').disabled = false;
+    $('#smsVerifyBtn').disabled = false; $('#smsVerifyBtn').textContent = '验证并登录';
+    $('#smsResendBtn').disabled = false; $('#smsResendBtn').textContent = '重新发送验证码';
+  }
+  function smsApply(view) {
+    smsState.id = view.id || smsState.id;
+    const status = view.status || 'code_sent';
+    const text = $('#smsStatusText');
+    text.textContent = view.message || '验证码已发送';
+    if (status === 'confirmed') {
+      stopSmsCooldown(); smsState.active = false; smsState.id = ''; smsSetSteps('done');
+      $('#smsVerifyBtn').disabled = true; $('#smsVerifyBtn').textContent = '登录成功';
+      const label = view.account?.label || smsState.targetLabel || $('#qrLabel').value.trim() || '账号';
+      setTimeout(async () => { if (qrDialog.open) qrDialog.close(); toast('登录成功，已保存账号「' + label + '」'); await loadTab('accounts'); }, 700);
+      return;
+    }
+    if (status === 'code_sent') {
+      smsState.active = true; smsSetSteps('verify');
+      $('#smsCode').disabled = false; $('#smsCode').focus();
+      $('#smsVerifyBtn').disabled = false; $('#smsVerifyBtn').textContent = '验证并登录';
+      if (smsState.cooldownTimer || Date.now() < smsState.cooldownUntil) tickSmsCooldown();
+      return;
+    }
+    stopSmsCooldown(); smsState.active = false; smsState.id = '';
+    smsSetSteps('send');
+    $('#smsVerifyBtn').disabled = true; $('#smsVerifyBtn').textContent = '验证并登录';
+    $('#smsResendBtn').disabled = false; $('#smsResendBtn').textContent = '重新发送验证码';
+    toast(view.message || '验证码登录失败，请重新发送', true);
+  }
+  async function startSmsSession(payload) {
+    cancelActiveSms();
+    payload = { ...payload, surface: payload.surface || smsState.surface || getLoginSurface() };
+    smsState.surface = payload.surface;
+    smsState.active = true; smsState.id = '';
+    smsState.label = payload.label || ''; smsState.targetId = payload.accountId || ''; smsState.targetLabel = payload.label || ''; smsState.mobileRaw = payload.mobile || '';
+    $('#qrSetup').classList.add('hidden'); $('#qrStage').classList.add('hidden'); $('#smsStage').classList.remove('hidden');
+    $('#qrTitle').textContent = payload.accountId ? '手机号登录更新账号 · ' + (payload.label || '') : '手机号登录豆包账号';
+    $('#smsStatusText').textContent = '正在发送验证码…'; $('#smsCode').value = ''; $('#smsCode').disabled = true;
+    $('#smsVerifyBtn').disabled = true; $('#smsVerifyBtn').textContent = '验证并登录';
+    $('#smsResendBtn').disabled = true; $('#smsResendBtn').textContent = '重新发送验证码';
+    smsSetSteps('send');
+    try {
+      const view = await api('/accounts/sms', { method: 'POST', body: payload });
+      smsApply(view);
+      if (view.status === 'code_sent') startSmsCooldown(60);
+    } catch (err) {
+      smsState.active = false; smsState.id = '';
+      $('#smsStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden'); setLoginMode('sms');
+      toast(String(err?.message || err), true);
+    }
+  }
+  async function verifySmsSession() {
+    const id = smsState.id;
+    if (!id) { toast('请先发送验证码', true); return; }
+    const code = $('#smsCode').value.replace(/\s+/g, '');
+    if (!/^\d{4,8}$/.test(code)) { toast('请输入正确的短信验证码', true); $('#smsCode').focus(); return; }
+    const btn = $('#smsVerifyBtn'); btn.disabled = true; btn.textContent = '验证中…';
+    try {
+      const view = await api('/accounts/sms/' + encodeURIComponent(id) + '/verify', { method: 'POST', body: { code } });
+      smsApply(view);
+    } catch (err) {
+      toast(String(err?.message || err), true);
+      btn.disabled = false; btn.textContent = '验证并登录';
+      $('#smsCode').focus(); $('#smsCode').select();
+    }
+  }
+  function openSmsSetup({ accountId = '', label = '', surface = '' } = {}) {
+    cancelActiveQr(); qrReset(); resetSmsStage();
+    setLoginSurface(surface || getLoginSurface());
+    qrState.targetId = accountId; qrState.targetLabel = label; qrState.label = label;
+    smsState.targetId = accountId; smsState.targetLabel = label; smsState.label = label;
+    $('#qrStage').classList.add('hidden'); $('#smsStage').classList.add('hidden');
+    $('#qrSetup').classList.remove('hidden');
+    $('#qrLabel').value = label || '';
+    setLoginMode('sms');
+    $('#qrTitle').textContent = accountId ? '手机号登录更新账号 · ' + label : '手机号登录豆包账号';
+    $('#smsMobile').focus();
+  }
   function qrApply(view) {
     qrState.id = view.id || qrState.id;
     const badge = $('#qrStatusBadge'), text = $('#qrStatusText'), mask = $('#qrMask'), loading = $('#qrLoading'), img = $('#qrImage');
@@ -1592,9 +2139,12 @@ dcd doctor</div>
   }
   async function startQrSession(payload) {
     stopQrPolling();
+    cancelActiveSms();
+    payload = { ...payload, surface: payload.surface || qrState.surface || getLoginSurface() };
+    qrState.surface = payload.surface;
     if (qrState.id && qrState.active) { const old = qrState.id; qrState.id = ''; api('/accounts/qr/' + encodeURIComponent(old), { method: 'DELETE' }).catch(() => {}); }
     qrState.active = true;
-    $('#qrSetup').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
+    $('#qrSetup').classList.add('hidden'); $('#smsStage').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
     $('#qrMask').classList.add('hidden'); $('#qrLoading').classList.remove('hidden'); $('#qrRegenerateBtn').style.display = 'none';
     $('#qrStatusBadge').className = 'status-pill waiting'; $('#qrStatusBadge').textContent = '生成中'; $('#qrStatusText').textContent = '正在获取二维码…';
     $('#qrImage').removeAttribute('src'); clearQrCanvas(); qrSetSteps('scan');
@@ -1608,18 +2158,23 @@ dcd doctor</div>
       $('#qrRegenerateBtn').style.display = 'inline';
     }
   }
-  function openQrDialog({ accountId = '', label = '' } = {}) {
-    cancelActiveQr();
+  function openQrDialog({ accountId = '', label = '', surface = '', profile = '' } = {}) {
+    cancelActiveQr(); resetSmsStage();
+    const inferred = surface || (profile === 'desktop' ? 'windows-client' : 'mac-client');
+    setLoginSurface(inferred);
     qrState.targetId = accountId; qrState.targetLabel = label; qrState.label = label;
+    smsState.targetId = accountId; smsState.targetLabel = label; smsState.label = label;
+    $('#smsMobile').value = '';
     $('#qrTitle').textContent = accountId ? '扫码更新登录态 · ' + label : '扫码登录豆包账号';
-    $('#qrSetup').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
+    $('#qrSetup').classList.add('hidden'); $('#smsStage').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
     $('#qrManualBtn').textContent = accountId ? '改用 Cookie 手动更新' : '改用 Cookie 手动导入';
     if (!qrDialog.open) qrDialog.showModal();
     if (accountId) {
-      startQrSession({ accountId, label, enabled: true });
+      startQrSession({ accountId, label, enabled: true, surface: getLoginSurface() });
     } else {
       qrReset();
       $('#qrStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden');
+      setLoginMode('qr');
       $('#qrTitle').textContent = '扫码登录豆包账号';
       $('#qrLabel').value = '';
       $('#qrLabel').focus();
@@ -1628,18 +2183,65 @@ dcd doctor</div>
   $('#qrStartBtn').addEventListener('click', () => {
     const label = $('#qrLabel').value.trim(); qrState.label = label;
     $('#qrLabel').value = label;
-    startQrSession({ label, enabled: true });
+    startQrSession({ label, enabled: true, surface: getLoginSurface() });
+  });
+  $('#qrSurfaceSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-surface]'); if (!btn) return;
+    setLoginSurface(btn.dataset.surface);
+  });
+  $('#loginModeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mode]'); if (!btn) return;
+    setLoginMode(btn.dataset.mode);
+    $('#qrTitle').textContent = (qrState.targetId || smsState.targetId)
+      ? (loginMode === 'qr' ? '扫码更新登录态 · ' : '手机号登录更新账号 · ') + (qrState.targetLabel || smsState.targetLabel)
+      : (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号');
+    if (loginMode === 'sms') $('#smsMobile').focus(); else $('#qrLabel').focus();
+  });
+  $('#smsSendBtn').addEventListener('click', async () => {
+    const mobile = $('#smsMobile').value.trim();
+    const label = $('#qrLabel').value.trim();
+    if (!/^(\+?86[\s-]?)?1\d{10}$/.test(mobile.replace(/[\s-]/g, ''))) {
+      toast('请输入正确的中国大陆 11 位手机号', true); $('#smsMobile').focus(); return;
+    }
+    const btn = $('#smsSendBtn'); btn.disabled = true; btn.textContent = '发送中…';
+    const payload = { label, mobile, enabled: true };
+    if (smsState.targetId) payload.accountId = smsState.targetId;
+    try { await startSmsSession(payload); }
+    finally { btn.disabled = false; btn.textContent = '发送验证码'; }
+  });
+  $('#smsVerifyBtn').addEventListener('click', verifySmsSession);
+  $('#smsCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); verifySmsSession(); } });
+  $('#smsResendBtn').addEventListener('click', async () => {
+    const mobile = smsState.mobileRaw || $('#smsMobile').value.trim();
+    if (!mobile) { toast('请先填写手机号', true); return; }
+    const payload = { label: smsState.label || $('#qrLabel').value.trim(), mobile, enabled: true };
+    if (smsState.targetId) payload.accountId = smsState.targetId;
+    $('#smsResendBtn').disabled = true; $('#smsResendBtn').textContent = '发送中…';
+    await startSmsSession(payload);
+  });
+  $('#smsBackBtn').addEventListener('click', () => {
+    const targetId = smsState.targetId, targetLabel = smsState.targetLabel;
+    resetSmsStage();
+    $('#smsStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden');
+    $('#qrTitle').textContent = targetId ? '手机号登录更新账号 · ' + targetLabel : '手机号登录豆包账号';
+    setLoginMode('sms');
+    $('#smsMobile').focus();
+  });
+  $('#qrUseSmsBtn').addEventListener('click', () => {
+    const targetId = qrState.targetId || '';
+    const targetLabel = qrState.targetLabel || qrState.label || $('#qrLabel').value.trim();
+    openSmsSetup({ accountId: targetId, label: targetLabel, surface: getLoginSurface() });
   });
   $('#qrRefreshBtn').addEventListener('click', () => {
-    if (qrState.targetId) startQrSession({ accountId: qrState.targetId, label: qrState.targetLabel, enabled: true });
-    else startQrSession({ label: qrState.label || $('#qrLabel').value.trim(), enabled: true });
+    if (qrState.targetId) startQrSession({ accountId: qrState.targetId, label: qrState.targetLabel, enabled: true, surface: qrState.surface || getLoginSurface() });
+    else startQrSession({ label: qrState.label || $('#qrLabel').value.trim(), enabled: true, surface: qrState.surface || getLoginSurface() });
   });
   $('#qrRegenerateBtn').addEventListener('click', () => {
-    if (qrState.targetId) startQrSession({ accountId: qrState.targetId, label: qrState.targetLabel, enabled: true });
-    else startQrSession({ label: qrState.label || $('#qrLabel').value.trim(), enabled: true });
+    if (qrState.targetId) startQrSession({ accountId: qrState.targetId, label: qrState.targetLabel, enabled: true, surface: qrState.surface || getLoginSurface() });
+    else startQrSession({ label: qrState.label || $('#qrLabel').value.trim(), enabled: true, surface: qrState.surface || getLoginSurface() });
   });
   function closeQrDialog() {
-    cancelActiveQr(); qrReset();
+    cancelActiveQr(); cancelActiveSms(); qrReset();
     if (qrDialog.open) qrDialog.close();
   }
   $('#qrCloseBtn').addEventListener('click', closeQrDialog);

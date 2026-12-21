@@ -104,7 +104,7 @@ test('限流冷却台账：按 accountId 隔离读写与清理', () => {
   assert.ok(isProfileBlocked('desktop', { file, accountId: 'acc_a' }));
   assert.equal(isProfileBlocked('desktop', { file, accountId: 'acc_b' }), null);
   assert.equal(isProfileBlocked('desktop', { file }), null);
-  assert.equal(clearCooldownEntry('acc_a:desktop', { file }), true);
+  assert.equal(clearCooldownEntry('acc_a:*', { file }), true);
   assert.equal(isProfileBlocked('desktop', { file, accountId: 'acc_a' }), null);
   markProfileRateLimited('mac', { kind: 'rate_limit', code: '429' }, { file, accountId: 'acc_b' });
   markProfileRateLimited('desktop', { kind: 'rate_limit', code: '429' }, { file });

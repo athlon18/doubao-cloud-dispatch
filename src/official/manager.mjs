@@ -5,7 +5,6 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { compareVersions, isNewerVersion, normalizeVersion } from './version.mjs';
 import { DEFAULT_LOCK_FILE } from './config.mjs';
-import { checkHeadlessDeviceOnline } from './online.mjs';
 
 export function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -362,13 +361,6 @@ export async function checkOnline(account, config, {
   const check = account.onlineCheck || { type: 'none' };
   if (check.type === 'none') return { status: 'SKIPPED', detail: 'online check disabled' };
   if (check.type === 'log-heartbeat') return heartbeatOnline(account, { rows, now, readTail });
-  if (check.type === 'headless-device') {
-    try {
-      return await checkHeadlessDeviceOnline(account, { fetchImpl, nowMs: now.getTime() });
-    } catch (error) {
-      return { status: 'UNKNOWN', detail: `headless online check failed: ${String(error?.message || error).slice(0, 220)}` };
-    }
-  }
   return { status: 'UNKNOWN', detail: `unsupported online check: ${check.type}` };
 }
 

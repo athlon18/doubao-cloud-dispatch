@@ -23,7 +23,9 @@
     "gateway": "node bin/doubao-cloud-gateway.mjs",
     "test": "node --test test/cloud-*.test.mjs test/official-*.test.mjs",
     "test:live": "DCD_LIVE=1 node --test test/live.test.mjs",
-    "fetch-sdk": "node scripts/fetch-sdk.mjs"
+    "fetch-sdk": "node scripts/fetch-sdk.mjs",
+    "check:version": "node scripts/check-version-drift.mjs",
+    "check:legacy": "node scripts/check-legacy-requests.mjs"
   },
   "engines": {
     "node": ">=22"

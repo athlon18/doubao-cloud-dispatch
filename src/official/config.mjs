@@ -63,24 +63,6 @@ function normalizeOnlineCheck(raw, name, { configHome, dataRoot }) {
   if (!raw) return { type: 'none' };
   const type = String(raw.type || 'none');
   if (type === 'none') return { type };
-  if (type === 'headless-device') {
-    const sessionFile = raw.sessionFile
-      ? path.resolve(String(raw.sessionFile))
-      : path.join(configHome, 'doubao-cli', 'headless', 'session.json');
-    const deviceId = raw.deviceId === undefined || raw.deviceId === null ? '' : String(raw.deviceId).trim();
-    const deviceName = raw.deviceName ? String(raw.deviceName).trim() : '';
-    if (!deviceId && !deviceName) {
-      throw new Error(`official-cli account "${name}": onlineCheck.headless-device requires deviceId or deviceName`);
-    }
-    return {
-      type,
-      sessionFile,
-      deviceId,
-      deviceName,
-      aid: String(raw.aid || '1044603'),
-      timeoutMs: Number(raw.timeoutMs ?? 20000),
-    };
-  }
   if (type === 'log-heartbeat') {
     return {
       type,

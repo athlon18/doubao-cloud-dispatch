@@ -141,48 +141,6 @@ test('log-heartbeat online check parses timestamp, stale age and missing line', 
   assert.equal((await checkOnline(account, config, { rows, now })).status, 'UNKNOWN');
 });
 
-test('headless-device online check uses built-in request and session cookies', async () => {
-  const root = tempDir();
-  const sessionFile = path.join(root, '.config', 'doubao-cli', 'headless', 'session.json');
-  fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
-  fs.writeFileSync(sessionFile, JSON.stringify({
-    cookies: [
-      { name: 'sessionid', value: 'abc123', domain: 'www.doubao.com' },
-      { name: 'expired', value: 'x', domain: 'doubao.com', expires: 1 },
-    ],
-    device: { web_id: '111', device_id: '222' },
-  }));
-  const account = normalizeAccount({
-    name: 'main', user: 'root', home: root, cli: '/bin/true',
-    packageDir: '/tmp/pkg/node_modules/@bytedance/doubao-cli', npmPrefix: '/tmp/pkg',
-    onlineCheck: { type: 'headless-device', deviceId: '999', deviceName: 'Jarvis' },
-  });
-  assert.equal(account.onlineCheck.sessionFile, sessionFile);
-  const config = { nodeBin: path.dirname(process.execPath) };
-  const makeFetch = (payload, status = 200) => async (url, init) => {
-    makeFetch.calls.push({ url, init });
-    return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
-  };
-  makeFetch.calls = [];
-  const online = await checkOnline(account, config, {
-    fetchImpl: makeFetch({ data: { devices: [{ device_id: '999', device_name: 'Jarvis', is_online: true }] } }),
-  });
-  assert.equal(online.status, 'ONLINE');
-  assert.match(makeFetch.calls[0].url, /\/alice\/dispatch\/all_devices\?/);
-  assert.match(makeFetch.calls[0].url, /device_platform=web/);
-  assert.match(makeFetch.calls[0].init.headers.cookie, /sessionid=abc123/);
-  assert.doesNotMatch(makeFetch.calls[0].init.headers.cookie, /expired=/);
-  const offline = await checkOnline(account, config, {
-    fetchImpl: makeFetch({ data: { devices: [{ device_id: '999', is_online: false }] } }),
-  });
-  assert.equal(offline.status, 'OFFLINE');
-  const missing = await checkOnline(account, config, { fetchImpl: makeFetch({ data: { devices: [] } }) });
-  assert.equal(missing.status, 'UNKNOWN');
-  const rejected = await checkOnline(account, config, { fetchImpl: makeFetch({}, 401) });
-  assert.equal(rejected.status, 'UNKNOWN');
-  assert.match(rejected.detail, /session rejected/);
-});
-
 test('evaluateGuard respects busy defer, offline threshold and restart cooldown', () => {
   const account = { restartCooldownSec: 60, offlineThreshold: 2, unknownThreshold: 6 };
   const healthy = { statusOn: true, daemonAlive: true, workerAlive: true };

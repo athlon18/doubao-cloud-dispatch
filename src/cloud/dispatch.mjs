@@ -1,9 +1,10 @@
 // 发起云会话派单：签名 → POST /chat/completion → 读 SSE → 聚合成结果
 import crypto from 'node:crypto';
-import { createSigner, DEFAULT_UA } from './signer.mjs';
+import { createSigner, DEFAULT_UA, MAC_UA } from './signer.mjs';
 import { loadCookies, normalizeCookieInput } from './cookies.mjs';
-import { buildPayload, buildQuery } from './protocol.mjs';
-import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
+import { buildPayload, buildQuery, buildSamanthaPayload, buildSamanthaQuery, buildSamanthaHeaders } from './protocol.mjs';
+import { resolveSamanthaRuntimeVersionInfo } from './samantha-runtime.mjs';
+import { SseParser, ReplyAccumulator, SamanthaAccumulator, findStreamError } from './sse.mjs';
 import { redactSensitiveText } from './redact.mjs';
 
 export const BASE_URL = 'https://www.doubao.com';
@@ -81,7 +82,7 @@ export async function listDevices({ cookies, signer, queryOptions, fetchImpl = g
  * @param {object|string} [args.cookies] cookie 对象 / 原始 cookie 串；省略则读 DCD_COOKIE_FILE / 默认位置
  * @param {object} [args.signer] createSigner() 的返回值；省略则内部创建并关闭（批量调用时建议复用）
  * @param {object} [args.queryOptions] buildQuery 的覆盖项
- * @param {number} [args.timeoutMs=600000] 整体超时
+ * @param {number} [args.timeoutMs=600000] 整体超时；0 表示不超时
  * @param {boolean} [args.captureRaw=false] 结果里附带原始 SSE 文本
  * @param {(ev: {event: string, data: any, state: object}) => void} [args.onEvent] 实时事件回调（可用于流式打印）
  */
@@ -97,6 +98,7 @@ export async function dispatch({
   fetchImpl = globalThis.fetch,
   baseUrl = BASE_URL,
   onEvent,
+  useSamanthaChat = false,
   ...rest
 } = {}) {
   if (!text || !String(text).trim()) throw new Error('dispatch: text is required');
@@ -106,18 +108,35 @@ export async function dispatch({
     ...(payloadOptions || {}),
   };
   const macProfile = ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase());
+  const accountIdentity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  const identityPlatform = String(accountIdentity.platform || '').toLowerCase();
+  const effectiveMac = macProfile || identityPlatform === 'macos' || identityPlatform === 'mac';
+  const samantha = useSamanthaChat === true || opts.useSamanthaChat === true;
+  const signerPlatform = effectiveMac ? 'mac' : 'windows';
   const cookieHeader = cookieHeaderOf(cookies, process.env);
   let ownSigner = false;
-  if (!signer || (macProfile && signer.platform !== 'mac')) {
-    signer = await createSigner(macProfile ? { platform: 'mac' } : {});
-    ownSigner = true;
+  if (!samantha) {
+    const signerMismatch = Boolean(signer && (
+      (signer.platform && signer.platform !== signerPlatform)
+      || (accountIdentity.userAgent && signer.ua && signer.ua !== accountIdentity.userAgent)
+    ));
+    if (!signer || signerMismatch) {
+      signer = await createSigner({
+        platform: signerPlatform,
+        ...(accountIdentity.userAgent ? { ua: accountIdentity.userAgent } : {}),
+      });
+      ownSigner = true;
+    }
   }
 
   const startedAt = Date.now();
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new Error('dcd-timeout')), timeoutMs);
-  const acc = new ReplyAccumulator();
+  const timer = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+    ? setTimeout(() => ac.abort(new Error('dcd-timeout')), Number(timeoutMs))
+    : null;
+  const acc = samantha ? new SamanthaAccumulator() : new ReplyAccumulator();
   let raw = '';
+  let earlyStopped = false;
   let status = 0;
   let signedUrl = '';
   const state = acc.state;
@@ -129,33 +148,54 @@ export async function dispatch({
   };
 
   try {
-    const payload = buildPayload(text, opts);
-    const body = JSON.stringify(payload);
-    const q = new URLSearchParams(buildQuery(opts)).toString();
-    const signed = await signer.sign('/chat/completion?' + q, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body,
-    });
-    signedUrl = signed.url;
-    if (!/[?&]a_bogus=/.test(signedUrl)) throw new Error('dispatch: signer did not append a_bogus');
+    let body;
+    let targetUrl;
+    let requestHeaders;
+    let samanthaRuntimeInfo = null;
+    if (samantha) {
+      // 普通聊天通道：与官方 Mac 客户端页面一致，不签 a_bogus。
+      body = JSON.stringify(buildSamanthaPayload(text, opts));
+      samanthaRuntimeInfo = resolveSamanthaRuntimeVersionInfo({
+        explicit: opts.samanthaRuntimeVersion,
+        identity: opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {},
+        env: opts.env || process.env,
+      });
+      const q = new URLSearchParams(buildSamanthaQuery(opts)).toString();
+      signedUrl = String(baseUrl).replace(/\/$/, '') + '/samantha/chat/completion?' + q;
+      targetUrl = signedUrl;
+      requestHeaders = {
+        ...buildSamanthaHeaders({ ...opts, accountIdentity, clientProfile: effectiveMac ? 'mac' : opts.clientProfile }),
+        cookie: cookieHeader,
+      };
+    } else {
+      const payload = buildPayload(text, opts);
+      body = JSON.stringify(payload);
+      const q = new URLSearchParams(buildQuery(opts)).toString();
+      const signed = await signer.sign('/chat/completion?' + q, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+      signedUrl = signed.url;
+      if (!/[?&]a_bogus=/.test(signedUrl)) throw new Error('dispatch: signer did not append a_bogus');
 
-    const targetUrl = absoluteUrl(signedUrl, baseUrl);
-    const requestHeaders = macProfile ? {
-      'content-type': 'application/json; encoding=utf-8',
-      'agw-js-conv': 'str',
-      'user-agent': signer.ua || DEFAULT_UA,
-      cookie: cookieHeader,
-      accept: 'text/event-stream',
-    } : {
-      'content-type': 'application/json',
-      'agw-js-conv': 'str, str',
-      'user-agent': signer.ua || DEFAULT_UA,
-      cookie: cookieHeader,
-      referer: 'chrome://doubao-chat/',
-      'x-flow-trace': crypto.randomUUID(),
-      accept: 'text/event-stream',
-    };
+      targetUrl = absoluteUrl(signedUrl, baseUrl);
+      requestHeaders = effectiveMac ? {
+        'content-type': 'application/json; encoding=utf-8',
+        'agw-js-conv': 'str',
+        'user-agent': signer.ua || DEFAULT_UA,
+        cookie: cookieHeader,
+        accept: 'text/event-stream',
+      } : {
+        'content-type': 'application/json',
+        'agw-js-conv': 'str, str',
+        'user-agent': signer.ua || DEFAULT_UA,
+        cookie: cookieHeader,
+        referer: 'chrome://doubao-chat/',
+        'x-flow-trace': crypto.randomUUID(),
+        accept: 'text/event-stream',
+      };
+    }
     const resp = await fetchImpl(targetUrl, {
       method: 'POST',
       headers: requestHeaders,
@@ -168,13 +208,16 @@ export async function dispatch({
       throw new DcdHttpError(status, errBody, targetUrl, resp.headers);
     }
 
+    let streamErrorSeen = false;
     const parser = new SseParser((ev) => {
       acc.consume(ev);
+      if (ev.event === 'STREAM_ERROR' || acc.state.streamError) streamErrorSeen = true;
       emit(ev);
     });
     const decoder = new TextDecoder('utf-8');
     if (resp.body && typeof resp.body.getReader === 'function') {
       const reader = resp.body.getReader();
+      let finishedEarly = false;
       try {
         while (true) {
           const { value, done } = await reader.read();
@@ -182,6 +225,16 @@ export async function dispatch({
           const chunk = decoder.decode(value, { stream: true });
           raw += chunk;
           parser.push(chunk);
+          // 有些账号/设备的上游在 SSE_REPLY_END(2/3) 或 STREAM_ERROR 之后不会主动断开 HTTP 连接，
+          // 继续等 EOF 会把已完成/已失败的请求无限挂起（timeoutMs=0 时尤其明显）。
+          if (acc.state.done || streamErrorSeen) { finishedEarly = true; break; }
+        }
+        if (finishedEarly) {
+          // 不 await cancel：Node/undici 对半开连接调用 reader.cancel() 可能长时间不 resolve，
+          // 直接 abort 底层请求并异步取消读取即可立即返回。
+          earlyStopped = true;
+          try { ac.abort(new Error('dispatch-complete')); } catch { /* ignore */ }
+          try { const p = reader.cancel(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch { /* 上游连接可能已被对端关闭 */ }
         }
       } catch (e) {
         if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, state);
@@ -189,8 +242,10 @@ export async function dispatch({
       } finally {
         try { reader.releaseLock?.(); } catch { /* ignore */ }
       }
-      const tail = decoder.decode();
-      if (tail) { raw += tail; parser.push(tail); }
+      if (!finishedEarly) {
+        const tail = decoder.decode();
+        if (tail) { raw += tail; parser.push(tail); }
+      }
     } else {
       // 某些 fetch 实现没有流式 body：退化为整段读取
       const whole = await resp.text();
@@ -199,22 +254,47 @@ export async function dispatch({
     }
     parser.end();
 
-    if (!state.events.SSE_ACK) {
-      const streamErr = findStreamError(raw);
-      if (streamErr) {
-        const err = new Error(`dispatch: stream error ${streamErr.code}: ${redactSensitiveText(streamErr.message)}; status=${status} body=${redactSensitiveText(String(raw).slice(0, 500))}`);
-        err.code = streamErr.code;
+    if (samantha) {
+      const se = state.streamError;
+      if (se || streamErrorSeen) {
+        const detail = se
+          ? `dispatch: stream error ${se.code ?? 'unknown'}: ${redactSensitiveText(String(se.raw || se.message || '').slice(0, 4000))}`
+          : `dispatch: upstream returned STREAM_ERROR without error detail; status=${status} body=${redactSensitiveText(String(raw).slice(0, 500))}`;
+        const err = new Error(detail);
+        if (se?.code) err.code = se.code;
         err.status = status;
         throw err;
       }
-      throw new Error('dispatch: response had no SSE_ACK (not a valid completion stream); status=' + status + ' body=' + redactSensitiveText(String(raw).slice(0, 500)));
+      if (!state.done && !state.text) {
+        throw new Error('dispatch: samantha response had no message text; status=' + status + ' body=' + redactSensitiveText(String(raw).slice(0, 500)));
+      }
+    } else {
+      const streamErr = findStreamError(raw);
+      if (streamErrorSeen || (!state.events.SSE_ACK && streamErr)) {
+        if (streamErr) {
+          const err = new Error(`dispatch: stream error ${streamErr.code}: ${redactSensitiveText(streamErr.message)}; status=${status} body=${redactSensitiveText(String(raw).slice(0, 500))}`);
+          err.code = streamErr.code;
+          err.status = status;
+          throw err;
+        }
+        throw new Error('dispatch: upstream returned STREAM_ERROR without error detail; status=' + status + ' body=' + redactSensitiveText(String(raw).slice(0, 500)));
+      }
+      if (!state.events.SSE_ACK) {
+        throw new Error('dispatch: response had no SSE_ACK (not a valid completion stream); status=' + status + ' body=' + redactSensitiveText(String(raw).slice(0, 500)));
+      }
     }
 
     return {
       ok: true,
       status,
       durationMs: Date.now() - startedAt,
-      conversationId: state.conversationId,
+      transport: samantha ? 'samantha' : 'work',
+      conversationId: state.conversationId && state.conversationId !== '0' ? state.conversationId : '',
+      localConversationId: state.localConversationId || (samantha ? String(opts.localConversationId || '') : ''),
+      ...(samantha ? {
+        samanthaRuntimeVersion: samanthaRuntimeInfo?.version || '',
+        samanthaRuntimeVersionSource: samanthaRuntimeInfo?.source || '',
+      } : {}),
       sectionId: state.sectionId,
       questionId: state.questionId,
       localMessageId: state.localMessageId,
@@ -232,7 +312,7 @@ export async function dispatch({
     };
   } catch (e) {
     if (e instanceof DcdTimeoutError) throw e;
-    if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, state);
+    if (ac.signal.aborted && !earlyStopped) throw new DcdTimeoutError(timeoutMs, state);
     throw e;
   } finally {
     clearTimeout(timer);

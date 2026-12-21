@@ -120,11 +120,19 @@ function normalizeToolCalls(parsed) {
   }));
 }
 
-function usageObject() {
-  return { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 };
+function usageObject(usage) {
+  const u = usage && Number.isFinite(Number(usage.promptTokens)) ? usage : null;
+  return {
+    prompt_tokens: u ? Math.round(Number(u.promptTokens)) : 0,
+    completion_tokens: u ? Math.round(Number(u.completionTokens)) : 0,
+    total_tokens: u ? Math.round(Number(u.totalTokens || (Number(u.promptTokens) + Number(u.completionTokens)))) : 0,
+    prompt_chars: u ? Math.round(Number(u.promptChars || 0)) : 0,
+    completion_chars: u ? Math.round(Number(u.completionChars || 0)) : 0,
+    estimated: true,
+  };
 }
 
-export function buildChatCompletion({ id, model, parsed, created = Math.floor(Date.now() / 1000) }) {
+export function buildChatCompletion({ id, model, parsed, created = Math.floor(Date.now() / 1000), usage = null }) {
   const toolCalls = normalizeToolCalls(parsed);
   if (toolCalls.length) {
     return {
@@ -145,7 +153,7 @@ export function buildChatCompletion({ id, model, parsed, created = Math.floor(Da
         },
         finish_reason: 'tool_calls',
       }],
-      usage: usageObject(),
+      usage: usageObject(usage),
     };
   }
   return {
@@ -158,7 +166,7 @@ export function buildChatCompletion({ id, model, parsed, created = Math.floor(Da
       message: { role: 'assistant', content: parsed.text || '' },
       finish_reason: 'stop',
     }],
-    usage: usageObject(),
+    usage: usageObject(usage),
   };
 }
 
@@ -239,7 +247,7 @@ export function createChatStreamWriter(res, { id, model, created = Math.floor(Da
     toolCallEnd(_callIndex) {
       // Chat Completions has no per-tool-call stop event; finish_reason ends the turn.
     },
-    finish({ stopReason = 'stop' } = {}) {
+    finish({ stopReason = 'stop', usage = null } = {}) {
       if (finished) return;
       ensureStarted();
       finishReason = hasToolCalls || stopReason === 'tool_calls' ? 'tool_calls' : 'stop';
@@ -248,7 +256,7 @@ export function createChatStreamWriter(res, { id, model, created = Math.floor(Da
         choices: [{ index: 0, delta: {}, finish_reason: finishReason }],
       });
       if (includeUsage) {
-        writeChatChunk(res, { ...base, choices: [], usage: usageObject() });
+        writeChatChunk(res, { ...base, choices: [], usage: usageObject(usage) });
       }
       if (!res.writableEnded) res.write('data: [DONE]\n\n');
       finished = true;
@@ -274,15 +282,15 @@ export function emitChatToolCall(writer, callIndex, call) {
  * Stream a Chat Completions response using the standard `chat.completion.chunk`
  * data-only SSE format, ending with the `[DONE]` sentinel.
  */
-export function streamChatCompletion(res, { id, model, parsed, created = Math.floor(Date.now() / 1000), includeUsage = false }) {
+export function streamChatCompletion(res, { id, model, parsed, created = Math.floor(Date.now() / 1000), includeUsage = false, usage = null }) {
   const writer = createChatStreamWriter(res, { id, model, created, includeUsage });
   writer.start();
   if (parsed.type === 'tool_calls') {
     parsed.calls.forEach((call, index) => emitChatToolCall(writer, index, call));
-    writer.finish({ stopReason: 'tool_calls' });
+    writer.finish({ stopReason: 'tool_calls', usage });
   } else {
     writer.textDelta(parsed.text || '');
-    writer.finish({ stopReason: 'stop' });
+    writer.finish({ stopReason: 'stop', usage });
   }
 }
 

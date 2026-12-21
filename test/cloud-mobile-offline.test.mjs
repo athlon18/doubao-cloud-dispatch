@@ -125,7 +125,7 @@ test('dispatchWithFallback：桌面限流后走 iOS 脱机协议，不调用设�
   const res = await dispatchWithFallback({
     text: 'hello', conversationId: 'desktop-conv-should-not-leak', clientProfile: 'auto', fallbackProfiles: ['desktop', 'ios'],
     env: {}, rateLimitFile, now: 5000000, timeoutSec: 30,
-    dispatchImpl: async () => { throw new Error('STREAM_ERROR {"error_code":710022004,"decision":{"decision_type":"verify","source":"shark_admin"}}'); },
+    dispatchImpl: async () => { throw new Error('STREAM_ERROR {"error_code":710022002,"error_msg":"当前服务访问频繁，请稍后重试"}'); },
     offlineImpl: async (profile, args) => { offlineProfile = profile; assert.equal(args.conversationId, undefined); return { ok: true, profile, profileKind: 'mobile-offline', text: 'offline-ok', conversationId: 'conv-1' }; },
     bridgeImpl: async () => { bridgeCalls += 1; throw new Error('bridge must not be used'); },
   });
@@ -134,7 +134,7 @@ test('dispatchWithFallback：桌面限流后走 iOS 脱机协议，不调用设�
   assert.equal(res.profile, 'ios');
   assert.equal(res.profileKind, 'mobile-offline');
   assert.equal(res.text, 'offline-ok');
-  assert.equal(isProfileBlocked('desktop', { file: rateLimitFile, now: 5000000 }).code, 710022004);
+  assert.equal(isProfileBlocked('desktop', { file: rateLimitFile, now: 5000000 }).code, 710022002);
 });
 
 test('dispatchWithFallback：无脱机会话包且无桥时标记 offline_profile_missing，不冒充系统故障', async () => {
@@ -146,7 +146,7 @@ test('dispatchWithFallback：无脱机会话包且无桥时标记 offline_profil
     dispatchWithFallback({
       text: 'probe', clientProfile: 'auto', fallbackProfiles: ['desktop', 'ios', 'android'],
       env, rateLimitFile, noCooldown: true,
-      dispatchImpl: async () => { throw new Error('710022004 capacity_exceeded'); },
+      dispatchImpl: async () => { throw new Error('710022002 capacity_exceeded'); },
     }),
     (e) => {
       assert.equal(e instanceof CloudFailoverError, true);

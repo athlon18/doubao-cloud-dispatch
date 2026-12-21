@@ -7,6 +7,9 @@ import { modelExtraParamsFor } from './model-profiles.mjs';
 //   - ext.conversation_init_option（字符串）+ ext.general_task_param（deferred sandbox 版本）
 // 设备、客户端身份与路径全部通过 opts / 环境变量提供，仓库不内置任何实例信息。
 import crypto from 'node:crypto';
+import { DEFAULT_UA, MAC_UA } from './signer.mjs';
+import { CLIENT_SURFACES, LEGACY_MAC_CHANNEL, LEGACY_MAC_PC_VERSION } from './identity.mjs';
+import { resolveSamanthaRuntimeVersion, resolveWebTabId, readSamanthaVersionProfile } from './samantha-runtime.mjs';
 
 const uuid = () => crypto.randomUUID();
 const DEFAULT_WORKSPACE = 'C:\\Users\\User\\Doubao\\chats\\default';
@@ -26,8 +29,8 @@ export const DEFAULTS = {
   pcVersion: '2.40.20',
   chromiumVersion: '147.0.7727.149',
   runtimeVersion: '3.50.3',
-  desktopMacRuntimeVersion: '3.49.14',
-  desktopMacChannel: 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos',
+  desktopMacRuntimeVersion: '3.50.6',
+  desktopMacChannel: 'mac_official',
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
   reasoningEffort: 5,
@@ -41,12 +44,13 @@ function resolveSkillPaths(opts, env) {
 }
 
 export function resolveTarget(opts = {}, env = process.env) {
+  const identity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
   return {
     selectedDeviceId: String(opts.selectedDeviceId || env.DCD_DEVICE_ID || DEFAULTS.selectedDeviceId),
     selectedAppId: Number(opts.selectedAppId || env.DCD_APP_ID || DEFAULTS.selectedAppId),
-    clientAppId: Number(opts.clientAppId || env.DCD_CLIENT_APP_ID || DEFAULTS.clientAppId),
-    clientDeviceId: String(opts.clientDeviceId || env.DCD_CLIENT_DEVICE_ID || DEFAULTS.clientDeviceId),
-    clientIid: String(opts.clientIid || env.DCD_CLIENT_IID || ''),
+    clientAppId: Number(opts.clientAppId || identity.appId || env.DCD_CLIENT_APP_ID || DEFAULTS.clientAppId),
+    clientDeviceId: String(opts.clientDeviceId || identity.deviceId || env.DCD_CLIENT_DEVICE_ID || DEFAULTS.clientDeviceId),
+    clientIid: String(opts.clientIid || identity.iid || env.DCD_CLIENT_IID || ''),
     deviceName: opts.deviceName || env.DCD_DEVICE_NAME || DEFAULTS.deviceName,
     botId: opts.botId || env.DCD_BOT_ID || DEFAULTS.botId,
     modelItemKey: opts.modelItemKey || env.DCD_MODEL_KEY || DEFAULTS.modelItemKey,
@@ -254,6 +258,8 @@ export function buildQuery(opts = {}) {
   const clientProfile = opts.clientProfile ? normalizeClientProfile(opts.clientProfile) : 'desktop';
   if (isMobileProfile(clientProfile)) return buildMobileQuery(clientProfile, opts);
   const t = resolveTarget(opts);
+  const identity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  const fp = opts.fp || identity.fp || ('verify_' + t.clientDeviceId);
   if (clientProfile === 'mac') {
     // 以 2026-12-19 macOS Doubao 2.app Worklet SDK（LaunchService.init）为准：
     // params: aid/real_aid/device_id/version_code/language/device_platform/doubao_device_platform/
@@ -268,15 +274,15 @@ export function buildQuery(opts = {}) {
       device_platform: 'web',
       doubao_device_platform: 'desktop',
       runtime: 'web',
-      runtime_version: opts.runtimeVersion || process.env.DCD_DESKTOP_RUNTIME_VERSION || DEFAULTS.desktopMacRuntimeVersion,
-      pc_version: opts.pcVersion || DEFAULTS.pcVersion,
-      doubao_pc_version: opts.pcVersion || DEFAULTS.pcVersion,
-      chromium_version: opts.chromiumVersion || DEFAULTS.chromiumVersion,
-      channel: opts.channel || process.env.DCD_DESKTOP_CHANNEL || DEFAULTS.desktopMacChannel,
+      runtime_version: opts.runtimeVersion || identity.runtimeVersion || process.env.DCD_DESKTOP_RUNTIME_VERSION || DEFAULTS.desktopMacRuntimeVersion,
+      pc_version: opts.pcVersion || identity.pcVersion || CLIENT_SURFACES['mac-client'].pcVersion,
+      doubao_pc_version: opts.pcVersion || identity.pcVersion || CLIENT_SURFACES['mac-client'].pcVersion,
+      chromium_version: opts.chromiumVersion || identity.chromiumVersion || DEFAULTS.chromiumVersion,
+      channel: opts.channel || identity.channel || process.env.DCD_DESKTOP_CHANNEL || DEFAULTS.desktopMacChannel,
       client_platform: 'pc_client',
       ...(t.clientIid ? { iid: t.clientIid } : {}),
-      tea_uuid: t.clientDeviceId,
-      fp: 'verify_' + t.clientDeviceId,
+      tea_uuid: opts.teaUuid || identity.teaUuid || t.clientDeviceId,
+      fp,
       region: 'CN',
       sys_region: 'CN',
       samantha_web: '1',
@@ -284,39 +290,39 @@ export function buildQuery(opts = {}) {
       pkg_type: 'release_version',
       web_platform: 'desktop',
     };
-    if (opts.webId) q.web_id = opts.webId;
-    if (opts.msToken) q.msToken = opts.msToken;
+    q.web_id = opts.webId || identity.webId || t.clientDeviceId;
+    if (opts.msToken || identity.msToken) q.msToken = opts.msToken || identity.msToken;
     return q;
   }
   const q = {
     aid: String(t.clientAppId),
-    channel: 'win',
-    chromium_version: DEFAULTS.chromiumVersion,
+    channel: opts.channel || identity.channel || 'win',
+    chromium_version: opts.chromiumVersion || identity.chromiumVersion || DEFAULTS.chromiumVersion,
     client_platform: 'pc_client',
     device_id: t.clientDeviceId,
     device_platform: 'web',
     doubao_device_platform: 'desktop',
-    doubao_pc_version: DEFAULTS.pcVersion,
-    fp: 'verify_' + t.clientDeviceId,
+    doubao_pc_version: opts.pcVersion || identity.pcVersion || DEFAULTS.pcVersion,
+    fp,
     language: 'zh',
-    os: 'windows',
-    pc_version: DEFAULTS.pcVersion,
+    os: opts.os || identity.os || 'windows',
+    pc_version: opts.pcVersion || identity.pcVersion || DEFAULTS.pcVersion,
     pkg_type: 'release_version',
     real_aid: String(t.clientAppId),
     region: 'CN',
     runtime: 'web',
-    runtime_version: DEFAULTS.runtimeVersion,
+    runtime_version: opts.runtimeVersion || identity.runtimeVersion || DEFAULTS.runtimeVersion,
     samantha_web: '1',
     sys_region: 'CN',
-    tea_uuid: t.clientDeviceId,
+    tea_uuid: opts.teaUuid || identity.teaUuid || t.clientDeviceId,
     tz_name: 'Asia/Shanghai',
     'use-olympus-account': '1',
     version_code: DEFAULTS.versionCode,
-    web_id: t.clientDeviceId,
+    web_id: opts.webId || identity.webId || t.clientDeviceId,
     web_platform: 'desktop',
     web_tab_id: opts.webTabId || uuid(),
   };
-  if (opts.msToken) q.msToken = opts.msToken;
+  if (opts.msToken || identity.msToken) q.msToken = opts.msToken || identity.msToken;
   return q;
 }
 export function buildQueryEntries(opts = {}) {
@@ -325,3 +331,216 @@ export function buildQueryEntries(opts = {}) {
   return Object.entries(buildQuery(opts));
 }
 export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };
+
+// ---------------------------------------------------------------------------
+// 普通聊天（samantha）通道：官方 Mac 客户端普通对话实际使用的
+// POST /samantha/chat/completion 协议。
+// 依据（2026-12-21 官方 Mac 2.41.14 实机日志 + 内置 local_webcontents 复核）：
+//   - 普通聊天页为 chrome://doubao-chat/chat；内置 entry-main/main.js 中
+//     web_package_version=3.50.6，runtime_version()=3.50.6；实机前端日志同样上报
+//     runtime_version=3.50.6、pc_version/doubao_pc_version=2.41.14、channel=mac_official。
+//   - gecko flow_web_entries 的 2.22.3 是旧的 www.doubao.com/main 页面缓存；
+//     仅作为 legacy 兜底，不再作为主来源。
+//   - 实机公共 query 字段：version_code/language/device_platform/doubao_device_platform/
+//     aid/os/real_aid/pkg_type/device_id/pc_version/doubao_pc_version/tea_uuid/region/
+//     sys_region/samantha_web/web_platform/use-olympus-account/runtime/runtime_version/
+//     client_platform/chromium_version/channel/fp=verify_<deviceId>/web_tab_id；
+//     无 web_id / iid / tz_name；web_tab_id 在客户端重启后变化，是进程/标签页级。
+//   - 实机 UA：Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ... Chrome/147.0.0.0
+//     ... SamanthaDoubao/2.41.14；chromium_version 参数仍为完整 147.0.7727.149。
+//   - headers 显式传 content-type: application/json 与 Agw-Js-Conv: str，默认
+//     Accept: */*；不向聊天请求注入 x-flow-trace（仅显式 flowTrace 时附带）。
+//   - body 普通文本 content_type=2001、content=JSON.stringify({text})；2.41.14
+//     ai-views transformer 含 is_ai_playground/is_old_user/enable_commerce_credit，
+//     以及 evaluate_option:{web_ab_params:""}；need_create_conversation=!!local_conversation_id。
+//   - 仍不签 a_bogus（加签会触发 710022004 语义验证）。
+// ---------------------------------------------------------------------------
+export const SAMANTHA_DEFAULTS = {
+  runtimeVersion: '3.50.6',
+  contentText: 2001,
+  messageFrom: 5,
+  launchStage: 1,
+  memoryType: 1,
+};
+
+function samanthaLocalConversationId() {
+  return String(Date.now()) + String(crypto.randomInt(1000)).padStart(3, '0');
+}
+
+function samanthaLocalMessageId() {
+  return String(Date.now() + 1 + crypto.randomInt(1000));
+}
+
+export function buildSamanthaPayload(text, opts = {}) {
+  if (typeof text !== 'string' || !text.trim()) throw new Error('buildSamanthaPayload: text must be a non-empty string');
+  const conversationId = opts.conversationId && String(opts.conversationId) !== '0' ? String(opts.conversationId) : '';
+  const localConversationId = opts.localConversationId || samanthaLocalConversationId();
+  // 官方 transformMessageToSamanthaChatMessage: need_create_conversation = !!(e[0]?.local_conversation_id)
+  const create = opts.needCreateConversation != null ? opts.needCreateConversation === true : Boolean(localConversationId);
+  const localMessageId = opts.localMessageId || samanthaLocalMessageId();
+  const sectionId = opts.sectionId || opts.lastSectionId || '0';
+  const extraOption = opts.completionOption && typeof opts.completionOption === 'object' ? opts.completionOption : {};
+  const extraBody = opts.extraBody && typeof opts.extraBody === 'object' && !Array.isArray(opts.extraBody) ? opts.extraBody : {};
+  const eventId = opts.eventId != null ? String(opts.eventId) : '0';
+  const completionOption = {
+    ...extraOption,
+    is_regen: opts.isRegen === true,
+    with_suggest: opts.withSuggest === true,
+    need_create_conversation: create,
+    launch_stage: opts.launchStage != null ? Number(opts.launchStage) : SAMANTHA_DEFAULTS.launchStage,
+    is_replace: false,
+    is_delete: false,
+    is_ai_playground: opts.isAiPlayground === true,
+    is_old_user: opts.isOldUser === true,
+    ...(opts.userUgSourceInfo !== undefined ? { user_ug_source_info: opts.userUgSourceInfo } : {}),
+    memory_type: opts.memoryType != null ? Number(opts.memoryType) : SAMANTHA_DEFAULTS.memoryType,
+    message_from: opts.messageFrom != null ? Number(opts.messageFrom) : SAMANTHA_DEFAULTS.messageFrom,
+    resend_for_regen: opts.resendForRegen === true,
+    use_deep_think: opts.useDeepThink === true,
+    use_auto_cot: opts.useAutoCot === true,
+    ...(opts.threadSource !== undefined ? { thread_source: opts.threadSource } : {}),
+    enable_commerce_credit: opts.enableCommerceCredit === true,
+    event_id: eventId,
+  };
+  const evaluateOption = {
+    web_ab_params: opts.webAbParams != null ? String(opts.webAbParams) : '',
+    ...(opts.evaluateOption && typeof opts.evaluateOption === 'object' ? opts.evaluateOption : {}),
+  };
+  const payload = {
+    ...extraBody,
+    messages: [{
+      content: JSON.stringify({ text }),
+      content_type: SAMANTHA_DEFAULTS.contentText,
+      attachments: Array.isArray(opts.attachments) ? opts.attachments : [],
+      references: Array.isArray(opts.references) ? opts.references : [],
+    }],
+    completion_option: completionOption,
+    evaluate_option: evaluateOption,
+    local_conversation_id: localConversationId,
+    local_message_id: localMessageId,
+    section_id: sectionId,
+    conversation_id: conversationId || '0',
+  };
+  // 官方页面在部分场景会带 bot_id / ext 等可选字段；调用方显式给出时才附带。
+  const botId = opts.botId || resolveTarget(opts).botId;
+  if (botId) payload.bot_id = String(botId);
+  if (opts.ext && typeof opts.ext === 'object') payload.ext = opts.ext;
+  if (opts.userContext && typeof opts.userContext === 'object') payload.user_context = opts.userContext;
+  return payload;
+}
+
+export function buildSamanthaQuery(opts = {}) {
+  const t = resolveTarget(opts);
+  const identity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  const isMac = String(identity.surface || '').toLowerCase() === 'mac-client'
+    || String(identity.platform || '').toLowerCase() === 'macos'
+    || ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase());
+  const surfaceDefaults = CLIENT_SURFACES[isMac ? 'mac-client' : 'windows-client'];
+  const hotProfile = isMac ? readSamanthaVersionProfile(opts.env || process.env) : null;
+  const rawPcVersion = opts.pcVersion || hotProfile?.pcVersion || identity.pcVersion || surfaceDefaults.pcVersion;
+  const pcVersion = (isMac && rawPcVersion === LEGACY_MAC_PC_VERSION) ? surfaceDefaults.pcVersion : rawPcVersion;
+  const deviceId = t.clientDeviceId;
+  // 实机 PC 客户端 tea_uuid 与 device_id 同源；除非调用方显式覆盖，否则固定用 deviceId，
+  // 避免旧身份里 tea_uuid==iid 的遗留值带入请求。
+  const teaUuid = opts.teaUuid || deviceId;
+  const runtimeVersion = resolveSamanthaRuntimeVersion({
+    explicit: opts.samanthaRuntimeVersion,
+    identity,
+    env: opts.env || process.env,
+  });
+  const webTabId = resolveWebTabId({ explicit: opts.webTabId, identity, deviceId });
+  const rawChannel = opts.channel || (isMac && hotProfile?.channel) || identity.channel || surfaceDefaults.channel;
+  const channel = (isMac && rawChannel === LEGACY_MAC_CHANNEL) ? surfaceDefaults.channel : rawChannel;
+  const fp = opts.fp || identity.fp || ('verify_' + deviceId);
+  const os = opts.os || identity.os || (isMac ? 'macOS' : 'Windows');
+  // 字段顺序与实机工作线程 _F() 公共参数一致，便于逐字段/逐字节比对。
+  return {
+    version_code: String(opts.versionCode || identity.versionCode || DEFAULTS.versionCode),
+    language: opts.language || 'zh',
+    device_platform: 'web',
+    doubao_device_platform: 'desktop',
+    aid: String(t.clientAppId),
+    os,
+    real_aid: String(t.clientAppId),
+    pkg_type: 'release_version',
+    device_id: deviceId,
+    pc_version: pcVersion,
+    doubao_pc_version: pcVersion,
+    tea_uuid: teaUuid,
+    region: 'CN',
+    sys_region: 'CN',
+    samantha_web: '1',
+    web_platform: 'desktop',
+    'use-olympus-account': '1',
+    runtime: opts.runtime || 'web',
+    runtime_version: runtimeVersion,
+    client_platform: 'pc_client',
+    chromium_version: opts.chromiumVersion || (isMac && hotProfile?.chromiumVersion) || identity.chromiumVersion || surfaceDefaults.chromiumVersion,
+    channel,
+    fp,
+    web_tab_id: webTabId,
+  };
+}
+
+// Chromium UA-CH 品牌表（与 Chromium branch-heads/7727 user_agent_utils.cc 一致）：
+// seed=主版本号，GREASE 字符表长度 11、版本表 [8,99,24]、品牌排列表 6 种。
+const CHROME_GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
+const CHROME_GREASE_VERSIONS = ['8', '99', '24'];
+const CHROME_BRAND_ORDERS = [
+  [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0],
+];
+
+export function buildChromiumBrandList(major, fullVersion, productBrand = 'Doubao') {
+  const seed = Number.parseInt(String(major), 10) || 0;
+  const greaseyBrand = `Not${CHROME_GREASE_CHARS[seed % CHROME_GREASE_CHARS.length]}A${CHROME_GREASE_CHARS[(seed + 1) % CHROME_GREASE_CHARS.length]}Brand`;
+  const greaseyMajor = CHROME_GREASE_VERSIONS[seed % CHROME_GREASE_VERSIONS.length];
+  const full = String(fullVersion || `${major}.0.0.0`);
+  const base = [
+    { brand: greaseyBrand, major: greaseyMajor, full: `${greaseyMajor}.0.0.0` },
+    { brand: 'Chromium', major: String(major), full },
+    { brand: productBrand, major: String(major), full },
+  ];
+  const out = new Array(3);
+  CHROME_BRAND_ORDERS[seed % CHROME_BRAND_ORDERS.length].forEach((pos, i) => { out[pos] = base[i]; });
+  return out;
+}
+
+/**
+ * 官方 Mac 客户端页面（Doubao Browser / Chromium 147）发起 samantha 请求时的完整浏览器头。
+ * 依据 10805._sendMessage：显式只传 content-type: application/json 与 Agw-Js-Conv: str；
+ * 其余 Origin/Referer/Accept-Language/sec-ch 系列/sec-fetch 系列/priority 由 Chromium 自动补齐，
+ * 这里按 Chromium 147 生成；聊天请求不注入 x-flow-trace（仅在显式 flowTrace 时附带）。
+ * Cookie 由调用方单独附带，不放进这里，避免日志/测试泄漏。
+ */
+export function buildSamanthaHeaders(opts = {}) {
+  const identity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  const chromiumFull = String(opts.chromiumVersion || identity.chromiumVersion || DEFAULTS.chromiumVersion);
+  const chromiumMajor = chromiumFull.split('.')[0] || '147';
+  const platform = String(identity.platform || '').toLowerCase() === 'macos' || ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase())
+    ? 'macOS'
+    : 'Windows';
+  const hotProfile = platform === 'macOS' ? readSamanthaVersionProfile(opts.env || process.env) : null;
+  const identityUa = /SamanthaDoubao\//.test(identity.userAgent || '') ? '' : identity.userAgent;
+  const userAgent = identityUa || opts.userAgent || (platform === 'macOS' && hotProfile?.userAgent) || (platform === 'macOS' ? MAC_UA : DEFAULT_UA);
+  const brands = buildChromiumBrandList(chromiumMajor, chromiumFull, opts.productBrand || 'Doubao');
+  const secChUa = brands.map((x) => `"${x.brand}";v="${x.major}"`).join(', ');
+  const fullVersionList = brands.map((x) => `"${x.brand}";v="${x.full}"`).join(', ');
+  return {
+    'content-type': 'application/json',
+    'agw-js-conv': 'str',
+    'user-agent': userAgent,
+    accept: opts.accept || '*/*',
+    'accept-language': opts.acceptLanguage || identity.acceptLanguage || 'zh-CN,zh;q=0.9',
+    origin: 'https://www.doubao.com',
+    referer: 'https://www.doubao.com/chat/',
+    'sec-ch-ua': secChUa,
+    'sec-ch-ua-full-version-list': fullVersionList,
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': `"${platform}"`,
+    'sec-fetch-dest': 'empty',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-site': 'same-origin',
+    ...(opts.flowTrace ? { 'x-flow-trace': String(opts.flowTrace) } : {}),
+    priority: 'u=1, i',
+  };
+}

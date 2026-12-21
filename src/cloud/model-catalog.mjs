@@ -1,22 +1,25 @@
-// 豆包官方模型目录：从当前登录账号的 /alice/slot/action_bar_v3/brief_list 动态读取。
+// 豆包官方模型目录：默认读本地快照；显式 refresh 时才用账号当前身份请求 launch → brief_list。
 // 不维护静态模型清单；模型 key、显示名、模式、深度思考值和上下文参数全部以官方返回为准。
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { normalizeCookieInput } from './cookies.mjs';
-import { buildQuery } from './protocol.mjs';
-import { DEFAULT_UA } from './signer.mjs';
+import { buildAccountMetadataHeaders, buildAccountMetadataQuery, resolveAccountRequestContext } from './account-request.mjs';
 
 export const MODEL_CATALOG_BASE_URL = 'https://www.doubao.com';
 export const DEFAULT_CATALOG_TTL_MS = 5 * 60 * 1000;
+export const DEFAULT_CATALOG_DISK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const BUNDLED_CODEX_MODELS_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../config/codex-models.json');
 
 const plain = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const arr = (v) => (Array.isArray(v) ? v : []);
 const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 const clean = (v) => str(v).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 120);
 
-function cookieHeaderFor(cookies, env = process.env) {
+function cookieHeaderFor({ account, cookies } = {}, env = process.env) {
+  if (account?.cookieHeader) return String(account.cookieHeader);
   if (cookies) {
     if (typeof cookies === 'object' && !Array.isArray(cookies) && typeof cookies.header === 'string') return cookies.header;
     return normalizeCookieInput(cookies).header;
@@ -25,6 +28,40 @@ function cookieHeaderFor(cookies, env = process.env) {
   const file = env.DCD_COOKIE_FILE || path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'cookies.json');
   if (!fs.existsSync(file)) throw new Error(`cookie file not found: ${file}`);
   return normalizeCookieInput(fs.readFileSync(file, 'utf8')).header;
+}
+
+/** 仓库内置的模型清单只作为离线快照兜底；不自动发任何上游请求。 */
+export function catalogFromCodexModels(raw) {
+  const items = arr(raw?.models);
+  const models = [];
+  for (const m of items) {
+    const id = clean(m?.slug ?? m?.id);
+    if (!id) continue;
+    const context = Number.parseInt(m?.context_window ?? m?.max_context_window, 10);
+    const name = clean(String(m?.display_name || id).replace(/\s*\(Doubao Cloud\)\s*$/, '')) || id;
+    models.push({
+      id,
+      name,
+      modeId: '3',
+      agentMode: 1,
+      modeName: '工作',
+      deepThink: 10001,
+      extra: {
+        memory_profile: context >= 300000 ? '300k_230' : `${Math.round(context / 1000)}k`,
+        total_window_size: String(Number.isFinite(context) && context > 0 ? context : 256000),
+      },
+    });
+  }
+  return { botId: 'local-codex-models', models, fetchedAt: 0, source: 'bundled-fallback' };
+}
+
+export function loadBundledModelCatalog(file = BUNDLED_CODEX_MODELS_FILE) {
+  try {
+    if (!fs.existsSync(file)) return null;
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const catalog = catalogFromCodexModels(parsed);
+    return catalog.models.length ? catalog : null;
+  } catch { return null; }
 }
 
 /**
@@ -102,33 +139,35 @@ export function modelContextWindow(model) {
 }
 
 /**
- * 拉取一次官方目录（launch → brief_list）。
- * 返回 { botId, models, fetchedAt }。
+ * 拉取一次官方目录（launch → brief_list）。仅在显式刷新时调用。
+ * 参数必须绑定账号当前 identity，禁止退回旧 Windows 默认身份。
  */
 export async function fetchModelCatalog({
+  account,
   cookies,
+  identity,
   env = process.env,
   fetchImpl = globalThis.fetch,
   baseUrl = MODEL_CATALOG_BASE_URL,
   timeoutMs = 15000,
   queryOptions = {},
 } = {}) {
-  const cookieHeader = cookieHeaderFor(cookies, env);
-  const q = new URLSearchParams(buildQuery({ clientProfile: 'desktop', ...queryOptions })).toString();
+  const cookieHeader = cookieHeaderFor({ account, cookies }, env);
+  const { query } = buildAccountMetadataQuery({
+    account, cookieHeader: account?.cookieHeader || cookies, identity, env, extra: queryOptions,
+  });
   const base = String(baseUrl || MODEL_CATALOG_BASE_URL).replace(/\/$/, '');
-  const headers = {
-    'user-agent': DEFAULT_UA,
-    cookie: cookieHeader,
-    origin: base,
+  const { headers: baseHeaders } = buildAccountMetadataHeaders({
+    account, cookieHeader: account?.cookieHeader || cookies, identity, env,
+    accept: 'application/json, text/plain, */*',
     referer: base + '/chat/',
-    'agw-js-conv': 'str',
-    accept: 'application/json',
-    'content-type': 'application/json',
-  };
+    origin: base,
+  });
+  const headers = { ...baseHeaders, cookie: cookieHeader, 'content-type': 'application/json' };
   async function postJson(route, payload, label) {
     let resp;
     try {
-      resp = await fetchImpl(`${base}${route}?${q}`, {
+      resp = await fetchImpl(`${base}${route}?${query}`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload),
@@ -171,38 +210,107 @@ export async function fetchModelCatalog({
     err.statusCode = 502;
     throw err;
   }
-  return { botId, models, fetchedAt: Date.now() };
+  return { botId, models, fetchedAt: Date.now(), source: 'upstream' };
 }
 
-/** TTL 缓存 + 并发去重；cookie 变更会自动失效。拉取失败时尽量回退到同 key 的旧缓存。 */
+/** TTL 缓存 + 并发去重；cookie/账号变更自动失效。
+ * offlineOnly=true 时普通请求只读本地快照（disk/bundled），绝不自动打上游；
+ * 只有显式 forceRefresh=true 才请求上游并写回磁盘快照。
+ */
 export function createModelCatalogClient({
+  account = null,
+  cookies = null,
+  identity = null,
   fetchImpl = globalThis.fetch,
   env = process.env,
   baseUrl = MODEL_CATALOG_BASE_URL,
   timeoutMs = 15000,
   ttlMs = DEFAULT_CATALOG_TTL_MS,
+  diskCacheFile = null,
+  offlineOnly = false,
+  offlineFallback = false,
+  bundledCatalogFile = BUNDLED_CODEX_MODELS_FILE,
   now = Date.now,
 } = {}) {
   let cached = null;
   let inflight = null;
   let inflightKey = '';
-  function cacheKey(cookies) {
-    const header = cookieHeaderFor(cookies, env);
-    return crypto.createHash('sha256').update(JSON.stringify([header, baseUrl])).digest('hex');
+  function cacheKey(override = {}) {
+    const a = override.account || account;
+    if (a?.id) return `account:${a.id}`;
+    const cookiesArg = override.cookies ?? cookies;
+    if (cookiesArg) {
+      const header = cookieHeaderFor({ cookies: cookiesArg }, env);
+      return 'cookie:' + crypto.createHash('sha256').update(JSON.stringify([header, baseUrl])).digest('hex').slice(0, 20);
+    }
+    return 'default';
   }
-  async function getCatalog({ cookies, forceRefresh = false } = {}) {
-    let key;
-    try { key = cacheKey(cookies); } catch (err) { throw err; }
+  function readDisk(key) {
+    if (!diskCacheFile) return null;
+    try {
+      if (!fs.existsSync(diskCacheFile)) return null;
+      const all = JSON.parse(fs.readFileSync(diskCacheFile, 'utf8'));
+      const hit = all?.entries?.[key];
+      return hit?.data ? { ...hit.data, cachedAt: hit.at } : null;
+    } catch { return null; }
+  }
+  function writeDisk(key, data) {
+    if (!diskCacheFile) return;
+    try {
+      let all = { version: 1, entries: {} };
+      if (fs.existsSync(diskCacheFile)) {
+        try { all = JSON.parse(fs.readFileSync(diskCacheFile, 'utf8')) || all; } catch { /* overwrite corrupt cache */ }
+      }
+      all.version = 1;
+      all.entries = all.entries && typeof all.entries === 'object' ? all.entries : {};
+      all.entries[key] = { at: now(), data };
+      fs.mkdirSync(path.dirname(diskCacheFile), { recursive: true, mode: 0o700 });
+      const tmp = `${diskCacheFile}.tmp-${process.pid}`;
+      fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
+      fs.renameSync(tmp, diskCacheFile);
+    } catch { /* cache write failure is non-fatal */ }
+  }
+  function bundled() {
+    if (!offlineFallback) return null;
+    return loadBundledModelCatalog(bundledCatalogFile);
+  }
+  async function getCatalog({ account: overrideAccount, cookies: overrideCookies, identity: overrideIdentity, forceRefresh = false } = {}) {
+    const reqAccount = overrideAccount ?? account;
+    const reqCookies = overrideCookies ?? cookies;
+    const reqIdentity = overrideIdentity ?? identity;
+    const key = cacheKey({ account: reqAccount, cookies: reqCookies });
     if (!forceRefresh && cached && cached.key === key && now() - cached.at < ttlMs) return cached.data;
+    if (!forceRefresh && offlineOnly) {
+      const disk = readDisk(key);
+      if (disk) {
+        const data = { ...disk, source: disk.source || 'disk-cache' };
+        cached = { key, at: now(), data };
+        return data;
+      }
+      const fallback = bundled();
+      if (fallback) {
+        cached = { key, at: now(), data: fallback };
+        writeDisk(key, fallback);
+        return fallback;
+      }
+    }
     if (inflight && inflightKey === key) return inflight;
     inflightKey = key;
     inflight = (async () => {
       try {
-        const data = await fetchModelCatalog({ cookies, env, fetchImpl, baseUrl, timeoutMs });
+        const data = await fetchModelCatalog({
+          account: reqAccount, cookies: reqCookies, identity: reqIdentity,
+          env, fetchImpl, baseUrl, timeoutMs,
+        });
         cached = { key, at: now(), data };
+        writeDisk(key, data);
         return data;
       } catch (err) {
         if (cached && cached.key === key) return { ...cached.data, stale: true, error: String(err?.message || err) };
+        const disk = readDisk(key);
+        if (disk) return { ...disk, stale: true, error: String(err?.message || err) };
+        const fallback = bundled();
+        if (fallback) return { ...fallback, stale: true, error: String(err?.message || err) };
         throw err;
       } finally {
         inflight = null;

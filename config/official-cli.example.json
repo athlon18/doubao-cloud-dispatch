@@ -11,10 +11,10 @@
       "cli": "/usr/local/bin/doubao",
       "service": "doubao-work.service",
       "onlineCheck": {
-        "type": "headless-device",
-        "sessionFile": "/home/doubao/.config/doubao-cli/headless/session.json",
-        "deviceId": "<device-id>",
-        "deviceName": "<device-name>"
+        "type": "log-heartbeat",
+        "event": "cli_dispatch_authorization",
+        "status": 200,
+        "maxAgeSec": 60
       },
       "checkIntervalSec": 30,
       "restartCooldownSec": 60,

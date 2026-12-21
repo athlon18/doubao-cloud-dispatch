@@ -232,3 +232,154 @@ export function parseSseText(raw) {
   parser.end();
   return acc.state;
 }
+
+/**
+ * 普通聊天 /samantha/chat/completion 的 SSE 聚合器。
+ * 事件形态：每帧只有 data（无 event 名），JSON 为
+ *   { event_type: 2002|2010|2001|2003, event_id, event_data: "<JSON 字符串>" }
+ * - 2002: ACK / 用户消息回显
+ * - 2001: 消息增量；message.content = "{\"text\":\"增量\"}"，status=1 且 is_finish=true 为终态，
+ *         tts_content 是完整文本（终态兜底，不重复追加）
+ * - 2003: 结束
+ * 错误帧会把 710022004 等 code 包在 event_data 内（可能是 2001 非流式 JSON），统一捕获。
+ */
+export class SamanthaAccumulator {
+  constructor() {
+    this.state = {
+      conversationId: '',
+      sectionId: '',
+      questionId: '',
+      localMessageId: '',
+      localConversationId: '',
+      messageId: '',
+      messageIndex: null,
+      assistantMessageIndex: null,
+      lastMessageIndex: null,
+      text: '',
+      brief: '',
+      blocks: {},
+      toolCalls: [],
+      finishReason: '',
+      done: false,
+      endTypes: [],
+      events: {},
+      streamError: null,
+    };
+  }
+
+  consume(ev) {
+    const st = this.state;
+    const key = ev.event && ev.event !== 'message' ? ev.event : `type:${ev.data?.event_type ?? 'unknown'}`;
+    st.events[key] = (st.events[key] || 0) + 1;
+
+    if (ev.event === 'STREAM_ERROR' || ev.event === 'SSE_ERROR') {
+      this._recordError(ev.data ?? ev.raw, ev.raw);
+      return;
+    }
+
+    let d = ev.data;
+    if (typeof d === 'string') {
+      try { d = JSON.parse(d); } catch { return; }
+    }
+    if (!d || typeof d !== 'object') return;
+
+    if (d.event_type == null) {
+      // 兼容业务直接返回 JSON 错误（HTTP 200 但 body 是 error JSON）
+      if (d.code != null || d.error_code != null) this._recordError(d, ev.raw);
+      return;
+    }
+
+    const et = Number(d.event_type);
+    let payload = d.event_data;
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload); } catch { /* keep string */ }
+    }
+    if (!payload || typeof payload !== 'object') return;
+
+    if ((payload.code != null && Number(payload.code) >= 100000) && (payload.message != null || payload.error_detail != null || payload.decision != null)) {
+      this._recordError(payload, ev.raw || JSON.stringify(d));
+      return;
+    }
+
+    const cid = payload.conversation_id != null ? String(payload.conversation_id) : '';
+    if (cid && cid !== '0') st.conversationId = cid;
+    if (payload.local_conversation_id) st.localConversationId = String(payload.local_conversation_id);
+    if (payload.local_message_id) st.localMessageId = String(payload.local_message_id);
+    if (payload.message_id && String(payload.message_id) !== '0') st.messageId = String(payload.message_id);
+    if (payload.section_id && String(payload.section_id) !== '0') st.sectionId = String(payload.section_id);
+
+    if (et === 2002) {
+      if (payload.local_message_id) st.localMessageId = String(payload.local_message_id);
+      if (payload.message_id && String(payload.message_id) !== '0') st.messageId = String(payload.message_id);
+      return;
+    }
+
+    if (et === 2001) {
+      const msg = payload.message && typeof payload.message === 'object' ? payload.message : {};
+      if (msg.id && !st.messageId) st.messageId = String(msg.id);
+      let content = msg.content;
+      if (typeof content === 'string') {
+        try { content = JSON.parse(content); } catch { /* keep string */ }
+      }
+      if (content && typeof content === 'object' && typeof content.text === 'string' && content.text) {
+        st.text += content.text;
+      }
+      if (typeof payload.tts_content === 'string' && payload.tts_content) {
+        st.brief = payload.tts_content;
+        if (!st.text) st.text = payload.tts_content;
+      }
+      if (payload.is_finish === true || payload.is_finish === '1' || msg.is_finish === true) {
+        st.done = true;
+        st.finishReason = st.finishReason || 'stop';
+      }
+      return;
+    }
+
+    if (et === 2010) return; // suggestion 等附带事件
+
+    if (et === 2003) {
+      st.done = true;
+      if (!st.finishReason) st.finishReason = 'stop';
+      return;
+    }
+  }
+
+  _recordError(payload, raw) {
+    const st = this.state;
+    let obj = payload;
+    if (typeof obj === 'string') {
+      try { obj = JSON.parse(obj); } catch { /* keep */ }
+    }
+    let code = null;
+    let message = '';
+    if (obj && typeof obj === 'object') {
+      code = Number(obj.code ?? obj.error_code ?? NaN);
+      message = String(obj.message ?? obj.error_msg ?? '');
+      if (obj.event_data) {
+        let inner = obj.event_data;
+        if (typeof inner === 'string') { try { inner = JSON.parse(inner); } catch { /* keep */ } }
+        if (inner && typeof inner === 'object') {
+          const c2 = Number(inner.code ?? inner.error_code ?? NaN);
+          if (Number.isFinite(c2)) code = c2;
+          if (inner.message || inner.error_msg) message = String(inner.message ?? inner.error_msg ?? '');
+        }
+      }
+    }
+    const rawText = typeof raw === 'string' ? raw : JSON.stringify(raw ?? payload ?? '');
+    st.streamError = {
+      code: Number.isFinite(code) ? code : null,
+      message,
+      raw: rawText.slice(0, 6000),
+    };
+    st.done = true;
+    st.finishReason = 'error';
+  }
+}
+
+export function parseSamanthaSseText(raw) {
+  const acc = new SamanthaAccumulator();
+  const parser = new SseParser((ev) => acc.consume(ev));
+  parser.push(raw);
+  parser.end();
+  return acc.state;
+}

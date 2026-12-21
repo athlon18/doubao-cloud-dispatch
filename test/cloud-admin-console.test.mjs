@@ -198,12 +198,12 @@ test('管理后台 HTTP：登录会话、账号池、密钥鉴权、配置、状
     const testAcc = await api(`/api/admin/accounts/${accId}/test`, { method: 'POST' });
     assert.equal(testAcc.data.ok, true);
     assert.equal(testAcc.data.modelCount, 1);
-    assert.ok(catalog.calls.at(-1).cookies.includes('secret-cookie-value'));
+    assert.ok(catalog.calls.at(-1).account.cookieHeader.includes('secret-cookie-value'));
 
     const modelsAcct = await api('/api/admin/models');
     assert.equal(modelsAcct.res.status, 200);
     assert.equal(modelsAcct.data.models[0].id, 'model-a');
-    assert.ok(catalog.calls.at(-1).cookies.includes('secret-cookie-value'));
+    assert.ok(catalog.calls.at(-1).account.cookieHeader.includes('secret-cookie-value'));
 
     const keyAdded = await api('/api/admin/keys', { method: 'POST', body: { label: 'codex' } });
     assert.equal(keyAdded.res.status, 201);
@@ -240,6 +240,9 @@ test('管理后台 HTTP：登录会话、账号池、密钥鉴权、配置、状
     assert.equal(status.data.stats[accId].requests, 1);
     assert.equal(status.data.stats[accId].successes, 1);
     assert.equal(status.data.stats[accId].lastError, '');
+    assert.equal(status.data.availableAccounts, 1);
+    assert.equal(status.data.manualVerificationAccounts, 0);
+    assert.equal(status.data.allAccountsUnavailable, false);
 
     const logout = await api('/api/admin/logout', { method: 'POST' });
     assert.equal(logout.res.status, 200);
@@ -266,6 +269,9 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
     if (href === 'https://www.doubao.com/chat/login' || href === 'https://www.doubao.com/') return new Response('', { status: 302, headers: { location: '/chat/', 'set-cookie': 'ttwid=web-token-1; Path=/' } });
     if (href === 'https://www.doubao.com/chat/') return json({ ok: true });
     if (href.includes('/csrf_token')) return json({ data: { passport_csrf_token: 'csrf-qr-1' }, message: 'success' });
+    if (href.includes('/anonymity_user/biz_auth/')) return json({ data: { access_token: 'anon-1' }, message: 'success' }, ['user_token=anon-user; Path=/', 'LARK_SUITE_ACCESS_TOKEN=anon-lark; Path=/']);
+    if (href.includes('/passport/web/send_code/')) return json({ data: { error_code: 0, sms_code_key: 'sms-key-1' }, message: 'success' });
+    if (href.includes('/passport/web/sms_login/')) return json({ data: { error_code: 0, redirect_url: 'https://www.doubao.com/passport/web/web_login_success/page?ticket=sms1' }, message: 'success' });
     if (href.includes('/get_qrcode')) return json({ data: { error_code: 0, token: 'token-qr-1', qrcode: Buffer.from('fake-png').toString('base64'), expire_time: Math.floor(Date.now() / 1000) + 300 }, message: 'success' });
     if (href.includes('/check_qrconnect')) {
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'csrf-qr-1');
@@ -333,6 +339,20 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
 
     const missing = await api('/api/admin/accounts/qr/not-a-session');
     assert.equal(missing.res.status, 404);
+
+    const smsBad = await api('/api/admin/accounts/sms', { method: 'POST', body: { label: '手机号', mobile: '12345' }, auth: false });
+    assert.equal(smsBad.res.status, 401);
+    const smsStart = await api('/api/admin/accounts/sms', { method: 'POST', body: { label: '手机号', mobile: '13800138000' } });
+    assert.equal(smsStart.res.status, 200);
+    assert.equal(smsStart.data.status, 'code_sent');
+    assert.equal(smsStart.data.mobile, '+86 138****8000');
+    assert.ok(!smsStart.text.includes('13800138000'));
+    const smsDone = await api(`/api/admin/accounts/sms/${smsStart.data.id}/verify`, { method: 'POST', body: { code: '123456' } });
+    assert.equal(smsDone.res.status, 200);
+    assert.equal(smsDone.data.status, 'confirmed');
+    assert.equal(smsDone.data.account.label, '手机号');
+    assert.ok(!smsDone.text.includes('qr-secret-cookie'));
+    assert.equal(store.listAccounts().filter((a) => a.label === '手机号').length, 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

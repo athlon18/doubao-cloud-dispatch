@@ -132,14 +132,21 @@ test('限流分类：710022004 / 710022002 / 429 + Retry-After / shark_admin ver
   assert.equal(c4.rateLimited, false);
 });
 
-test('冷却台账：按 profile 保存、过期失效', () => {
+test('冷却台账：人机验证持久挂起直到显式清除，不随冷却时间自动过期', () => {
   const file = tmpFile('rl.json');
   const now = 1_800_000_000_000;
-  markProfileRateLimited('desktop', { code: 710022004, kind: 'verification' }, { file, now, cooldownMs: 600000 });
-  assert.equal(isProfileBlocked('desktop', { file, now: now + 1000 }).code, 710022004);
-  assert.equal(isProfileBlocked('desktop', { file, now: now + 600001 }), null);
+  markProfileRateLimited('desktop', { code: 710022004, kind: 'verification', subtype: 'semantic_reasoning' }, { file, now, cooldownMs: 600000 });
+  const first = isProfileBlocked('desktop', { file, now: now + 1000 });
+  assert.equal(first.code, 710022004);
+  assert.equal(first.requiresManualVerification, true);
+  assert.equal(first.remainingMs, null);
+  assert.equal(first.subtype, 'semantic_reasoning');
+  assert.equal(isProfileBlocked('desktop', { file, now: now + 600001 }).requiresManualVerification, true);
   assert.equal(isProfileBlocked('ios', { file, now }), null);
-  clearProfileBlock('desktop', { file });
+  assert.equal(clearProfileBlock('desktop', { file }), false);
+  assert.equal(isProfileBlocked('desktop', { file, now }).requiresManualVerification, true);
+  const cleared = clearProfileCooldowns({ target: 'all', file });
+  assert.deepEqual(cleared.cleared, ['desktop']);
   assert.equal(isProfileBlocked('desktop', { file, now }), null);
 });
 
@@ -158,7 +165,9 @@ test('cloud 通道状态：结构化诊断冷却、凭据与脱机会话包，�
   const status = collectCloudStatus({ env: baseEnv, rateLimitFile, now: now + 1000 });
   assert.deepEqual(status.fallbackOrder, ['desktop', 'mac', 'ios', 'android']);
   assert.equal(status.profiles[0].blocked, true);
-  assert.equal(status.profiles[0].cooldown.remainingMs, 599000);
+  assert.equal(status.profiles[0].cooldown.requiresManualVerification, true);
+  assert.equal(status.profiles[0].cooldown.remainingMs, null);
+  assert.equal(status.profiles[0].availableNow, false);
   assert.equal(status.profiles[0].ready, false);
   assert.equal(status.profiles[0].checks.cookie.error, 'cookie_file_missing');
   assert.equal(status.profiles[1].ready, false);
@@ -212,10 +221,10 @@ test('clearProfileCooldowns：按通道或全部清空冷却台账', () => {
   assert.deepEqual(resolveProfileChain({ clientProfile: 'auto', fallbackProfiles: [], env: { DCD_FALLBACK_PROFILES: 'desktop,ios' } }).chain, ['desktop', 'ios']);
 });
 
-test('dispatchWithFallback：桌面 710022004 → 自动切 iOS 设备桥并写入桌面冷却', async () => {
+test('dispatchWithFallback：桌面 710022002 → 自动切 iOS 设备桥并写入 120s 起冷却', async () => {
   const rateLimitFile = tmpFile('rl.json');
   const env = { ...process.env, DCD_IOS_OFFLINE_PROFILE: tmpFile('no-ios.json'), DCD_IOS_BRIDGE_CMD: BRIDGE_CMD };
-  const desktopErr = new Error('dispatch: response had no SSE_ACK body=STREAM_ERROR {"error_code":710022004,"decision":{"decision_type":"verify","source":"shark_admin"}}');
+  const desktopErr = new Error('dispatch: response had no SSE_ACK body=STREAM_ERROR {"error_code":710022002,"error_msg":"当前服务访问频繁，请稍后重试"}');
   let desktopCalls = 0;
   const res = await dispatchWithFallback({
     text: '跑一下 hostname', workspace: '/tmp/ws', timeoutSec: 30, clientProfile: 'auto',
@@ -229,9 +238,11 @@ test('dispatchWithFallback：桌面 710022004 → 自动切 iOS 设备桥并写�
   assert.equal(res.text, 'bridge:ios:跑一下 hostname');
   assert.equal(res.conversationId, 'bridge-conv-1');
   assert.deepEqual(res.attempts.map(a => `${a.profile}:${a.status}`), ['desktop:failed', 'ios:ok']);
-  assert.equal(res.attempts[0].code, 710022004);
-  assert.equal(isProfileBlocked('desktop', { file: rateLimitFile, now: 1000000 }).kind, 'verification');
-  assert.equal(isProfileBlocked('desktop', { file: rateLimitFile, now: 1000000 }).blockedUntil, 1000000 + 600000);
+  assert.equal(res.attempts[0].code, 710022002);
+  const blocked = isProfileBlocked('desktop', { file: rateLimitFile, now: 1000000 });
+  assert.equal(blocked.kind, 'rate_limit');
+  assert.equal(blocked.blockedUntil, 1000000 + 120000);
+  assert.equal(blocked.strikes, 1);
 
   // 第二次：桌面冷却中直接跳过，不再打桌面，直接走 iOS 桥
   let desktopCalls2 = 0;
@@ -252,7 +263,7 @@ test('dispatchWithFallback：无设备桥时返回结构化失败，不冒充系
   delete env.DCD_IOS_BRIDGE_CMD;
   delete env.DCD_ANDROID_BRIDGE_CMD;
   delete env.DCD_MOBILE_BRIDGE_CMD;
-  const err = Object.assign(new Error('710022004 capacity_exceeded'), { status: 200 });
+  const err = Object.assign(new Error('710022002 capacity_exceeded'), { status: 200 });
   await assert.rejects(
     dispatchWithFallback({
       text: 'probe', clientProfile: 'auto', fallbackProfiles: ['desktop', 'ios', 'android'],

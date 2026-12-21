@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { normalizeCookieInput } from '../cloud/cookies.mjs';
+import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
 
 export const APP_CONFIG_DIR_NAME = 'doubao-cloud-dispatch';
 export const CONFIG_VERSION = 1;
@@ -22,6 +23,8 @@ export function configPaths(configDir = resolveConfigDir()) {
     accounts: path.join(dir, 'accounts.json'),
     keys: path.join(dir, 'keys.json'),
     rateLimit: path.join(dir, 'rate-limit.json'),
+    usage: path.join(dir, 'usage.json'),
+    quota: path.join(dir, 'quota.json'),
   };
 }
 
@@ -76,7 +79,7 @@ export function verifyAdminToken(token, stored) {
 
 const VALID_PROFILES = ['auto', 'desktop', 'mac', 'ios', 'android'];
 const FALLBACK_PROFILES = ['desktop', 'mac', 'ios', 'android'];
-const ROUTING_STRATEGIES = ['round_robin', 'priority'];
+const ROUTING_STRATEGIES = ['round_robin', 'priority', 'balanced'];
 
 function normalizeBool(value, name) {
   if (typeof value === 'boolean') return value;
@@ -93,6 +96,11 @@ function normalizeInt(value, name, min, max) {
   const n = Number(value);
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be an integer ${min}-${max}`);
   return n;
+}
+
+export function isAutoAccountLabel(label) {
+  const s = String(label || '').trim();
+  return !s || /^账号\s*\d+$/u.test(s) || /^account-\d+$/i.test(s);
 }
 
 function normalizeAccountProfile(value) {
@@ -142,15 +150,16 @@ function validateGatewayPatch(patch = {}) {
   if (patch.fallbackProfiles !== undefined) out.fallbackProfiles = normalizeFallbackProfiles(patch.fallbackProfiles);
   if (patch.timeoutSec !== undefined) {
     const timeoutSec = Number(patch.timeoutSec);
-    if (!Number.isFinite(timeoutSec) || timeoutSec < 1 || timeoutSec > 86400) throw new Error('timeoutSec must be 1-86400');
-    out.timeoutSec = Math.max(1, Math.round(timeoutSec));
+    if (!Number.isFinite(timeoutSec) || timeoutSec < 0 || timeoutSec > 86400) throw new Error('timeoutSec must be 0-86400');
+    out.timeoutSec = Math.round(timeoutSec);
   }
-  for (const key of ['streamEnabled', 'nonStreamEnabled', 'chatStreamIncludeUsage', 'failoverEnabled', 'enableResponses', 'enableChatCompletions', 'enableAnthropic']) {
+  for (const key of ['streamEnabled', 'nonStreamEnabled', 'chatStreamIncludeUsage', 'failoverEnabled', 'sessionStickyEnabled', 'contextReuseEnabled', 'enableResponses', 'enableChatCompletions', 'enableAnthropic']) {
     if (patch[key] !== undefined) out[key] = normalizeBool(patch[key], key);
   }
   if (patch.streamKeepaliveMs !== undefined) out.streamKeepaliveMs = normalizeInt(patch.streamKeepaliveMs, 'streamKeepaliveMs', 0, 300000);
   if (patch.maxAccountAttempts !== undefined) out.maxAccountAttempts = normalizeInt(patch.maxAccountAttempts, 'maxAccountAttempts', 0, 100);
   if (patch.cooldownSec !== undefined) out.cooldownSec = normalizeInt(patch.cooldownSec, 'cooldownSec', 0, 86400);
+  if (patch.accountMinIntervalMs !== undefined) out.accountMinIntervalMs = normalizeInt(patch.accountMinIntervalMs, 'accountMinIntervalMs', 0, 600000);
   if (patch.maxBodyMb !== undefined) out.maxBodyMb = normalizeInt(patch.maxBodyMb, 'maxBodyMb', 1, 200);
   if (patch.routingStrategy !== undefined) {
     const strategy = cleanString(patch.routingStrategy, 30).toLowerCase();
@@ -169,15 +178,21 @@ function defaultGatewayConfig(env = process.env) {
     defaultModel: String(env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || '').split(',')[0].trim(),
     profile: env.DOUBAO_GATEWAY_PROFILE || env.DCD_CLIENT_PROFILE || 'auto',
     fallbackProfiles,
-    timeoutSec: Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '600', 10) || 600,
+    timeoutSec: Math.max(0, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '0', 10) || 0),
     streamEnabled: true,
     nonStreamEnabled: true,
     streamKeepaliveMs: 15000,
     chatStreamIncludeUsage: false,
     routingStrategy: 'round_robin',
     failoverEnabled: true,
+    sessionStickyEnabled: true,
+    contextReuseEnabled: true,
     maxAccountAttempts: 0,
     cooldownSec: 0,
+    accountMinIntervalMs: (() => {
+      const n = Number(env.DCD_ACCOUNT_MIN_INTERVAL_MS);
+      return Number.isFinite(n) && n >= 0 ? Math.round(n) : 1200;
+    })(),
     enableResponses: true,
     enableChatCompletions: true,
     enableAnthropic: true,
@@ -190,11 +205,14 @@ function normalizeAccount(raw, index = 0) {
   return {
     id: cleanString(raw.id, 64) || `acc_${crypto.randomBytes(5).toString('hex')}`,
     label: cleanString(raw.label, 80) || `account-${index + 1}`,
+    nickname: cleanString(raw.nickname, 80),
     cookieHeader: String(raw.cookieHeader || ''),
     enabled: raw.enabled !== false,
     primary: Boolean(raw.primary),
     priority: Number.isFinite(Number(raw.priority)) ? Math.round(Number(raw.priority)) : index,
-    profile: normalizeAccountProfile(raw.profile),
+    profile: normalizeAccountProfile(raw.profile || raw.identity?.profile || ''),
+    identity: normalizeAccountIdentity(raw.identity),
+    autoCheckin: false,
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
   };
@@ -334,10 +352,15 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     return {
       id: account.id,
       label: account.label,
+      nickname: account.nickname || '',
       enabled: account.enabled,
       primary: account.primary,
       priority: account.priority,
       profile: account.profile || '',
+      surface: account.identity?.surface || '',
+      identity: publicIdentity(account.identity),
+      identityBound: Boolean(account.identity && (account.identity.deviceId || account.identity.fp)),
+      autoCheckin: false,
       cookieCount,
       hasSession,
       createdAt: account.createdAt,
@@ -364,19 +387,27 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     return accounts.find((a) => a.id === needle) || accounts.find((a) => a.label === needle) || null;
   }
 
-  function addAccount({ label, cookie, enabled = true, primary = false, priority, profile } = {}) {
+  function addAccount({ label, nickname = '', cookie, enabled = true, primary = false, priority, profile, identity, autoCheckin = false } = {}) {
     const normalized = normalizeCookieInput(cookie);
     const accounts = loadAccountsFile();
     if (!accounts.length) primary = true;
     const now = new Date().toISOString();
+    const normalizedIdentity = normalizeAccountIdentity(identity);
+    const normalizedProfile = normalizeAccountProfile(profile ?? normalizedIdentity?.profile ?? '');
+    if (normalizedIdentity?.profile && normalizedProfile && normalizedProfile !== normalizedIdentity.profile) {
+      throw new Error(`account profile ${normalizedProfile} does not match identity surface ${normalizedIdentity.surface} (profile ${normalizedIdentity.profile})`);
+    }
     const entry = normalizeAccount({
       id: `acc_${crypto.randomBytes(5).toString('hex')}`,
-      label: cleanString(label, 80) || `账号 ${accounts.length + 1}`,
+      label: cleanString(label, 80) || cleanString(nickname, 80) || `账号 ${accounts.length + 1}`,
+      nickname: cleanString(nickname, 80),
       cookieHeader: normalized.header,
       enabled: enabled !== false,
       primary: Boolean(primary),
       priority: priority ?? (accounts.reduce((m, a) => Math.max(m, a.priority), -1) + 1),
-      profile: normalizeAccountProfile(profile),
+      profile: normalizedProfile,
+      identity: normalizedIdentity,
+      autoCheckin: false,
       createdAt: now,
       updatedAt: now,
     }, accounts.length);
@@ -390,18 +421,48 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     const accounts = loadAccountsFile();
     const entry = accounts.find((a) => a.id === id);
     if (!entry) throw Object.assign(new Error('account not found'), { statusCode: 404 });
-    if (patch.label !== undefined) entry.label = cleanString(patch.label, 80) || entry.label;
+    if (patch.label !== undefined) {
+      const nextLabel = cleanString(patch.label, 80);
+      if (nextLabel) entry.label = nextLabel;
+      else if (entry.nickname) entry.label = entry.nickname;
+    }
     if (patch.enabled !== undefined) entry.enabled = Boolean(patch.enabled);
     if (patch.cookie !== undefined) {
       const normalized = normalizeCookieInput(patch.cookie);
       entry.cookieHeader = normalized.header;
     }
     if (patch.priority !== undefined && Number.isFinite(Number(patch.priority))) entry.priority = Math.round(Number(patch.priority));
-    if (patch.profile !== undefined) entry.profile = normalizeAccountProfile(patch.profile);
+    let nextIdentity = entry.identity || null;
+    if (patch.identity !== undefined) nextIdentity = normalizeAccountIdentity(patch.identity);
+    let nextProfile = entry.profile || '';
+    if (patch.profile !== undefined) nextProfile = normalizeAccountProfile(patch.profile);
+    if (nextIdentity?.profile) {
+      if (nextProfile && nextProfile !== nextIdentity.profile) {
+        throw new Error(`account profile ${nextProfile} does not match identity surface ${nextIdentity.surface} (profile ${nextIdentity.profile})`);
+      }
+      if (!nextProfile) nextProfile = nextIdentity.profile;
+    }
+    entry.identity = nextIdentity;
+    entry.profile = nextProfile;
+    if (patch.autoCheckin !== undefined) entry.autoCheckin = false;
+    if (patch.nickname !== undefined) entry.nickname = cleanString(patch.nickname, 80);
     if (patch.primary === true) {
       for (const a of accounts) a.primary = a.id === id;
       entry.enabled = true;
     }
+    entry.updatedAt = new Date().toISOString();
+    saveAccounts(accounts);
+    return safeAccount(entry);
+  }
+
+  function applyAccountProfile(id, { nickname } = {}) {
+    const nick = cleanString(nickname, 80);
+    if (!nick) return null;
+    const accounts = loadAccountsFile();
+    const entry = accounts.find((a) => a.id === id);
+    if (!entry) return null;
+    entry.nickname = nick;
+    if (isAutoAccountLabel(entry.label)) entry.label = nick;
     entry.updatedAt = new Date().toISOString();
     saveAccounts(accounts);
     return safeAccount(entry);
@@ -417,6 +478,8 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
       if (next) next.primary = true;
     }
     saveAccounts(accounts);
+    removeAccountUsageEntries([id]);
+    removeAccountQuotaSnapshots([id]);
     return true;
   }
 
@@ -469,7 +532,217 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
       if (next) next.primary = true;
     }
     saveAccounts(remaining);
+    if (removed.length) {
+      removeAccountUsageEntries(removed.map((a) => a.id));
+      removeAccountQuotaSnapshots(removed.map((a) => a.id));
+    }
     return { removed: removed.map((a) => a.id) };
+  }
+
+  // ---- 账号 Token 用量账本（按账号持久化到 usage.json） ------------------
+  const USAGE_DAILY_KEEP = 64;
+  const USAGE_RECENT_KEEP = 30;
+
+  function loadUsageFile() {
+    const raw = readJson(paths.usage, { version: 1, accounts: {} });
+    const accounts = raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
+    return { version: 1, accounts };
+  }
+
+  function saveUsageFile(data) {
+    atomicWriteJson(paths.usage, data);
+  }
+
+  function nonNegInt(value) {
+    const n = Math.round(Number(value) || 0);
+    return n > 0 ? n : 0;
+  }
+
+  function normalizeUsageAccount(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const t = r.totals && typeof r.totals === 'object' ? r.totals : {};
+    const totals = {
+      requests: nonNegInt(t.requests),
+      promptTokens: nonNegInt(t.promptTokens),
+      completionTokens: nonNegInt(t.completionTokens),
+      totalTokens: nonNegInt(t.totalTokens),
+      promptChars: nonNegInt(t.promptChars),
+      completionChars: nonNegInt(t.completionChars),
+      lastUsedAt: t.lastUsedAt || null,
+      lastModel: cleanString(t.lastModel, 160),
+    };
+    const daily = Array.isArray(r.daily)
+      ? r.daily.filter((d) => d && typeof d === 'object' && /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))).map((d) => ({
+        date: String(d.date),
+        requests: nonNegInt(d.requests),
+        promptTokens: nonNegInt(d.promptTokens),
+        completionTokens: nonNegInt(d.completionTokens),
+        totalTokens: nonNegInt(d.totalTokens),
+        promptChars: nonNegInt(d.promptChars),
+        completionChars: nonNegInt(d.completionChars),
+      }))
+      : Object.entries(r.daily && typeof r.daily === 'object' ? r.daily : {}).map(([date, v]) => ({
+        date,
+        requests: nonNegInt(v?.requests),
+        promptTokens: nonNegInt(v?.promptTokens),
+        completionTokens: nonNegInt(v?.completionTokens),
+        totalTokens: nonNegInt(v?.totalTokens),
+      }));
+    daily.sort((a, b) => a.date.localeCompare(b.date));
+    const recent = Array.isArray(r.recent) ? r.recent.filter((x) => x && typeof x === 'object').map((x) => ({
+      at: x.at || null,
+      model: cleanString(x.model, 160),
+      promptTokens: nonNegInt(x.promptTokens),
+      completionTokens: nonNegInt(x.completionTokens),
+      totalTokens: nonNegInt(x.totalTokens),
+      promptChars: nonNegInt(x.promptChars),
+      completionChars: nonNegInt(x.completionChars),
+      durationMs: nonNegInt(x.durationMs),
+    })) : [];
+    return { totals, daily, recent };
+  }
+
+  /** 记录一次成功请求的 token 用量（估算值），返回更新后的账号用量。 */
+  function recordAccountUsage(id, entry = {}) {
+    const key = cleanString(id, 64);
+    if (!key) throw new Error('account id is required');
+    const data = loadUsageFile();
+    const current = normalizeUsageAccount(data.accounts[key]);
+    const at = entry.at && !Number.isNaN(new Date(entry.at).getTime()) ? new Date(entry.at).toISOString() : new Date().toISOString();
+    const promptTokens = nonNegInt(entry.promptTokens);
+    const completionTokens = nonNegInt(entry.completionTokens);
+    const totalTokens = nonNegInt(entry.totalTokens || (promptTokens + completionTokens));
+    const promptChars = nonNegInt(entry.promptChars);
+    const completionChars = nonNegInt(entry.completionChars);
+    const model = cleanString(entry.model, 160);
+    const durationMs = nonNegInt(entry.durationMs);
+    current.totals.requests += 1;
+    current.totals.promptTokens += promptTokens;
+    current.totals.completionTokens += completionTokens;
+    current.totals.totalTokens += totalTokens;
+    current.totals.promptChars = nonNegInt(current.totals.promptChars) + promptChars;
+    current.totals.completionChars = nonNegInt(current.totals.completionChars) + completionChars;
+    current.totals.lastUsedAt = at;
+    current.totals.lastModel = model || current.totals.lastModel;
+    const day = at.slice(0, 10);
+    const dmap = Object.fromEntries(current.daily.map((d) => [d.date, d]));
+    const d = dmap[day] || { date: day, requests: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, promptChars: 0, completionChars: 0 };
+    d.requests += 1;
+    d.promptTokens += promptTokens;
+    d.completionTokens += completionTokens;
+    d.totalTokens += totalTokens;
+    d.promptChars = nonNegInt(d.promptChars) + promptChars;
+    d.completionChars = nonNegInt(d.completionChars) + completionChars;
+    dmap[day] = d;
+    const keptDays = Object.keys(dmap).sort().slice(-USAGE_DAILY_KEEP);
+    const daily = keptDays.map((k) => dmap[k]);
+    const recent = [{ at, model, promptTokens, completionTokens, totalTokens, promptChars, completionChars, durationMs }, ...current.recent].slice(0, USAGE_RECENT_KEEP);
+    data.accounts[key] = { totals: current.totals, daily, recent };
+    saveUsageFile(data);
+    return { totals: current.totals, daily, recent };
+  }
+
+  /** 读取账号用量（默认最近 30 天按日明细）。 */
+  function getAccountUsage(id, { dailyLimit = 30, recentLimit = 20 } = {}) {
+    const data = loadUsageFile();
+    const usage = normalizeUsageAccount(data.accounts[cleanString(id, 64)]);
+    return {
+      totals: usage.totals,
+      daily: usage.daily.slice(-Math.max(1, Number(dailyLimit) || 30)),
+      recent: usage.recent.slice(0, Math.max(0, Number(recentLimit) || 0)),
+    };
+  }
+
+  /** 列表页用轻量摘要。 */
+  function getAccountUsageSummary(id) {
+    const usage = getAccountUsage(id, { dailyLimit: 7, recentLimit: 0 });
+    return { totals: usage.totals, daily: usage.daily };
+  }
+
+  function removeAccountUsageEntries(ids = []) {
+    const data = loadUsageFile();
+    let changed = false;
+    for (const id of ids) {
+      if (Object.prototype.hasOwnProperty.call(data.accounts, id)) {
+        delete data.accounts[id];
+        changed = true;
+      }
+    }
+    if (changed) saveUsageFile(data);
+  }
+
+  // ---- 账号额度快照（供额度均衡路由与保活复用，持久化到 quota.json） ----
+  function loadQuotaFile() {
+    const raw = readJson(paths.quota, { version: 1, accounts: {} });
+    const accounts = raw && typeof raw === 'object' && raw.accounts && typeof raw.accounts === 'object' ? raw.accounts : {};
+    return { version: 1, accounts };
+  }
+
+  function saveQuotaFile(data) {
+    atomicWriteJson(paths.quota, data);
+  }
+
+  function normalizeQuotaSnapshot(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const ok = r.ok === true;
+    const n = Number(r.totalRemaining);
+    const totalRemaining = ok && Number.isFinite(n) && n >= 0 ? n : null;
+    const expMs = r.expiringAt ? Date.parse(String(r.expiringAt)) : NaN;
+    const out = {
+      ok,
+      totalRemaining,
+      expiringAt: ok && Number.isFinite(expMs) ? new Date(expMs).toISOString() : null,
+      fetchedAt: r.fetchedAt && !Number.isNaN(Date.parse(String(r.fetchedAt)))
+        ? new Date(String(r.fetchedAt)).toISOString()
+        : new Date().toISOString(),
+    };
+    // 额度差值观测：新快照相对上一份成功快照的余额变化（扣减为负）。
+    const prev = Number(r.previousTotalRemaining);
+    const delta = Number(r.deltaFromPrevious);
+    if (ok && totalRemaining !== null && r.previousTotalRemaining != null && Number.isFinite(prev)) out.previousTotalRemaining = prev;
+    if (ok && totalRemaining !== null && r.deltaFromPrevious != null && Number.isFinite(delta)) out.deltaFromPrevious = delta;
+    return out;
+  }
+
+  /** 保存单个账号最近一次成功的额度快照；失败结果不覆盖旧的成功快照。 */
+  function saveAccountQuotaSnapshot(id, snapshot = {}) {
+    const key = cleanString(id, 64);
+    if (!key) throw new Error('account id is required');
+    if (snapshot.ok !== true) return null;
+    const data = loadQuotaFile();
+    const prev = data.accounts[key] ? normalizeQuotaSnapshot(data.accounts[key]) : null;
+    const value = normalizeQuotaSnapshot(snapshot);
+    if (value.totalRemaining === null) return null;
+    if (prev?.ok === true && prev.totalRemaining !== null) {
+      value.previousTotalRemaining = prev.totalRemaining;
+      value.deltaFromPrevious = value.totalRemaining - prev.totalRemaining;
+    }
+    data.accounts[key] = value;
+    saveQuotaFile(data);
+    return value;
+  }
+
+  function getAccountQuotaSnapshot(id) {
+    const data = loadQuotaFile();
+    const raw = data.accounts[cleanString(id, 64)];
+    return raw ? normalizeQuotaSnapshot(raw) : null;
+  }
+
+  function getAllAccountQuotaSnapshots() {
+    const data = loadQuotaFile();
+    return Object.fromEntries(Object.entries(data.accounts).map(([id, raw]) => [id, normalizeQuotaSnapshot(raw)]));
+  }
+
+  function removeAccountQuotaSnapshots(ids = []) {
+    const data = loadQuotaFile();
+    let changed = false;
+    for (const id of ids) {
+      if (Object.prototype.hasOwnProperty.call(data.accounts, id)) {
+        delete data.accounts[id];
+        changed = true;
+      }
+    }
+    if (changed) saveQuotaFile(data);
   }
 
   // ---- 网关 API Keys -----------------------------------------------------
@@ -523,6 +796,22 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     return loadKeysFile().keys.filter((k) => k.enabled && k.key).map((k) => k.key);
   }
 
+  // 旧账号一次性的身份字段补全：把 web_id / tea_uuid 固化成真实持久值（必须在 return 前执行并落盘）。
+  try {
+    const raw = readJson(paths.accounts, { version: 1, accounts: [] });
+    const list = Array.isArray(raw?.accounts) ? raw.accounts : [];
+    let changed = false;
+    for (const account of list) {
+      if (!account || !account.identity || typeof account.identity !== 'object') continue;
+      const patched = backfillClientIdentity(account.identity, { env });
+      if (patched.changed && patched.identity) {
+        account.identity = patched.identity;
+        changed = true;
+      }
+    }
+    if (changed) saveAccounts(list);
+  } catch { /* 补全失败不阻塞启动，请求侧仍有兜底 */ }
+
   return {
     configDir: paths.dir,
     paths,
@@ -542,6 +831,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     resolveAccountRef,
     addAccount,
     updateAccount,
+    applyAccountProfile,
     removeAccount,
     reorderAccounts,
     batchUpdateAccounts,
@@ -551,5 +841,12 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     updateKey,
     removeKey,
     enabledApiKeys,
+    recordAccountUsage,
+    getAccountUsage,
+    getAccountUsageSummary,
+    saveAccountQuotaSnapshot,
+    getAccountQuotaSnapshot,
+    getAllAccountQuotaSnapshots,
   };
+
 }

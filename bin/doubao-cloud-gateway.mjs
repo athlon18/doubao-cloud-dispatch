@@ -50,6 +50,7 @@ try {
 
 async function shutdown(signal) {
   console.error(`doubao-cloud-gateway: received ${signal}, shutting down`);
+  server.stopAutoCheckin?.();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }

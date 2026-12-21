@@ -2,10 +2,11 @@ import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../clo
 import { workModeModels, modelContextWindow } from '../cloud/model-catalog.mjs';
 
 export function gatewayConfig(env = process.env) {
-  // DOUBAO_GATEWAY_MODEL 只指定默认模型；完整模型清单从豆包官方模型目录动态读取。
+  // DOUBAO_GATEWAY_MODEL 只指定默认模型；完整模型清单默认从本地目录快照读取，显式刷新才请求上游。
   // 兼容旧版逗号分隔值：只取第一项作为默认值，其余不再作为静态白名单。
   const configuredModel = String(env.DOUBAO_GATEWAY_MODEL || env.DCD_MODEL_KEY || '').split(',')[0].trim();
-  const timeoutSec = Math.max(1, Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '600', 10) || 600);
+  const parsedTimeout = Number.parseInt(env.DOUBAO_GATEWAY_TIMEOUT_SEC || env.DCD_TIMEOUT_SEC || '0', 10);
+  const timeoutSec = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 0;
   return {
     host: env.HOST || '127.0.0.1',
     port: Number.parseInt(env.PORT || '18787', 10),
@@ -20,8 +21,12 @@ export function gatewayConfig(env = process.env) {
   };
 }
 
-export async function loadGatewayCatalog(catalogClient, { forceRefresh = false, cookies } = {}) {
-  const catalog = await catalogClient.getCatalog({ forceRefresh, ...(cookies ? { cookies } : {}) });
+export async function loadGatewayCatalog(catalogClient, { forceRefresh = false, account = null, cookies = null } = {}) {
+  const catalog = await catalogClient.getCatalog({
+    forceRefresh,
+    ...(account ? { account } : {}),
+    ...(cookies ? { cookies } : {}),
+  });
   return {
     ...catalog,
     models: workModeModels(catalog),
@@ -57,7 +62,7 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -73,6 +78,13 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     ...(modelEntry?.agentMode != null ? { agentMode: modelEntry.agentMode } : {}),
     ...(modelEntry?.deepThink != null ? { deepThink: modelEntry.deepThink } : {}),
   };
+  const identity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
+  const boundProfile = identity?.profile || '';
+  const clientProfile = boundProfile || cfg.profile;
+  const fallbackProfiles = boundProfile ? [] : cfg.fallbackProfiles;
+  const useSamanthaChat = String(identity?.surface || '') === 'mac-client'
+    || String(identity?.platform || '') === 'macos'
+    || ['mac', 'desktop-mac'].includes(String(clientProfile || '').toLowerCase());
   const startedAt = Date.now();
   try {
     const res = await dispatchWithFallback({
@@ -82,14 +94,24 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       selectedAppId: target.selectedAppId,
       modelItemKey: target.modelItemKey,
       payloadOptions,
-      clientProfile: cfg.profile,
-      fallbackProfiles: cfg.fallbackProfiles,
+      clientProfile,
+      fallbackProfiles,
       timeoutSec: cfg.timeoutSec,
-      timeoutMs: cfg.timeoutSec * 1000,
+      timeoutMs: cfg.timeoutSec > 0 ? cfg.timeoutSec * 1000 : 0,
       cooldownSec: cfg.cooldownSec,
       env,
       ...(cookies ? { cookies } : {}),
       ...(accountId ? { accountId } : {}),
+      ...(identity ? { accountIdentity: identity } : {}),
+      ...(useSamanthaChat ? {
+        useSamanthaChat: true,
+        ...(localConversationId ? { localConversationId: String(localConversationId) } : {}),
+        ...(needCreateConversation != null ? { needCreateConversation: needCreateConversation === true } : {}),
+      } : {
+        ...(conversationId ? { conversationId } : {}),
+        ...(lastSectionId ? { lastSectionId } : {}),
+        ...(lastMessageIndex != null ? { lastMessageIndex } : {}),
+      }),
       ...(typeof onEvent === 'function' ? { onEvent } : {}),
     });
     if (res?.ok === false) {
@@ -100,9 +122,20 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       meta: {
         profile: res?.profile || '',
         accountId: res?.accountId || accountId || '',
+        transport: res?.transport || (useSamanthaChat ? 'samantha' : 'work'),
         conversationId: res?.conversationId || null,
+        localConversationId: res?.localConversationId || localConversationId || null,
+        samanthaRuntimeVersion: res?.samanthaRuntimeVersion || '',
+        samanthaRuntimeVersionSource: res?.samanthaRuntimeVersionSource || '',
+        sectionId: res?.sectionId || res?.lastSectionId || null,
+        lastMessageIndex: res?.lastMessageIndex ?? null,
+        messageIndex: res?.messageIndex ?? null,
+        conversationReused: Boolean(conversationId && !useSamanthaChat),
         durationMs: res?.durationMs ?? (Date.now() - startedAt),
         finishReason: res?.finishReason || '',
+        tokenUsage: res?.meta?.tokenUsage || res?.tokenUsage || null,
+        promptChars: res?.meta?.tokenUsage?.promptChars ?? String(text ?? '').length,
+        completionChars: res?.meta?.tokenUsage?.completionChars ?? String(res?.text ?? res?.brief ?? '').length,
       },
     };
   } catch (err) {
@@ -110,6 +143,9 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     const wrapped = new Error(safe);
     wrapped.code = err?.code || 'CLOUD_CHAT_FAILED';
     wrapped.attempts = Array.isArray(err?.attempts) ? err.attempts : undefined;
+    for (const key of ['kind', 'verification', 'retryable', 'statusCode', 'subtype', 'verifyScene', 'logId', 'rateLimited']) {
+      if (err?.[key] !== undefined) wrapped[key] = err[key];
+    }
     throw wrapped;
   }
 }

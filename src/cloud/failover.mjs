@@ -2,7 +2,7 @@
 // 设计约束：
 //   1. 不会拿桌面/Web Cookie 去套 Android/iOS 原生 query/header —— 2026-12-19 实测跨端改参会掉登录态并触发 710022002。
 //   2. 移动通道默认走「脱机会话包」直发原生 /chat/completion（src/cloud/mobile-offline.mjs），不驱动 UI、不做 OCR。
-//   3. 710022002 / 710022004 / HTTP 429 进入冷却台账，自动切到下一个 profile；冷却期内不再打被限流通道。
+//   3. 710022002（网关限流）写入账号级指数退避冷却并切下一个 profile；710022004 / shark_admin verify 持久挂起整号并立即停止重试，待人工确认后由后台手动恢复；冷却/挂起账号不再被请求。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,24 +16,38 @@ import { dispatchMobileOffline, defaultMobileOfflineFile, loadMobileOfflineBundl
 import { redactSensitiveText, safeErrorSnippet } from './redact.mjs';
 
 export const CLOUD_RECEIPT_SCHEMA_VERSION = 2;
-export const RATE_LIMIT_CODES = Object.freeze([710022002, 710022004, 429]);
+export const RATE_LIMIT_CODES = Object.freeze([710022002, 710022004, 710012004, 429]);
 export const DEFAULT_FALLBACK_PROFILES = Object.freeze(['desktop', 'mac', 'ios', 'android']);
+export const DEFAULT_RATE_LIMIT_BASE_MS = 60 * 1000;
+export const MAX_RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
+export const GATEWAY_RATE_LIMIT_MIN_MS = 120 * 1000;
+export const ACCOUNT_SCOPE_KEY_SUFFIX = '*';
 
 export class CloudFailoverError extends Error {
-  constructor(attempts, { rateLimited = false, code = null, kind = 'other', cause = null } = {}) {
+  constructor(attempts, { rateLimited = false, code = null, kind = 'other', cause = null, subtype = '', verifyScene = '', logId = '' } = {}) {
     const safeAttempts = normalizeCloudAttempts(attempts);
     const parts = safeAttempts.map((a) => {
       if (a.status === 'ok') return `${a.profile}: ok`;
       if (a.status === 'skipped') return `${a.profile}: skipped(${a.reason || 'unavailable'})`;
       return `${a.profile}: failed(${a.code || a.kind || 'error'}${a.error ? ': ' + a.error.slice(0, 120) : ''})`;
     });
-    super(`云派单所有可用通道均失败：${parts.join('；') || '无 profile'}。` +
-      (rateLimited ? ' 桌面通道被限流/需验证时，请配置 Android/iOS 脱机会话包（~/.config/doubao-cloud-dispatch/mobile-ios.json、mobile-android.json 或 DCD_*_OFFLINE_PROFILE）。' : ''));
+    const verification = kind === 'verification';
+    const hint = verification
+      ? ' 该账号触发了 710022004（shark_admin verify），已按账号级挂起，不会自动重试或探测；请先确认上游已放行，再到管理后台手动恢复账号。清除本地台账不等于解除上游状态。'
+      : (rateLimited ? ' 桌面通道被限流时，请稍后重试或配置 Android/iOS 脱机会话包（~/.config/doubao-cloud-dispatch/mobile-ios.json、mobile-android.json 或 DCD_*_OFFLINE_PROFILE）。' : '');
+    super(`云派单所有可用通道均失败：${parts.join('；') || '无 profile'}。${hint}`);
     this.name = 'CloudFailoverError';
     this.attempts = safeAttempts;
     this.rateLimited = rateLimited;
+    this.verification = verification;
     this.code = code;
     this.kind = kind;
+    this.subtype = subtype || '';
+    this.verifyScene = verifyScene || '';
+    this.logId = logId || '';
+    this.retryable = !verification;
+    if (verification) this.statusCode = 403;
+    else if (rateLimited) this.statusCode = 429;
     this.cause = cause || undefined;
   }
 }
@@ -59,6 +73,8 @@ export function normalizeCloudAttempt(attempt = {}) {
   if (attempt.kind) out.kind = String(attempt.kind);
   if (attempt.code !== undefined && attempt.code !== null) out.code = attempt.code;
   if (attempt.blockedUntil !== undefined && attempt.blockedUntil !== null) out.blockedUntil = attempt.blockedUntil;
+  if (attempt.verification !== undefined) out.verification = Boolean(attempt.verification);
+  if (attempt.subtype) out.subtype = String(attempt.subtype);
   if (attempt.file) out.file = String(attempt.file);
   if (attempt.error) out.error = safeErrorSnippet(attempt.error, 500);
   return out;
@@ -152,42 +168,115 @@ export function saveRateLimitState(state, file = defaultRateLimitFile()) {
 }
 
 function rateLimitKey(profile, accountId = '') {
-  return accountId ? `${accountId}:${profile}` : profile;
+  // 账号池请求统一落账号级条目 `<accountId>:*`：710022002 是账号网关限流，
+  // 710022004 是账号级验证；都不能在失败后立刻换 profile 重复打同一个账号。
+  return accountId ? `${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}` : profile;
+}
+
+function isRecordActive(rec, now) {
+  if (!rec) return false;
+  if (rec.requiresManualVerification === true) return true;
+  return (Number(rec.blockedUntil) || 0) > now;
+}
+
+function blockedView(rec, now) {
+  const manual = rec.requiresManualVerification === true;
+  const until = Number(rec.blockedUntil) || 0;
+  return {
+    ...rec,
+    blockedUntil: manual ? null : until,
+    remainingMs: manual ? null : Math.max(0, until - now),
+    requiresManualVerification: manual,
+  };
 }
 
 export function isProfileBlocked(profile, { file, now = Date.now(), accountId = '' } = {}) {
-  const rec = loadRateLimitState(file).profiles[rateLimitKey(profile, accountId)];
-  if (!rec) return null;
-  const until = Number(rec.blockedUntil) || 0;
-  return until > now ? { ...rec, blockedUntil: until, remainingMs: until - now } : null;
+  const profiles = loadRateLimitState(file).profiles;
+  // 账号池请求只认该账号自己的台账；旧版全局 profile 级记录（无 accountId）
+  // 属于拆分独立身份之前的共享身份，不应把已绑定独立身份的所有账号一起拦死。
+  const keys = accountId ? [`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`, `${accountId}:${profile}`] : [profile];
+  for (const key of keys) {
+    const rec = profiles[key];
+    if (isRecordActive(rec, now)) return blockedView(rec, now);
+  }
+  return null;
 }
 
-export function markProfileRateLimited(profile, info, { file, now = Date.now(), cooldownMs, accountId = '' } = {}) {
-  const cd = Number.isFinite(cooldownMs) && cooldownMs > 0 ? cooldownMs : 1800000;
+/** 账号是否被整号挂起（验证或账号级限流）——账号池在发请求前先查这里。 */
+export function getAccountBlock(accountId, { file, now = Date.now() } = {}) {
+  if (!accountId) return null;
+  const profiles = loadRateLimitState(file).profiles;
+  const exact = profiles[`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`];
+  if (isRecordActive(exact, now)) return blockedView(exact, now);
+  // 兼容升级前按 `<accountId>:<profile>` 写入的旧记录：任一通道未过期都按整号挂起处理。
+  const prefix = `${accountId}:`;
+  for (const [key, rec] of Object.entries(profiles)) {
+    if (key.startsWith(prefix) && isRecordActive(rec, now)) return blockedView(rec, now);
+  }
+  return null;
+}
+
+export function markProfileRateLimited(profile, info, {
+  file, now = Date.now(), cooldownMs, accountId = '', env = process.env, cooldownSec = 0,
+} = {}) {
   return updateRateLimitState(file, (state) => {
-    state.profiles[rateLimitKey(profile, accountId)] = {
+    const key = rateLimitKey(profile, accountId);
+    const prev = state.profiles[key];
+    const verification = info?.kind === 'verification' || info?.verification === true;
+    if (verification) {
+      // 人工验证：账号级持久挂起，没有自动过期时间；只能由管理员在确认已过验证后清除。
+      state.profiles[key] = {
+        blockedUntil: 0,
+        code: info?.code ?? 710022004,
+        kind: 'verification',
+        subtype: info?.subtype || '',
+        verifyScene: info?.verifyScene || '',
+        logId: info?.logId || '',
+        requiresManualVerification: true,
+        scope: accountId ? 'account' : 'profile',
+        reason: safeErrorSnippet(info?.message || '', 300),
+        markedAt: now,
+      };
+      return state.profiles[key];
+    }
+    // 已有验证挂起时，任何普通限流/失败都不能覆盖它或把它缩短。
+    if (prev?.requiresManualVerification === true) return prev;
+    const strikes = prev?.kind === 'rate_limit' ? Math.min((Number(prev.strikes) || 1) + 1, 20) : 1;
+    const explicit = Number.isFinite(Number(cooldownMs)) && Number(cooldownMs) > 0 ? Number(cooldownMs) : 0;
+    const cd = explicit || computeCooldownMs(info, env, cooldownSec, { strikes });
+    state.profiles[key] = {
       blockedUntil: now + cd,
       code: info?.code ?? null,
-      kind: info?.kind || 'rate_limit',
+      kind: 'rate_limit',
+      strikes,
+      cooldownMs: cd,
+      scope: accountId ? 'account' : 'profile',
       reason: safeErrorSnippet(info?.message || '', 300),
       markedAt: now,
     };
-    return state.profiles[rateLimitKey(profile, accountId)];
+    return state.profiles[key];
   });
 }
 
-export function clearProfileBlock(profile, { file, accountId = '' } = {}) {
+export function clearProfileBlock(profile, { file, accountId = '', includeVerification = false } = {}) {
   return withRateLimitLock(file, () => {
     const state = loadRateLimitState(file);
-    const key = rateLimitKey(profile, accountId);
-    if (!(key in state.profiles)) return false;
-    delete state.profiles[key];
-    saveRateLimitState(state, file);
-    return true;
+    const keys = accountId ? [`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`, profile] : [profile];
+    let changed = false;
+    for (const key of keys) {
+      const rec = state.profiles[key];
+      if (!rec) continue;
+      // 自动清理（请求成功）绝不能解除人工验证挂起；只有后台显式清除才可以。
+      if (!includeVerification && rec.requiresManualVerification === true) continue;
+      delete state.profiles[key];
+      changed = true;
+    }
+    if (changed) saveRateLimitState(state, file);
+    return changed;
   });
 }
 
-/** 清除任意一条冷却记录（账号池使用 `<accountId>:<profile>` 作为 key）。 */
+/** 清除任意一条冷却记录（账号池使用 `<accountId>:*` 作为整号 key）。 */
 export function clearCooldownEntry(key, { file = defaultRateLimitFile() } = {}) {
   const target = String(key || '').trim();
   if (!target) throw new Error('cooldown key is required');
@@ -222,6 +311,135 @@ function parseRetryAfterMs(err) {
   return null;
 }
 
+function parseQuotedJsonString(text, quoteIdx) {
+  if (text[quoteIdx] !== '"') return null;
+  let escaped = false;
+  for (let i = quoteIdx + 1; i < text.length; i += 1) {
+    const ch = text[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (ch === '"') {
+      try { return { value: JSON.parse(text.slice(quoteIdx, i + 1)), end: i + 1 }; } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function extractBalancedObject(text, startIdx) {
+  if (text[startIdx] !== '{') return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(startIdx, i + 1);
+    }
+  }
+  return null;
+}
+
+function parseDecisionValue(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  let s = String(value ?? '').trim();
+  for (let i = 0; i < 4; i += 1) {
+    if (!s) return null;
+    try {
+      const parsed = JSON.parse(s);
+      if (typeof parsed === 'string') { s = parsed.trim(); continue; }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch { /* 尝试逐层去转义 */ }
+    if (s.includes('\\"')) {
+      s = s.replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      continue;
+    }
+    break;
+  }
+  return null;
+}
+
+function looseDecisionFields(text) {
+  const norm = String(text ?? '').replace(/\\+"/g, '"');
+  const pick = (names) => {
+    for (const name of names) {
+      const m = norm.match(new RegExp(`"${name}"\\s*:\\s*"([^"]+)"`, 'i'));
+      if (m) return m[1];
+    }
+    return '';
+  };
+  return {
+    from: pick(['from', 'source']),
+    type: pick(['type', 'decision_type']),
+    subtype: pick(['subtype']),
+    verify_scene: pick(['verify_scene', 'verifyScene']),
+    log_id: pick(['log_id', 'logId']),
+    code: pick(['code']),
+  };
+}
+
+/**
+ * 解析豆包 710022004 / 710012004 错误帧里的 shark_admin decision。
+ * 真实帧里的 extra.decision 是「JSON 字符串里再套一层 JSON」，且可能在日志里被二次转义；
+ * 这里同时兼容字符串、对象、旧版 decision_type/source 形态。
+ */
+export function parseSharkDecision(input) {
+  const text = String(input ?? '');
+  const candidates = [];
+  const re = /"decision"\s*:\s*/g;
+  let m;
+  while ((m = re.exec(text))) {
+    const idx = re.lastIndex;
+    if (text[idx] === '"') {
+      const q = parseQuotedJsonString(text, idx);
+      if (q) {
+        const parsed = parseDecisionValue(q.value);
+        candidates.push(parsed || looseDecisionFields(q.value));
+        re.lastIndex = q.end;
+      }
+    } else if (text[idx] === '{') {
+      const raw = extractBalancedObject(text, idx);
+      if (raw) {
+        candidates.push(parseDecisionValue(raw) || looseDecisionFields(raw));
+        re.lastIndex = idx + raw.length;
+      }
+    }
+  }
+  const fallback = looseDecisionFields(text);
+  if (!candidates.length && (fallback.from || fallback.type || fallback.subtype || fallback.verify_scene)) candidates.push(fallback);
+  for (const raw of candidates) {
+    const d = raw && typeof raw === 'object' ? raw : {};
+    const field = (names) => {
+      for (const n of names) if (d[n] != null && String(d[n]).trim() !== '') return String(d[n]).trim();
+      return '';
+    };
+    const out = {
+      from: field(['from', 'source']),
+      type: field(['type', 'decision_type']),
+      subtype: field(['subtype']),
+      verifyScene: field(['verify_scene', 'verifyScene']),
+      logId: field(['log_id', 'logId']),
+      code: field(['code']),
+    };
+    if (out.from || out.type || out.subtype || out.verifyScene) return out;
+  }
+  if (fallback.from || fallback.type || fallback.subtype || fallback.verify_scene) {
+    return {
+      from: fallback.from, type: fallback.type, subtype: fallback.subtype,
+      verifyScene: fallback.verify_scene, logId: fallback.log_id, code: fallback.code,
+    };
+  }
+  return null;
+}
+
 export function classifyCloudFailure(err) {
   const text = [
     err?.message || String(err || ''),
@@ -233,33 +451,63 @@ export function classifyCloudFailure(err) {
     let m;
     while ((m = re.exec(text))) { const n = Number(m[1]); if (Number.isFinite(n)) codes.add(n); }
   }
+  if (Number.isFinite(Number(err?.code)) && Number(err.code) >= 1000) codes.add(Number(err.code));
   const status = Number(err?.status ?? err?.statusCode) || (text.match(/HTTP\s+(\d{3})/i) ? Number(RegExp.$1) : null);
   let code = null;
   for (const n of RATE_LIMIT_CODES) if (codes.has(n)) { code = n; break; }
   if (code == null && status === 429) code = 429;
   if (code == null && /710022002/.test(text)) code = 710022002;
   if (code == null && /710022004/.test(text)) code = 710022004;
-  const rateLimited = code === 710022002 || code === 710022004 || status === 429 ||
-    /capacity_exceeded|当前服务访问频繁|访问频繁|rate[ -]?limit|too many requests/i.test(text);
-  const verification = /shark_admin|decision_type["'\s:]+verify|风险验证|安全验证|验证码|captcha|verify required/i.test(text);
-  const kind = rateLimited ? (verification ? 'verification' : 'rate_limit') : (verification ? 'verification' : 'other');
+  if (code == null && /710012004/.test(text)) code = 710012004;
+
+  const decision = parseSharkDecision(text) || {};
+  const decisionVerify = String(decision.type || '').toLowerCase() === 'verify';
+  const sharkFrom = /shark_admin/i.test(String(decision.from || '')) || /shark_admin/i.test(text);
+  const legacyVerify = /"decision_type"\s*:\s*"verify"|风险验证|安全验证|验证码|captcha|verify required/i.test(text.replace(/\\+"/g, '"'));
+  // 710022004 本身即 shark_admin 风险验证码（文案伪装为 rate limited），无 decision 也按验证处理。
+  const verification = decisionVerify || sharkFrom || legacyVerify || code === 710022004;
+  const gatewayBusy = code === 710022002 || /当前服务访问频繁|capacity_exceeded/i.test(text);
+  const rateLimited = gatewayBusy || code === 710022004 || code === 710012004 || status === 429 ||
+    /访问频繁|rate[ -]?limit|too many requests/i.test(text);
+  const kind = verification ? 'verification' : (rateLimited ? 'rate_limit' : 'other');
   let retryAfterMs = parseRetryAfterMs(err);
   if (retryAfterMs == null) {
     const m = text.match(/(?:retry[-_ ]?after|retryAfterMs)["'\s:=]+(\d+)/i);
     if (m) retryAfterMs = Number(m[1]) > 1e11 ? Number(m[1]) : Number(m[1]) * (m[0].toLowerCase().includes('ms') ? 1 : 1000);
   }
-  return { rateLimited: rateLimited || verification, kind, code, status, retryAfterMs, message: redactSensitiveText(String(err?.message || err || '')) };
+  return {
+    rateLimited: rateLimited || verification,
+    verification,
+    retryable: !verification,
+    kind,
+    code,
+    status,
+    subtype: decision.subtype || '',
+    verifyScene: decision.verifyScene || '',
+    logId: decision.logId || '',
+    decision: (decision.from || decision.type || decision.subtype)
+      ? { from: decision.from || '', type: decision.type || '', subtype: decision.subtype || '', verifyScene: decision.verifyScene || '', logId: decision.logId || '' }
+      : null,
+    retryAfterMs,
+    message: redactSensitiveText(String(err?.message || err || '')),
+  };
 }
 
-export function computeCooldownMs(info, env = process.env, overrideSec = 0) {
+export function computeCooldownMs(info, env = process.env, overrideSec = 0, { strikes = 1 } = {}) {
+  // 人机验证没有自动冷却时长：由 markProfileRateLimited 写成手动挂起。
+  if (info?.kind === 'verification' || info?.verification === true) return 0;
   if (info?.retryAfterMs && Number.isFinite(info.retryAfterMs) && info.retryAfterMs > 0) {
     return Math.min(Math.max(info.retryAfterMs, 5000), 24 * 3600 * 1000);
   }
   const configured = Number(overrideSec);
-  if (Number.isFinite(configured) && configured > 0) return Math.round(configured * 1000);
-  const override = Number(env.DCD_RATE_LIMIT_COOLDOWN_SEC);
-  if (Number.isFinite(override) && override > 0) return Math.round(override * 1000);
-  return info?.kind === 'verification' ? 600000 : 1800000;
+  const override = Number(env?.DCD_RATE_LIMIT_COOLDOWN_SEC);
+  const base = (Number.isFinite(configured) && configured > 0) ? Math.round(configured * 1000)
+    : (Number.isFinite(override) && override > 0) ? Math.round(override * 1000)
+      : DEFAULT_RATE_LIMIT_BASE_MS;
+  // 710022002 是网关侧「当前服务访问频繁」：首档至少 120s，之后随连续命中翻倍，封顶 15 分钟。
+  const start = info?.code === 710022002 ? Math.max(base * 2, GATEWAY_RATE_LIMIT_MIN_MS) : base;
+  const n = Math.max(1, Math.min(20, Math.trunc(Number(strikes)) || 1));
+  return Math.min(Math.round(start * Math.pow(2, n - 1)), MAX_RATE_LIMIT_COOLDOWN_MS);
 }
 
 export function parseProfileList(value, env = process.env) {
@@ -343,6 +591,11 @@ export function collectCloudStatus({ clientProfile, fallbackProfiles, env = proc
         kind: blocked.kind || null,
         blockedUntil: blocked.blockedUntil,
         remainingMs: blocked.remainingMs,
+        requiresManualVerification: blocked.requiresManualVerification === true,
+        subtype: blocked.subtype || '',
+        verifyScene: blocked.verifyScene || '',
+        logId: blocked.logId || '',
+        strikes: blocked.strikes ?? null,
         reason: blocked.reason ? String(blocked.reason).slice(0, 300) : '',
       } : null,
     };
@@ -489,7 +742,7 @@ function parseBridgeJson(stdout) {
  * 向 stdout 输出一行 JSON：
  *   {ok:true, text, conversationId?}  或  {ok:false, error, code?}
  */
-export function callMobileBridge(profile, { text, workspace = '', timeoutSec = 600, conversationId = '', bridgeTimeoutMs } = {}, { env = process.env, spawnImpl = spawn } = {}) {
+export function callMobileBridge(profile, { text, workspace = '', timeoutSec = 0, conversationId = '', bridgeTimeoutMs } = {}, { env = process.env, spawnImpl = spawn } = {}) {
   const desc = resolveBridgeCommand(profile, env);
   if (!desc) {
     return Promise.reject(new MobileBridgeError(
@@ -500,7 +753,7 @@ export function callMobileBridge(profile, { text, workspace = '', timeoutSec = 6
     const started = Date.now();
     const input = JSON.stringify({
       protocolVersion: 1, profile, prompt: String(text ?? ''), workspace: String(workspace ?? ''),
-      timeoutSec: Number(timeoutSec) || 600, conversationId: String(conversationId || ''),
+      timeoutSec: Number.isFinite(Number(timeoutSec)) ? Number(timeoutSec) : 0, conversationId: String(conversationId || ''),
       createdAt: new Date().toISOString(),
     });
     const maxOut = 1024 * 1024;
@@ -514,19 +767,22 @@ export function callMobileBridge(profile, { text, workspace = '', timeoutSec = 6
       reject(new MobileBridgeError(`启动 ${profile} 设备桥失败：${e.message}`, { code: 'MOBILE_BRIDGE_SPAWN_FAILED' }));
       return;
     }
-    const limitMs = Number.isFinite(Number(bridgeTimeoutMs)) && Number(bridgeTimeoutMs) > 0
-      ? Number(bridgeTimeoutMs) : Math.max(30000, (Number(timeoutSec) || 600) * 1000 + 15000);
-    const timer = setTimeout(() => {
+    const explicitBridgeMs = Number.isFinite(Number(bridgeTimeoutMs)) && Number(bridgeTimeoutMs) > 0 ? Number(bridgeTimeoutMs) : 0;
+    const effectiveTimeoutSec = Number(timeoutSec);
+    const limitMs = explicitBridgeMs > 0
+      ? explicitBridgeMs
+      : (Number.isFinite(effectiveTimeoutSec) && effectiveTimeoutSec > 0 ? Math.max(30000, effectiveTimeoutSec * 1000 + 15000) : 0);
+    const timer = limitMs > 0 ? setTimeout(() => {
       if (settled) return;
       settled = true;
       try { child.kill('SIGTERM'); } catch { /* ignore */ }
       setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* ignore */ } }, 1000).unref?.();
       reject(new MobileBridgeError(`${profile} 设备桥超时（${limitMs}ms）`, { code: 'MOBILE_BRIDGE_TIMEOUT' }));
-    }, limitMs);
+    }, limitMs) : null;
     const finish = (fn, val) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       fn(val);
     };
     child.stdout?.on('data', (d) => { if (out.length < maxOut) out += String(d); });
@@ -613,12 +869,27 @@ export async function dispatchWithFallback(options = {}) {
   const attempts = [];
   let sawRateLimit = false;
   let lastRateInfo = null;
+  let lastBlockedInfo = null;
   let lastError = null;
 
   for (const profile of chain) {
     const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId });
     if (blocked) {
-      attempts.push({ profile, status: 'skipped', reason: 'cooldown', code: blocked.code ?? null, kind: blocked.kind, blockedUntil: blocked.blockedUntil, durationMs: 0 });
+      if (!lastBlockedInfo) {
+        lastBlockedInfo = {
+          rateLimited: true,
+          kind: blocked.kind || 'rate_limit',
+          code: blocked.code ?? null,
+          subtype: blocked.subtype || '',
+          verifyScene: blocked.verifyScene || '',
+          logId: blocked.logId || '',
+        };
+      }
+      attempts.push({
+        profile, status: 'skipped', reason: blocked.requiresManualVerification ? 'manual_verification' : 'cooldown',
+        code: blocked.code ?? null, kind: blocked.kind, blockedUntil: blocked.blockedUntil,
+        verification: blocked.kind === 'verification', subtype: blocked.subtype || '', durationMs: 0,
+      });
       continue;
     }
     const attemptStarted = Date.now();
@@ -646,11 +917,18 @@ export async function dispatchWithFallback(options = {}) {
         if (cls.rateLimited) {
           sawRateLimit = true;
           lastRateInfo = cls;
-          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env, cooldownSec), accountId });
+          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, accountId, env, cooldownSec });
           if (attemptEmittedText) {
             // 已向客户端转发增量内容后不能再切换通道重发整段回复。
             try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
             throw err;
+          }
+          if (cls.verification) {
+            // 账号级人机验证：不换 profile、不自动重试，立刻交给账号池换健康账号。
+            throw new CloudFailoverError(attempts, {
+              rateLimited: true, code: cls.code, kind: 'verification', cause: err,
+              subtype: cls.subtype, verifyScene: cls.verifyScene, logId: cls.logId,
+            });
           }
           continue;
         }
@@ -664,8 +942,8 @@ export async function dispatchWithFallback(options = {}) {
     let bridgeAttempted = false;
     try {
       const res = await offlineImpl(profile, {
-        text, workspace, timeoutSec, conversationId: undefined, timeoutMs: timeoutSec ? timeoutSec * 1000 : undefined,
-        payloadOptions, file: offlineFile, env,
+        text, workspace, timeoutSec, conversationId: undefined, timeoutMs: timeoutSec > 0 ? timeoutSec * 1000 : 0,
+        payloadOptions, file: offlineFile || dispatchArgs.accountIdentity?.offlineFile, env,
         ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
       }, { env });
       clearProfileBlock(profile, { file: rateLimitFile, accountId });
@@ -704,10 +982,16 @@ export async function dispatchWithFallback(options = {}) {
       });
       if (cls.rateLimited) {
         sawRateLimit = true; lastRateInfo = cls;
-        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env, cooldownSec), accountId });
+        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, accountId, env, cooldownSec });
         if (attemptEmittedText) {
           try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
           throw err;
+        }
+        if (cls.verification) {
+          throw new CloudFailoverError(attempts, {
+            rateLimited: true, code: cls.code, kind: 'verification', cause: err,
+            subtype: cls.subtype, verifyScene: cls.verifyScene, logId: cls.logId,
+          });
         }
         continue;
       }
@@ -720,7 +1004,16 @@ export async function dispatchWithFallback(options = {}) {
       continue;
     }
   }
-  const ce = new CloudFailoverError(attempts, { rateLimited: sawRateLimit, code: lastRateInfo?.code ?? null, kind: lastRateInfo?.kind || 'other', cause: lastError });
+  const finalInfo = lastRateInfo || lastBlockedInfo;
+  const ce = new CloudFailoverError(attempts, {
+    rateLimited: sawRateLimit || Boolean(finalInfo?.rateLimited),
+    code: finalInfo?.code ?? null,
+    kind: finalInfo?.kind || 'other',
+    subtype: finalInfo?.subtype || '',
+    verifyScene: finalInfo?.verifyScene || '',
+    logId: finalInfo?.logId || '',
+    cause: lastError,
+  });
   throw ce;
 }
 
@@ -752,8 +1045,8 @@ export async function probeCloudProfiles({
     const blocked = isProfileBlocked(profile, { file: rateLimitFile, now });
     if (blocked) {
       results.push(normalizeCloudAttempt({
-        profile, status: 'skipped', reason: 'cooldown', code: blocked.code ?? null,
-        kind: blocked.kind, blockedUntil: blocked.blockedUntil, rateLimited: true, durationMs: 0,
+        profile, status: 'skipped', reason: blocked.requiresManualVerification ? 'manual_verification' : 'cooldown',
+        code: blocked.code ?? null, kind: blocked.kind, blockedUntil: blocked.blockedUntil, rateLimited: true, durationMs: 0,
       }));
       continue;
     }
@@ -782,7 +1075,7 @@ export async function probeCloudProfiles({
         results[results.length - 1].replyPreview = redactSensitiveText(String(res.text || '')).slice(0, 120);
       } catch (err) {
         const cls = classifyCloudFailure(err);
-        if (cls.rateLimited && !noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env) });
+        if (cls.rateLimited && !noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, env });
         results.push(normalizeCloudAttempt({
           profile, status: 'failed', durationMs: Date.now() - started,
           rateLimited: cls.rateLimited, kind: cls.kind, code: cls.code ?? err?.code ?? null,
@@ -827,7 +1120,7 @@ export async function probeCloudProfiles({
       }
       if (results.length && results[results.length - 1].profile === profile && results[results.length - 1].status === 'ok') continue;
       const cls = classifyCloudFailure(err);
-      if (cls.rateLimited && !noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, cooldownMs: computeCooldownMs(cls, env) });
+      if (cls.rateLimited && !noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, env });
       const missing = !bridgeAttempted && (err?.code === 'MOBILE_OFFLINE_PROFILE_MISSING' || err?.code === 'MOBILE_BRIDGE_UNAVAILABLE');
       const expired = err?.code === 'MOBILE_OFFLINE_PROFILE_EXPIRED';
       const skippedReason = missing

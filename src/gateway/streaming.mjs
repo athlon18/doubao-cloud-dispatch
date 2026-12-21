@@ -2,6 +2,7 @@ import { parseModelReply } from './responses.mjs';
 import { createChatStreamWriter } from './chat.mjs';
 import { createAnthropicMessageStream } from './anthropic.mjs';
 import { createResponsesStreamWriter } from './responses.mjs';
+import { usageFromResult } from './token-estimate.mjs';
 import { splitStreamText, toolArgumentsText } from './stream-util.mjs';
 
 function hasAllowedTools(allowedTools) {
@@ -100,11 +101,65 @@ export class ReplyStreamClassifier {
     this.hasTools = hasAllowedTools(allowedTools);
     this.mode = 'pending';
     this.buffer = '';
+    this.bufferKind = '';
     this.parser = null;
     this.receivedAnyText = false;
     this.emittedCallCount = 0;
     this.calls = [];
     this._upstreamTextLength = 0;
+    this.firstDeltaAt = null;
+    this.textDeltaCount = 0;
+  }
+
+  _emitText(text) {
+    if (!text) return;
+    if (this.firstDeltaAt == null) this.firstDeltaAt = Date.now();
+    this.textDeltaCount += 1;
+    this.writer.textDelta(text);
+  }
+
+  _bufferText(text) {
+    if (!text) return;
+    this.buffer += text;
+    this._checkBuffer();
+  }
+
+  _checkBuffer() {
+    const trimmed = this.buffer.replace(/^\s+/, '');
+    if (!trimmed) return;
+    if (this.bufferKind === 'patch') {
+      const prefix = '*** Begin Patch';
+      if (trimmed.startsWith(prefix)) return; // complete patch: parse as custom tool call at finish
+      if (prefix.startsWith(trimmed)) return; // still ambiguous (e.g. "*", "**", "***")
+      this._flushBufferAsText();
+      return;
+    }
+    if (this.bufferKind === 'fence') {
+      if (!'```'.startsWith(trimmed) && !trimmed.startsWith('```')) { this._flushBufferAsText(); return; }
+      if (trimmed.length < 3) return;
+      const nl = trimmed.indexOf('\n');
+      if (nl < 0) {
+        // A long single-line prefix like "`code`" is inline code, not a fence.
+        if (trimmed.length > 200) this._flushBufferAsText();
+        return;
+      }
+      const openingLine = trimmed.slice(0, nl).trim();
+      const lang = openingLine.replace(/^```+/, '').trim().toLowerCase();
+      const body = trimmed.slice(nl + 1).replace(/^\s+/, '');
+      if (!['', 'json', 'jsonc', 'json5'].includes(lang)) { this._flushBufferAsText(); return; }
+      if (!body) return;
+      if (!body.startsWith('{')) { this._flushBufferAsText(); return; }
+      // Keep buffering fenced objects only while they can still be a gateway tool envelope.
+      if (body.includes('}') && !/"(?:tool_calls|calls)"\s*:/.test(body)) this._flushBufferAsText();
+    }
+  }
+
+  _flushBufferAsText() {
+    const raw = this.buffer;
+    this.buffer = '';
+    this.bufferKind = '';
+    this.mode = 'text';
+    if (raw) this._emitText(raw);
   }
 
   onUpstreamEvent(ev) {
@@ -120,6 +175,8 @@ export class ReplyStreamClassifier {
 
   _emitCall(call) {
     if (!call) return;
+    if (this.firstDeltaAt == null) this.firstDeltaAt = Date.now();
+    this.textDeltaCount += 1;
     const index = this.emittedCallCount;
     this.emittedCallCount += 1;
     this.calls.push(call);
@@ -135,7 +192,7 @@ export class ReplyStreamClassifier {
     if (!delta) return;
     this.receivedAnyText = true;
     if (this.mode === 'text') {
-      this.writer.textDelta(delta);
+      this._emitText(delta);
       return;
     }
     if (this.mode === 'json-tool') {
@@ -143,7 +200,7 @@ export class ReplyStreamClassifier {
       return;
     }
     if (this.mode === 'buffer') {
-      this.buffer += delta;
+      this._bufferText(delta);
       return;
     }
     this.buffer += delta;
@@ -163,22 +220,26 @@ export class ReplyStreamClassifier {
       return;
     }
     if (this.hasTools && first === '`') {
+      const initial = this.buffer;
+      this.buffer = '';
       this.mode = 'buffer';
+      this.bufferKind = 'fence';
+      this._bufferText(initial);
       return;
     }
     if (this.hasTools && first === '*') {
-      const patchPrefix = '*** Begin Patch';
-      const candidate = trimmed.trimEnd();
-      if (candidate.startsWith('***') || patchPrefix.startsWith(candidate)) {
-        this.mode = 'buffer';
-        return;
-      }
+      const initial = this.buffer;
+      this.buffer = '';
+      this.mode = 'buffer';
+      this.bufferKind = 'patch';
+      this._bufferText(initial);
+      return;
     }
     // Plain text: flush what was held for classification and stream future deltas live.
     const initial = this.buffer;
     this.buffer = '';
     this.mode = 'text';
-    this.writer.textDelta(initial);
+    this._emitText(initial);
   }
 
   finish() {
@@ -187,7 +248,7 @@ export class ReplyStreamClassifier {
         const initial = this.buffer;
         this.buffer = '';
         this.mode = 'text';
-        this.writer.textDelta(initial);
+        this._emitText(initial);
       }
       return;
     }
@@ -200,7 +261,7 @@ export class ReplyStreamClassifier {
         this.mode = 'tool_calls';
       } else {
         this.mode = 'text';
-        if (raw) this.writer.textDelta(raw);
+        if (raw) this._emitText(raw);
       }
       return;
     }
@@ -216,8 +277,8 @@ export class ReplyStreamClassifier {
         this.mode = 'tool_calls';
       } else {
         this.mode = 'text';
-        if (parsed.type === 'text' && parsed.text) this.writer.textDelta(parsed.text);
-        else if (raw) this.writer.textDelta(raw);
+        if (parsed.type === 'text' && parsed.text) this._emitText(parsed.text);
+        else if (raw) this._emitText(raw);
       }
       return;
     }
@@ -269,9 +330,11 @@ export async function streamGatewayChat({
       classifier.consumeText(result.text);
     }
     classifier.finish();
-    writer.finish({ stopReason: classifier.stopReason });
+    const usage = usageFromResult(result, chatArgs?.text || '');
+    writer.finish({ stopReason: classifier.stopReason, usage });
     const parsed = classifier.summary();
-    logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls.length} tools=${parsed.calls.map((c) => `${c.kind || 'function'}:${c.name}`).join(',') || '-'} profile=${result?.meta?.profile || '-'} dur=${Date.now() - startedAt}ms`);
+    const firstDeltaMs = classifier.firstDeltaAt == null ? null : classifier.firstDeltaAt - startedAt;
+    logger.log(`[gateway] ${reqId} POST ${path} stream model=${model} kind=${parsed.type} calls=${parsed.calls.length} tools=${parsed.calls.map((c) => `${c.kind || 'function'}:${c.name}`).join(',') || '-'} profile=${result?.meta?.profile || '-'} promptChars=${usage.promptChars} completionChars=${usage.completionChars} promptTokens=${usage.promptTokens} completionTokens=${usage.completionTokens} estimated=${usage.estimated} toolCount=${allowedTools instanceof Map ? allowedTools.size : Array.isArray(allowedTools) ? allowedTools.length : 0} firstDelta=${firstDeltaMs ?? '-'}ms deltas=${classifier.textDeltaCount} dur=${Date.now() - startedAt}ms`);
     if (process.env.DOUBAO_GATEWAY_DEBUG === '1') logger.log('[gateway][debug] raw reply: ' + String(result?.text || '').slice(0, 4000));
     return { ok: true, result, parsed };
   } catch (err) {

@@ -612,7 +612,8 @@ export async function runCloudExt(opts) {
         process.stdout.write(`profile order: ${status.fallbackOrder.join(' → ')}\n`);
         process.stdout.write(`recommended: ${status.recommendedProfile || '(none)'}\n`);
         for (const p of status.profiles) {
-          const state = p.availableNow ? 'ready' : (p.blocked ? `cooldown ${Math.ceil((p.cooldown?.remainingMs || 0) / 1000)}s` : 'not-ready');
+          const manual = p.blocked && p.cooldown?.requiresManualVerification === true;
+          const state = p.availableNow ? 'ready' : (p.blocked ? (manual ? `manual-verify${p.cooldown?.subtype ? '(' + p.cooldown.subtype + ')' : ''}` : `cooldown ${Math.ceil((p.cooldown?.remainingMs || 0) / 1000)}s`) : 'not-ready');
           const detail = p.blocked
             ? ` code=${p.cooldown?.code ?? '-'} kind=${p.cooldown?.kind ?? '-'}`
             : (p.issues.length ? ` issues=${p.issues.join(',')}` : '');

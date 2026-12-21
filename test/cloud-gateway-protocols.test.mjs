@@ -93,7 +93,12 @@ test('chat completions non-streaming text uses standard response shape and conve
     assert.equal(body.choices[0].message.role, 'assistant');
     assert.equal(body.choices[0].message.content, 'Hello from chat');
     assert.equal(body.choices[0].finish_reason, 'stop');
-    assert.deepEqual(body.usage, { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
+    assert.equal(body.usage.estimated, true);
+    assert.ok(body.usage.prompt_tokens > 0);
+    assert.ok(body.usage.completion_tokens > 0);
+    assert.equal(body.usage.total_tokens, body.usage.prompt_tokens + body.usage.completion_tokens);
+    assert.ok(body.usage.prompt_chars > 0);
+    assert.equal(body.usage.completion_chars, 'Hello from chat'.length);
     assert.match(captured[0].text, /\[DEVELOPER\]\nBe concise/);
     assert.match(captured[0].text, /\[USER\]\nhi/);
   });
@@ -173,7 +178,11 @@ test('chat completions streaming emits standard chunks, tool call deltas and opt
     assert.deepEqual(JSON.parse(argsChunks.join('')), { city: '杭州' });
     assert.ok(chunks.some((c) => c.choices?.[0]?.finish_reason === 'tool_calls'));
     const usageChunk = chunks.find((c) => Array.isArray(c.choices) && c.choices.length === 0);
-    assert.deepEqual(usageChunk.usage, { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 });
+    assert.equal(usageChunk.usage.estimated, true);
+    assert.ok(usageChunk.usage.prompt_tokens > 0);
+    assert.ok(usageChunk.usage.completion_tokens > 0);
+    assert.ok(usageChunk.usage.prompt_chars > 0);
+    assert.ok(usageChunk.usage.completion_chars > 0);
   });
 });
 

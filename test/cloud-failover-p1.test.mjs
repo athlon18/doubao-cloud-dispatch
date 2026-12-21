@@ -261,7 +261,7 @@ test('probeCloudProfiles：显式逐通道探测、记录耗时与限流冷却�
   });
   assert.equal(desktopCalls, 1);
   assert.equal(second[0].status, 'skipped');
-  assert.equal(second[0].reason, 'cooldown');
+  assert.equal(second[0].reason, 'manual_verification');
   assert.equal(second[0].durationMs, 0);
   assert.equal(second[1].status, 'ok');
   assert.equal(iosCalls, 2);

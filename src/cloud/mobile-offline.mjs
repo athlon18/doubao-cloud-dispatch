@@ -278,7 +278,9 @@ export async function dispatchMobileOffline(profile, {
 
   const startedAt = Date.now();
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(new Error('mobile-offline-timeout')), timeoutMs);
+  const timer = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+    ? setTimeout(() => ac.abort(new Error('mobile-offline-timeout')), Number(timeoutMs))
+    : null;
   const acc = new ReplyAccumulator();
   let raw = '';
   let status = 0;

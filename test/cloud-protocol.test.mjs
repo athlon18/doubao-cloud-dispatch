@@ -136,11 +136,11 @@ test('buildQuery: 豆包 2 macOS Worklet profile 参数', () => {
   assert.equal(q.real_aid, '582478');
   assert.equal(q.device_id, 'mac-device-id');
   assert.equal(q.iid, 'client-iid-demo');
-  assert.equal(q.channel, 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos');
+  assert.equal(q.channel, 'mac_official');
   assert.equal(q.runtime, 'web');
-  assert.equal(q.runtime_version, '3.49.14');
-  assert.equal(q.pc_version, '2.40.20');
-  assert.equal(q.doubao_pc_version, '2.40.20');
+  assert.equal(q.runtime_version, '3.50.6');
+  assert.equal(q.pc_version, '2.41.14');
+  assert.equal(q.doubao_pc_version, '2.41.14');
   assert.equal(q.chromium_version, '147.0.7727.149');
   assert.equal(q.device_platform, 'web');
   assert.equal(q.doubao_device_platform, 'desktop');
