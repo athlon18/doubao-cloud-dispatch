@@ -59,12 +59,15 @@ for (const profile of ['android', 'ios']) {
       assert.equal(res.profileKind, 'mobile-offline');
       assert.equal(res.text, '脱机通道回复');
       assert.equal(res.conversationId, 'conv-offline');
-      // 成功后状态应回写会话包，下一轮续聊不再沿用旧游标
+      assert.equal(seen.body.client_meta.conversation_id, '');
+      assert.equal(seen.body.option.need_create_conversation, true);
+      if (profile === 'ios') assert.match(seen.body.client_meta.local_conversation_id || '', /^local_/);
+      // 会话包只做凭据，默认绝不回写会话状态，避免污染官方账号会话
       const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-      assert.equal(saved.conversationId, 'conv-offline');
-      assert.equal(saved.lastSectionId, 'sec-1');
-      assert.equal(saved.lastMessageIndex, 1);
-      assert.equal(saved.needCreateConversation, false);
+      assert.equal(saved.conversationId, undefined);
+      assert.equal(saved.lastSectionId, undefined);
+      assert.equal(saved.lastMessageIndex, undefined);
+      assert.equal(saved.needCreateConversation, undefined);
       assert.equal(seen.url.startsWith('/chat/completion?'), true);
       const u = new URL(seen.url, 'http://local');
       assert.equal(seen.headers.cookie, 'sessionid=fixture');
@@ -91,6 +94,99 @@ for (const profile of ['android', 'ios']) {
     });
   });
 }
+
+test('dispatchMobileOffline：默认绝不复用会话包里抓到的官方 conversationId，显式续聊才带会话状态', async () => {
+  const file = tmpFile('mobile-ios.json');
+  const bodies = [];
+  await withServer((req, res, body) => {
+    bodies.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(SSE_OK);
+  }, async (port) => {
+    saveMobileOfflineBundle({
+      version: 1, profile: 'ios', url: `http://127.0.0.1:${port}/chat/completion?x=1`,
+      identity: { uid: '10001', deviceId: 'device-xyz', iid: 'iid-xyz', klinkEgdi: 'klink-xyz', flowProcessId: '99' },
+      headers: { Cookie: 'sessionid=fixture', 'x-Tt-Token': 'ticket-fixture', 'tt-request-time': '1' },
+      ticketGuard: { hmacKeyB64: Buffer.alloc(32, 7).toString('base64'), tsSignRee: 'ts.1.' + 'a'.repeat(128) },
+      conversationId: '189787789067778', lastSectionId: 'official-sec', lastMessageIndex: 88, needCreateConversation: false,
+    }, { file });
+
+    await dispatchMobileOffline('ios', { text: 'fresh', file, timeoutMs: 5000 });
+    assert.equal(bodies[0].client_meta.conversation_id, '');
+    assert.equal(bodies[0].client_meta.last_section_id, '');
+    assert.equal(bodies[0].client_meta.last_message_index, 0);
+    assert.equal(bodies[0].option.need_create_conversation, true);
+    assert.match(bodies[0].client_meta.local_conversation_id || '', /^local_/);
+    const untouched = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(untouched.conversationId, '189787789067778');
+    assert.equal(untouched.lastSectionId, 'official-sec');
+
+    await dispatchMobileOffline('ios', {
+      text: 'continue', file, timeoutMs: 5000,
+      conversationId: 'conv-dedicated', lastSectionId: 'sec-dedicated', lastMessageIndex: 7,
+    });
+    assert.equal(bodies[1].client_meta.conversation_id, 'conv-dedicated');
+    assert.equal(bodies[1].client_meta.last_section_id, 'sec-dedicated');
+    assert.equal(bodies[1].client_meta.last_message_index, 7);
+    assert.equal(bodies[1].option.need_create_conversation, false);
+    assert.equal('local_conversation_id' in bodies[1].client_meta, false);
+  });
+});
+
+test('session-affinity：iOS 续聊携带 conversationProfile/cursor，换 profile 不复用旧 conversationId', async () => {
+  const { createSessionAwareChat, createSessionCache } = await import('../src/gateway/session-affinity.mjs');
+  const cache = createSessionCache({ file: tmpFile('sessions.json') });
+  const calls = [];
+  let n = 0;
+  const chat = createSessionAwareChat({
+    sessionCache: cache,
+    logger: { warn() {} },
+    baseChat: async (args) => {
+      calls.push(args);
+      n += 1;
+      return { text: `ok-${n}`, meta: { profile: 'ios', conversationId: 'ios-conv-new', sectionId: `sec-${n}`, lastMessageIndex: n } };
+    },
+  });
+  const base = { model: 'seed-lite-7b', accountId: 'acc-ios', accountIdentity: { profile: 'ios' }, sessionKey: 'sess-ios', sessionProtocol: 'proto' };
+  const blocks1 = [{ type: 'text', text: 'A' }];
+  const blocks2 = [{ type: 'text', text: 'A' }, { type: 'text', text: 'B' }];
+  await chat({ ...base, sessionBlocks: blocks1, text: 'A' });
+  await chat({ ...base, sessionBlocks: blocks2, text: 'AB' });
+  assert.equal(calls[0].conversationId, undefined);
+  assert.equal(calls[1].conversationId, 'ios-conv-new');
+  assert.equal(calls[1].conversationProfile, 'ios');
+  assert.equal(calls[1].lastSectionId, 'sec-1');
+  assert.equal(calls[1].lastMessageIndex, 1);
+  // 同一 sessionKey 但账号池切到了非 ios 身份：不能把 iOS conversationId 续给别的通道。
+  await chat({ ...base, accountIdentity: { profile: 'desktop' }, cfg: { profile: 'desktop' }, sessionBlocks: [...blocks2, { type: 'text', text: 'C' }], text: 'ABC' });
+  assert.equal(calls[2].conversationId, undefined);
+});
+
+test('dispatchWithFallback：iOS 只接收归属自己的会话状态，桌面 conversationId 不串入', async () => {
+  const rateLimitFile = tmpFile('rl.json');
+  const seen = [];
+  const offlineImpl = async (profile, args) => {
+    seen.push(args);
+    return { ok: true, profile, profileKind: 'mobile-offline', text: 'ok', conversationId: args.conversationId || 'fresh' };
+  };
+  const run = (extra) => dispatchWithFallback({
+    text: 'hello', clientProfile: 'auto', fallbackProfiles: ['desktop', 'ios'],
+    env: {}, rateLimitFile, now: 5000000, timeoutSec: 30,
+    dispatchImpl: async () => { throw new Error('STREAM_ERROR {"error_code":710022002,"error_msg":"当前服务访问频繁，请稍后重试"}'); },
+    offlineImpl, bridgeImpl: async () => { throw new Error('no bridge'); },
+    ...extra,
+  });
+  await run({ conversationId: 'desktop-conv', conversationProfile: 'desktop', lastSectionId: 'dsec', lastMessageIndex: 9 });
+  await run({ conversationId: 'ios-conv', conversationProfile: 'ios', lastSectionId: 'isec', lastMessageIndex: 4, needCreateConversation: false });
+  assert.equal(seen[0].conversationId, undefined);
+  assert.equal(seen[0].lastSectionId, undefined);
+  assert.equal(seen[0].persistState, false);
+  assert.equal(seen[1].conversationId, 'ios-conv');
+  assert.equal(seen[1].lastSectionId, 'isec');
+  assert.equal(seen[1].lastMessageIndex, 4);
+  assert.equal(seen[1].needCreateConversation, false);
+  assert.equal(seen[1].persistState, false);
+});
 
 test('dispatchMobileOffline：STREAM_ERROR 710022002 结构化抛出并可被限流分类识别', async () => {
   const file = tmpFile('mobile-ios.json');

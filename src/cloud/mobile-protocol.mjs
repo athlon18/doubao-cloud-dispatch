@@ -308,6 +308,10 @@ export function buildIosPayload(text, opts = {}) {
   const uid = identityValue(opts.mobileIdentity, 'uid', 'DCD_MOBILE_UID');
   const taskInputJson = JSON.stringify({ local_connectors: opts.localConnectors || DEFAULT_IOS_CONNECTORS });
   const botId = opts.mobileBotId || MOBILE_BOT_ID;
+  // iOS 新建会话必须带 client_meta.local_conversation_id + option.need_create_conversation=true，
+  // 否则 /chat/completion 返回 710020202 common invalid param；续聊已有 conversation_id 时不带。
+  const localConversationId = opts.localConversationId
+    || (opts.needCreateConversation === true ? 'local_' + (Date.now() % 1e16 + crypto.randomInt(1000)) : '');
   return {
     chat_ability: { ability_param: '', ability_type: 0 },
     client_meta: {
@@ -317,6 +321,7 @@ export function buildIosPayload(text, opts = {}) {
       biz_type: '',
       history_message_list: [],
       conversation_id: opts.conversationId || '',
+      ...(localConversationId ? { local_conversation_id: String(localConversationId) } : {}),
       local_permissions: [
         { status: 3, permission_name: 'BLUETOOTH' }, { status: 3, permission_name: 'CALENDAR' },
         { status: 3, permission_name: 'ACCESS_FINE_LOCATION' }, { status: 3, permission_name: 'CAMERA' },

@@ -855,6 +855,7 @@ export async function dispatchWithFallback(options = {}) {
     env = process.env,
     clientProfile,
     fallbackProfiles,
+    conversationProfile,
     accountId = '',
     rateLimitFile = defaultRateLimitFile(env),
     now = Date.now(),
@@ -865,7 +866,7 @@ export async function dispatchWithFallback(options = {}) {
     bridgeTimeoutMs,
     ...dispatchArgs
   } = options;
-  const { text, conversationId, payloadOptions, onEvent } = dispatchArgs;
+  const { text, conversationId, lastSectionId, lastMessageIndex, needCreateConversation, payloadOptions, onEvent } = dispatchArgs;
   if (!text || !String(text).trim()) throw new Error('dispatchWithFallback: text is required');
   const { explicit, chain } = resolveProfileChain({ clientProfile, fallbackProfiles, env });
   const attempts = [];
@@ -943,9 +944,22 @@ export async function dispatchWithFallback(options = {}) {
     let err = null;
     let bridgeAttempted = false;
     try {
+      // 只有明确属于该移动端协议的会话状态才允许带入离线通道；桌面端 conversationId
+      // 绝不能泄漏给 iOS/Android 协议。未带会话状态时由离线通道新建独立会话。
+      const offlineConversationState = (conversationId && String(conversationProfile || '').trim().toLowerCase() === profile)
+        ? {
+            conversationId,
+            ...(lastSectionId ? { lastSectionId } : {}),
+            ...(lastMessageIndex !== undefined && lastMessageIndex !== null ? { lastMessageIndex } : {}),
+            needCreateConversation: needCreateConversation === true,
+          }
+        : {};
       const res = await offlineImpl(profile, {
-        text, workspace, timeoutSec, conversationId: undefined, timeoutMs: timeoutSec > 0 ? timeoutSec * 1000 : 0,
+        text, workspace, timeoutSec,
+        ...offlineConversationState,
+        timeoutMs: timeoutSec > 0 ? timeoutSec * 1000 : 0,
         payloadOptions, file: offlineFile || dispatchArgs.accountIdentity?.offlineFile, env,
+        persistState: false,
         ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
       }, { env });
       clearProfileBlock(profile, { file: rateLimitFile, accountId });

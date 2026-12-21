@@ -105,11 +105,13 @@ function normalizeSessionEntry(raw, nowMs, ttlMs) {
   const localConversationId = String(raw.localConversationId || '').trim();
   const accountId = String(raw.accountId || '').trim();
   const model = String(raw.model || '').trim();
+  const profile = String(raw.profile || '').trim();
   const samantha = raw.samantha === true || Boolean(localConversationId && !conversationId);
   if ((!conversationId && !localConversationId) || !accountId) return null;
   return {
     accountId,
     model,
+    profile,
     conversationId,
     localConversationId,
     samantha,
@@ -253,11 +255,16 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     const protocolDigest = sha256Hex(sessionProtocol || '');
     const fullHistoryDigest = hasBlocks ? hashPromptBlocks(blocks) : '';
     const prev = sessionCache.get(sessionKey);
+    const targetProfile = String(baseArgs.accountIdentity?.profile || baseArgs.cfg?.profile || '').trim().toLowerCase();
+    const prevProfile = String(prev?.profile || '').trim().toLowerCase();
+    const sameMacFamily = ['mac', 'desktop-mac'].includes(prevProfile) && ['mac', 'desktop-mac'].includes(targetProfile);
+    const profileCompatible = !prevProfile || !targetProfile || prevProfile === targetProfile || sameMacFamily;
     const canReuse = Boolean(
       hasBlocks
       && prev
       && prev.accountId === accountId
       && prev.model === model
+      && profileCompatible
       && prev.conversationId
       && !prev.samantha
       && prev.protocolDigest === protocolDigest
@@ -283,6 +290,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
       prev
       && prev.accountId === accountId
       && prev.model === model
+      && profileCompatible
       && prev.samantha
       && prev.localConversationId
       && prev.protocolDigest === protocolDigest
@@ -296,6 +304,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
           accountId,
           text: continuationText({ deltaBlocks, reminder: sessionReminder }),
           conversationId: prev.conversationId,
+          ...(prev.profile ? { conversationProfile: prev.profile } : {}),
           ...(prev.sectionId ? { lastSectionId: prev.sectionId } : {}),
           ...(prev.lastMessageIndex != null ? { lastMessageIndex: prev.lastMessageIndex } : {}),
         }
@@ -339,6 +348,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     }
     const conversationId = String(meta.conversationId || '').trim();
     const localConversationId = String(meta.localConversationId || '').trim();
+    const profile = String(meta.profile || '').trim();
     const isSamantha = meta.transport === 'samantha' || Boolean(localConversationId && !conversationId);
     if (isSamantha && localConversationId) {
       const prevTurns = prev && prev.accountId === accountId && prev.samantha ? Number(prev.turns) || 0 : 0;
@@ -346,6 +356,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
         sessionCache.set(sessionKey, {
           accountId,
           model,
+          profile: profile || prev?.profile || '',
           samantha: true,
           localConversationId,
           conversationId: '',
@@ -369,6 +380,7 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
         sessionCache.set(sessionKey, {
           accountId,
           model,
+          profile: profile || prev?.profile || '',
           conversationId,
           sectionId,
           lastMessageIndex,

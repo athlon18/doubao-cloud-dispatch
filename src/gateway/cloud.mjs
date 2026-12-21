@@ -63,7 +63,7 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -83,9 +83,25 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
   const boundProfile = identity?.profile || '';
   const clientProfile = boundProfile || cfg.profile;
   const fallbackProfiles = boundProfile ? [] : cfg.fallbackProfiles;
+  const clientProfileKey = String(clientProfile || '').trim().toLowerCase();
   const useSamanthaChat = String(identity?.surface || '') === 'mac-client'
     || String(identity?.platform || '') === 'macos'
-    || ['mac', 'desktop-mac'].includes(String(clientProfile || '').toLowerCase());
+    || ['mac', 'desktop-mac'].includes(clientProfileKey);
+  const conversationProfileKey = String(conversationProfile || '').trim().toLowerCase();
+  const sameMacFamily = (a, b) => ['mac', 'desktop-mac'].includes(a) && ['mac', 'desktop-mac'].includes(b);
+  const conversationCompatible = !conversationProfileKey
+    || conversationProfileKey === clientProfileKey
+    || (useSamanthaChat && sameMacFamily(conversationProfileKey, clientProfileKey));
+  const reuseCloudConversation = Boolean(conversationId && conversationCompatible);
+  const cloudConversationArgs = reuseCloudConversation
+    ? {
+        conversationId,
+        ...(conversationProfileKey ? { conversationProfile: conversationProfileKey } : {}),
+        ...(lastSectionId ? { lastSectionId } : {}),
+        ...(lastMessageIndex != null ? { lastMessageIndex } : {}),
+        ...(needCreateConversation != null ? { needCreateConversation: needCreateConversation === true } : {}),
+      }
+    : {};
   const startedAt = Date.now();
   try {
     const res = await dispatchWithFallback({
@@ -108,11 +124,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
         useSamanthaChat: true,
         ...(localConversationId ? { localConversationId: String(localConversationId) } : {}),
         ...(needCreateConversation != null ? { needCreateConversation: needCreateConversation === true } : {}),
-      } : {
-        ...(conversationId ? { conversationId } : {}),
-        ...(lastSectionId ? { lastSectionId } : {}),
-        ...(lastMessageIndex != null ? { lastMessageIndex } : {}),
-      }),
+      } : cloudConversationArgs),
       ...(typeof onEvent === 'function' ? { onEvent } : {}),
     });
     if (res?.ok === false) {
@@ -131,7 +143,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
         sectionId: res?.sectionId || res?.lastSectionId || null,
         lastMessageIndex: res?.lastMessageIndex ?? null,
         messageIndex: res?.messageIndex ?? null,
-        conversationReused: Boolean(conversationId && !useSamanthaChat),
+        conversationReused: reuseCloudConversation && !useSamanthaChat,
         durationMs: res?.durationMs ?? (Date.now() - startedAt),
         finishReason: res?.finishReason || '',
         tokenUsage: res?.meta?.tokenUsage || res?.tokenUsage || null,

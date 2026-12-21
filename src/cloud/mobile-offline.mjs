@@ -133,17 +133,48 @@ function decodeIosPbTemplateB64(value, { where = '' } = {}) {
 function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
   text = '只回复 OK',
   conversationId,
+  lastSectionId,
+  lastMessageIndex,
+  needCreateConversation,
   payloadOptions,
+  allowBundleConversation = false,
   nowMs = Date.now(),
 } = {}) {
+  const requestedConversationId = typeof conversationId === 'string' ? conversationId.trim() : '';
+  const capturedConversationId = typeof bundle.conversationId === 'string' ? bundle.conversationId.trim() : '';
+  // 会话包只提供登录态/设备身份；其中抓包时带入的 conversationId 属于用户官方客户端会话
+  // （例如「主对话」）。默认绝不复用，必须由调用方显式传入或新建会话。
+  const activeConversationId = requestedConversationId || (allowBundleConversation ? capturedConversationId : '');
+  const usingCapturedConversation = Boolean(!requestedConversationId && activeConversationId && activeConversationId === capturedConversationId);
   const payloadOpts = {
     ...(payloadOptions || {}),
     mobileIdentity: bundle.identity || {},
-    ...(conversationId ? { conversationId } : (bundle.conversationId ? { conversationId: bundle.conversationId } : {})),
   };
-  if (payloadOpts.lastSectionId === undefined && bundle.lastSectionId) payloadOpts.lastSectionId = bundle.lastSectionId;
-  if (payloadOpts.lastMessageIndex === undefined && bundle.lastMessageIndex !== undefined) payloadOpts.lastMessageIndex = bundle.lastMessageIndex;
-  if (payloadOpts.needCreateConversation === undefined && bundle.needCreateConversation !== undefined) payloadOpts.needCreateConversation = bundle.needCreateConversation;
+  delete payloadOpts.conversationId;
+  delete payloadOpts.useBundleConversation;
+  if (activeConversationId) payloadOpts.conversationId = activeConversationId;
+  if (lastSectionId !== undefined && lastSectionId !== null && lastSectionId !== '') payloadOpts.lastSectionId = lastSectionId;
+  if (lastMessageIndex !== undefined && lastMessageIndex !== null) payloadOpts.lastMessageIndex = lastMessageIndex;
+  if (needCreateConversation !== undefined) payloadOpts.needCreateConversation = needCreateConversation === true;
+  if (usingCapturedConversation) {
+    if (payloadOpts.lastSectionId === undefined && bundle.lastSectionId) payloadOpts.lastSectionId = bundle.lastSectionId;
+    if (payloadOpts.lastMessageIndex === undefined && bundle.lastMessageIndex !== undefined) payloadOpts.lastMessageIndex = bundle.lastMessageIndex;
+  } else {
+    // 新建/显式指定会话时，不继承抓包会话包里的旧游标，否则可能把旧会话的 section/index 带过去。
+    const hadPayloadSection = Boolean(payloadOptions && Object.prototype.hasOwnProperty.call(payloadOptions, 'lastSectionId'));
+    const hadPayloadIndex = Boolean(payloadOptions && Object.prototype.hasOwnProperty.call(payloadOptions, 'lastMessageIndex'));
+    if (lastSectionId === undefined || lastSectionId === null || lastSectionId === '') {
+      if (!hadPayloadSection) delete payloadOpts.lastSectionId;
+    }
+    if (lastMessageIndex === undefined || lastMessageIndex === null) {
+      if (!hadPayloadIndex) delete payloadOpts.lastMessageIndex;
+    }
+  }
+  if (payloadOpts.needCreateConversation === undefined) {
+    payloadOpts.needCreateConversation = activeConversationId
+      ? (usingCapturedConversation ? bundle.needCreateConversation !== false : false)
+      : true;
+  }
   const payload = buildMobilePayload(profile, String(text || '只回复 OK'), payloadOpts);
   let headers = buildMobileHeaders(profile, { mobileHeaders: bundle.headers });
   if (profile === 'ios') {
@@ -208,7 +239,11 @@ function buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint } = {})
 export function buildMobileOfflineRequestPreview(profile, bundle, {
   text = '只回复 OK',
   conversationId,
+  lastSectionId,
+  lastMessageIndex,
+  needCreateConversation,
   payloadOptions,
+  allowBundleConversation = false,
   queryOptions,
   endpoint,
   nowMs = Date.now(),
@@ -219,7 +254,10 @@ export function buildMobileOfflineRequestPreview(profile, bundle, {
   const targetUrl = rebuildQuery
     ? buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint })
     : resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
-  return buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, { text, conversationId, payloadOptions, nowMs });
+  return buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
+    text, conversationId, lastSectionId, lastMessageIndex, needCreateConversation,
+    payloadOptions, allowBundleConversation, nowMs,
+  });
 }
 
 export function validateMobileOfflineBundle(profile, parsed, { file = '' } = {}) {
@@ -312,23 +350,28 @@ export function saveMobileOfflineBundle(bundle, { file, env = process.env } = {}
 export async function dispatchMobileOffline(profile, {
   text,
   conversationId,
+  lastSectionId,
+  lastMessageIndex,
+  needCreateConversation,
   timeoutMs = 180000,
   fetchImpl = globalThis.fetch,
   env = process.env,
   file,
   payloadOptions,
+  allowBundleConversation = false,
   queryOptions,
   endpoint,
   onEvent,
   captureRaw = false,
-  persistState = true,
+  persistState = false,
   now = Date.now(),
 } = {}) {
   if (!text || !String(text).trim()) throw new Error('dispatchMobileOffline: text is required');
   const bundle = loadMobileOfflineBundle(profile, { file, env, now });
   const targetUrl = resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
   const { url: requestUrl, headers, body } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
-    text: String(text), conversationId, payloadOptions, nowMs: Date.now(),
+    text: String(text), conversationId, lastSectionId, lastMessageIndex, needCreateConversation,
+    payloadOptions, allowBundleConversation, nowMs: Date.now(),
   });
 
   const startedAt = Date.now();
