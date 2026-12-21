@@ -40,7 +40,7 @@
 - `npm test`：211 pass / 0 fail（本轮最终回归）
 - `npm run check:legacy`：`legacy-request scan clean`
 - `npm run check:version`：`runtime_version=3.50.6 source=hot-update`，`accounts_checked=3 (Mac accounts) drifts=0`
-- 生产网关重启日志：`listening ... catalog=local-snapshot/manual-refresh, profile=mac`；15:44 实测请求 `profile=ios` 返回 200，`rate-limit.json` 保持空。
+- 生产网关重启日志：`listening ... catalog=local-snapshot/manual-refresh, profile=mac`；15:44 实测请求 `profile=ios` 返回 200；15:52 balanced 路由下 Mac 账号 `acc_f51968445c` 真实命中 `710022004`，台账写入 `kind=rate_limit` / `cooldownMs=120000` / `strikes=1`，`manualVerificationAccounts=0`；15:54:50 冷却到期后 `/health` 自动恢复 `availableAccounts=4, coolingDownAccounts=0`，确认不再误挂人工验证。
 - 生产清理备份：`/data/backup/dcd-cleanup-round2-20261221-154342`（含全部配置、旧 systemd unit、`official-cli.json` 与旧日志）；更早备份 `/data/backup/dcd-ios-grace-cleanup-20261221-150515`。
 
 ## 5. 仍需确认/未完成

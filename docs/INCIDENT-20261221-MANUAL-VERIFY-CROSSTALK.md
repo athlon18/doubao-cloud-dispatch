@@ -32,6 +32,7 @@
 - 账号配置：主账号 `acc_1ffe7103d2` 已绑定 `profile=ios` / `surface=ios` / `mobile-ios.json`（iOS Grace 16.2.1）；其余 3 个账号为 `profile=mac` / `mac-client`。`routingStrategy=balanced`，`fallbackProfiles=[]`。
 - 台账：`rate-limit.json` 已清空；`/health` 实测 `ok=true, accounts=4, availableAccounts=4, manualVerificationAccounts=0, coolingDownAccounts=0`。
 - 端到端验证：重启后通过生产 `POST /v1/responses`（非流式，提示“只回复 OK”）返回 **200 OK，2.86 秒，回复 `OK`**，日志 `profile=ios`；没有再写人工验证记录。
+- 15:52 balanced 路由下真实命中一次 `710022004`（Mac 账号 `acc_f51968445c`）：新代码写入 `kind=rate_limit`、首档 120 秒冷却，`manualVerificationAccounts=0`；15:54:50 冷却到期后 `/health` 自动恢复 `availableAccounts=4, coolingDownAccounts=0`，证明不会再误挂人工验证。
 
 ## 4. 处理原则（不再走弯路）
 
