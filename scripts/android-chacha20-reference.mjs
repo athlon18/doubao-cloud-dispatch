@@ -28,6 +28,8 @@ export function deriveAndroidSessionKey(entryKeyB64, hmacKey, aesKey) {
     throw new Error('ee.info key HMAC verification failed');
   }
   const decipher = crypto.createDecipheriv('aes-128-cbc', aesKey, iv);
+  // Node 默认自动去 padding；这里显式关闭后按原生 PKCS#7 规则自行校验。
+  decipher.setAutoPadding(false);
   const padded = Buffer.concat([decipher.update(body), decipher.final()]);
   if (padded.length === 0) throw new Error('empty AES plaintext');
   const pad = padded[padded.length - 1];
@@ -71,6 +73,7 @@ export function chacha20XorAtByteOffset(key, nonce, byteOffset, data) {
   const blockIndex = Math.floor(byteOffset / 64);
   const skip = byteOffset % 64;
   const ks = chacha20Xor(key, nonce, blockIndex, Buffer.alloc(skip + data.length));
+  // discard the first `skip` keystream bytes and XOR with data
   const out = Buffer.alloc(data.length);
   for (let i = 0; i < data.length; i++) out[i] = data[i] ^ ks[skip + i];
   return out;
@@ -81,6 +84,8 @@ export function isMain() {
 }
 
 if (isMain()) {
+  // Publicly documented ChaCha20 (RFC 8439 §2.3.2) block-output self-check is kept minimal:
+  // verify round-trip XOR at offset 0 and at an offset crossing a 64-byte block boundary.
   const key = crypto.createHash('sha256').update('android-chacha20-public-self-test').digest();
   const nonce = Buffer.from('000102030405060708090a0b', 'hex');
   const msg = Buffer.from('Android 16.2.0 ChaCha20 offset self-test payload '.repeat(4));
