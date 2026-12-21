@@ -14,8 +14,12 @@
 - Android 升级预检工具：[`scripts/android-dynamic-upgrade.py`](scripts/android-dynamic-upgrade.py)，对比新 APK 元数据、`libmetasec_ml.so` 哈希与 dex 类闭包，按显式 offset/bootstrap 生成 `candidate_unverified` 私有 manifest 与报告（自动忽略过期 `native.entry`）；新增 `test/cloud-android-dynamic-upgrade.test.mjs`。
 - **桌面客户端适配器**：[`src/cloud/desktop-adapters.mjs`](src/cloud/desktop-adapters.mjs) 统一 Windows / macOS 官方客户端的 surface、channel、endpoint、transport 与版本画像；新增 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md)、[`scripts/desktop-client-inventory.mjs`](scripts/desktop-client-inventory.mjs)（`npm run desktop:inventory`）与 `test/cloud-desktop-adapters.test.mjs`。
 - 管理后台概览新增「桌面客户端适配器」面板（`src/admin/desktop-adapters-ui.js`，由 `/admin` 注入并调用概览接口）；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
+- **生产 hotfix 回移（`deploy/desktop-adapters-20261221` → `main`）**：账号池新增单账号首包/流式空闲超时（`firstByteTimeoutSec` / `streamIdleTimeoutSec`，超时自动中止当前账号并切换下一个，定时器保持 ref 防止等待期间事件循环提前退出）；均衡路由新增可配置零额度权重（`zeroQuotaWeight`，默认 0.1）；Mac 客户端账号可对齐宿主机可信设备标识（`DCD_MAC_DEVICE_ID` / `DCD_MAC_IID`，规避 710022004 异常设备）；管理后台新增 `account-overview.json` 账号页快照持久化与账号池可用性告警，真实测试升级为 OpenAI Responses / Chat Completions / Anthropic Messages 三协议 + SSE 流式。
 
 ### Changed
+
+- 管理后台配置面板与 `dcd admin` 暴露首包超时、流式空闲超时与零额度权重；账号页重启后直接从快照恢复额度/签到并标注快照时间，未刷新签到不再误报异常。
+- `/api/admin/test` 改为经本机网关三协议端点发起，支持系统提示词、SSE 流式与 usage/原始响应展示；仅带 `x-dcd-admin-test: 1` 的请求返回 `x-dcd-*` 通道元数据，普通 `/v1` 响应头保持不变。
 
 - `README.md` 增加文档索引入口，并在 iOS / Android 离线签名章节链接到总览、版本化 Runbook 与 manifest schema。
 - `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化、总览链接与升级预检工具说明。
@@ -38,6 +42,7 @@
 - **生产网关 Mac 账号池复测**：冷却后 `acc_2ec16ff390` 真实请求成功返回 `ok=true`、文本“正常”、runtime `3.50.7` 来源 `hot-update`，约 1.87 秒；`710022004` 可冷却恢复的结论已回填文档。
 - **2026-12-21 真机线上验收**：Windows `pc=2.40.20 / runtime=3.50.3 / channel=win` 返回 `ok=true`、`正常`、`samantha`、`hot-update`、`localConversationId` 存在（约 1.4s）；Mac `pc=2.41.14 / runtime=3.50.7 / channel=mac_official` 返回 `ok=true`、`正常`、`samantha`、`hot-update`（由 hot_fix entry-main 自动解析，约 1.95s）。贾维斯部署目录测试 **46/46 通过**、`check:legacy` clean、`check:version` 0 drift。
 - 本轮 Windows 3080 实跑结果：桌面适配器 + 文档定向测试 **41/41 通过**，QR 复测 **7/7 通过**，`npm test` **252 pass / 8 fail**（8 项均为 Windows 无 POSIX 0600 权限位导致 `438 !== 384` 的既有环境断言：`cloud-account-usage`、`cloud-admin-console`、`cloud-failover-p1`、`cloud-mobile-import`、`cloud-mobile-offline`×2、`cloud-sessions`、`cloud-model-catalog`）；`npm run check:version` 在本机因无 `accounts.json` 返回 ENOENT（需在部署账号配置的节点运行）；管理后台本地 HTTP 冒烟 `/admin` 200 且 `/api/admin/overview` 200，概览包含 `desktopAdapters` 且无敏感身份字段。
+- **生产 hotfix 回移验证**：分支 `chore/backport-production-hotfix-20261221` 在贾维斯 Linux 上 `npm test` **269/269 通过**、`npm run check:legacy` clean（legacy-request scan clean）。
 
 ## [2026-12-21]
 
