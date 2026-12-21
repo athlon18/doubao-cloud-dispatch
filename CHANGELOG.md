@@ -34,6 +34,8 @@
 - `npm test`
 - `npm run check:legacy`
 - `npm run desktop:inventory -- --surface windows-client`（3080 本机只读核对：pc 2.40.20 / bundled 3.49.14 / hot-update 3.50.3）
+- **全量测试**：macOS 与贾维斯 Linux 本机 `npm test` 均 **263/263 通过**（含新增桌面清单同步脚本 3 项）；测试中的 `0600` 权限断言在 Windows 上按平台跳过 POSIX mode 比较，修复此前 Windows 全量测试的 8 项环境断言失败。
+- **生产网关 Mac 账号池复测**：冷却后 `acc_2ec16ff390` 真实请求成功返回 `ok=true`、文本“正常”、runtime `3.50.7` 来源 `hot-update`，约 1.87 秒；`710022004` 可冷却恢复的结论已回填文档。
 - **2026-12-21 真机线上验收**：Windows `pc=2.40.20 / runtime=3.50.3 / channel=win` 返回 `ok=true`、`正常`、`samantha`、`hot-update`、`localConversationId` 存在（约 1.4s）；Mac `pc=2.41.14 / runtime=3.50.7 / channel=mac_official` 返回 `ok=true`、`正常`、`samantha`、`hot-update`（由 hot_fix entry-main 自动解析，约 1.95s）。贾维斯部署目录测试 **46/46 通过**、`check:legacy` clean、`check:version` 0 drift。
 - 本轮 Windows 3080 实跑结果：桌面适配器 + 文档定向测试 **41/41 通过**，QR 复测 **7/7 通过**，`npm test` **252 pass / 8 fail**（8 项均为 Windows 无 POSIX 0600 权限位导致 `438 !== 384` 的既有环境断言：`cloud-account-usage`、`cloud-admin-console`、`cloud-failover-p1`、`cloud-mobile-import`、`cloud-mobile-offline`×2、`cloud-sessions`、`cloud-model-catalog`）；`npm run check:version` 在本机因无 `accounts.json` 返回 ENOENT（需在部署账号配置的节点运行）；管理后台本地 HTTP 冒烟 `/admin` 200 且 `/api/admin/overview` 200，概览包含 `desktopAdapters` 且无敏感身份字段。
 

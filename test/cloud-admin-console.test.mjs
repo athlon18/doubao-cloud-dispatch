@@ -35,7 +35,7 @@ test('admin store：配置文件 0600、管理员令牌只存哈希、账号/密
   assert.equal(store.adminConfigured(), true);
   assert.equal(store.verifyAdmin('wrong'), false);
   assert.equal(store.verifyAdmin(token), true);
-  assert.equal(fs.statSync(path.join(dir, 'config.json')).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(path.join(dir, 'config.json')).mode & 0o777), 0o600);
   const rawConfig = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
   assert.ok(!rawConfig.includes(token));
   assert.ok(rawConfig.includes('scrypt$'));
@@ -50,7 +50,7 @@ test('admin store：配置文件 0600、管理员令牌只存哈希、账号/密
   assert.ok(!JSON.stringify(acc).includes('secret-cookie-value'));
   const rawAccount = store.getAccount(acc.id);
   assert.equal(rawAccount.cookieHeader, 'sessionid=secret-cookie-value; sid_guard=xyz');
-  assert.equal(fs.statSync(path.join(dir, 'accounts.json')).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(path.join(dir, 'accounts.json')).mode & 0o777), 0o600);
   assert.throws(() => store.addAccount({ label: 'bad', cookie: 'foo=bar' }), /sessionid/);
   const updated = store.updateAccount(acc.id, { cookie: 'sessionid=new-secret; a=b', label: '主号' });
   assert.equal(updated.label, '主号');

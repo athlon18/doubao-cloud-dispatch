@@ -182,7 +182,7 @@ test('Token 估算与账号账本：按账号隔离累计、0600 落盘、删除
   assert.equal(usageA.daily[0].requests, 2);
   assert.equal(store.getAccountUsageSummary(a.id).totals.totalTokens, 250);
   assert.equal(store.getAccountUsageSummary(a.id).recent, undefined);
-  assert.equal(fs.statSync(path.join(dir, 'usage.json')).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(path.join(dir, 'usage.json')).mode & 0o777), 0o600);
   assert.equal(store.getAccountUsage(b.id).totals.totalTokens, 15);
   store.removeAccount(a.id);
   assert.equal(store.getAccountUsage(a.id).totals.requests, 0);

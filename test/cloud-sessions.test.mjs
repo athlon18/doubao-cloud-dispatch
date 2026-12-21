@@ -45,7 +45,7 @@ test('多个会话按更新时间排序，lastConversationId 指向最近会话'
   assert.equal(list.length, 2);
   assert.equal(list[0].conversationId, 'c2');
   assert.equal(resolveSession('last', file).conversationId, 'c2');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
 });
 
 test('旧状态文件或缺失文件可读，损坏状态报错', () => {

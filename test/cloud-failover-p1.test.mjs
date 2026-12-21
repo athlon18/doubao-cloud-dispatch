@@ -92,7 +92,7 @@ test('bundle lifecycle：expiresAt 过期包拒绝加载与派发，status 提�
     capturedAt: new Date(now - 3 * 86400000).toISOString(),
     expiresAt: new Date(now - 1000).toISOString(),
   }, { file });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
   assert.throws(
     () => loadMobileOfflineBundle('ios', { file, now }),
     (e) => e.code === 'MOBILE_OFFLINE_PROFILE_EXPIRED' && /expiresAt/u.test(e.message),

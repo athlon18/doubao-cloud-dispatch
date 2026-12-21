@@ -62,7 +62,8 @@
 
 - 上述验收证明：当前两端的安装版本、runtime 3.50.3 / 3.50.7、`channel`、UA 与 `freshClientIdentity` 生成的设备口径能被线上 `/samantha/chat/completion` 接受并返回正常文本；不是仅做静态资源核对。
 - Windows 与 macOS 的验收均使用**官方客户端本机真实登录态与真实设备标识**，但并非对官方客户端网络流量做 MITM 抓包，因此不宣称 Header 顺序、未显式字段等逐字节完全一致（见第 5 节）。
-- 贾维斯生产网关（`/data/opt/doubao-cloud-dispatch`）已合并桌面适配器分支并部署：Mac/Windows 按端清单分别为 `3.50.7` / `3.50.3`，3 个 Mac 账号身份已回填 `2.41.14 / 3.50.7`，`check:version` 为 `0 drift`，部署目录定向测试 `46/46` 通过。生产网关的 Mac 账号池在共享出口上曾遇到上游 `710022004`（`rate limited ... semantic_reasoning`），属于账号/出口侧风控可用性问题，与适配器请求形态无关；Windows 账号尚未导入生产网关账号池，避免跨主机明文搬运 Cookie。
+- 贾维斯生产网关（`/data/opt/doubao-cloud-dispatch`）已合并桌面适配器分支并部署：Mac/Windows 按端清单分别为 `3.50.7` / `3.50.3`，3 个 Mac 账号身份已回填 `2.41.14 / 3.50.7`，`check:version` 为 `0 drift`，部署目录定向测试 `46/46` 通过；后续含 QR 回归测试 `49/49` 通过。
+- 生产网关 Mac 账号池复测：共享出口下的 Mac 账号曾遇到上游 `710022004`（`rate limited ... semantic_reasoning`），冷却后重试 `acc_2ec16ff390` 成功返回 `ok=true`、文本“正常”、`transport=samantha`、runtime `3.50.7` 来源 `hot-update`、`localConversationId` 存在，约 1.87 秒。说明 `710022004` 属于账号/出口侧临时风控可用性问题，冷却后可恢复，与适配器请求形态无关；Windows 账号尚未导入生产网关账号池，避免跨主机明文搬运 Cookie。
 
 ## 3. 架构与请求路由
 
@@ -87,6 +88,7 @@
 - `src/cloud/version-drift.mjs`：版本漂移检测按 `surface` 分别计算期望 runtime / 画像。
 - `src/admin/http.mjs` + `src/admin/desktop-adapters-ui.js`：`GET /api/admin/overview` 返回 `desktopAdapters`，管理后台概览通过独立脚本挂载「桌面客户端适配器」矩阵（`/admin` 响应注入脚本标签，CSP 允许同源脚本）。
 - `scripts/desktop-client-inventory.mjs`（`npm run desktop:inventory`）：本机只读盘点入口，打印脱敏版本/来源摘要。
+- `scripts/desktop-sync-manifest.mjs`（`npm run desktop:sync`）：按端生成/写入同步清单（默认 dry-run，`--write` 原子写入 `0600` 并备份旧清单），不读写任何 Cookie/设备标识。
 
 ## 4. 动态版本解析与同步清单
 
@@ -121,6 +123,26 @@
 - 仅写公开版本元数据；禁止写 Cookie、Token、`device_id`、`iid`、`fp`、真实设备清单。
 - 文件更新有 30s 缓存；身份字段落盘回填在网关重启时执行，`buildSamanthaQuery` / `buildSamanthaHeaders` 在运行中会读取最新画像。升级后按第 6 节 Runbook 执行回填与漂移检查。
 
+### 4.3 一键生成/写入按端清单
+
+```bash
+# 在安装官方客户端的机器上：先看将要写入什么（默认 dry-run，不落盘）
+npm run desktop:sync -- --surface mac-client
+npm run desktop:sync -- --surface windows-client
+
+# 确认后原子写入 $DCD_CONFIG_DIR/samantha-hotupdate-<surface>.json（默认 ~/.config/doubao-cloud-dispatch）
+npm run desktop:sync -- --surface mac-client --write
+
+# 在没有客户端的网关机（如 Linux）上，可由运维显式传版本号写入
+npm run desktop:sync -- --surface windows-client \
+  --pc-version 2.40.20 --runtime-version 3.50.3 --write
+```
+
+- 版本来源优先级：命令行显式版本 > 本机官方客户端资源自动发现（Mac hot_fix/gecko > 安装包内置；Windows gecko > 安装包内置）> 报错退出，不回退到静态常量，避免把旧版本写成新清单。
+- 输出只含公开版本元数据与 `manifestFile` 文件名，不打印绝对路径、Cookie、`device_id`、`iid`、`fp`。
+- `--write` 仅在版本画像实际变化时落盘；已有目标文件会先备份为 `samantha-hotupdate-<surface>.json.bak-<UTC时间戳>`（`0600`），再原子替换目标文件（`0600`）。
+- 写入后按第 6 节第 4–6 步重启网关、回填账号身份、跑 `npm run check:version` 与线上验收。
+
 ## 5. 兼容边界与未验证项（诚实清单）
 
 1. **未做官方客户端抓包逐字节比对**：当前两端都已用真实客户端登录态 + 真实设备标识完成线上请求验收，但没有对官方客户端发出的请求做 MITM 抓包；Header 顺序、Cookie 顺序、未显式列出的可选字段等字节级细节不宣称完全一致。若上游后续收紧校验，应以真实抓包补齐差异。
@@ -129,7 +151,7 @@
 4. **签名边界**：Samantha 普通聊天不追加 `a_bogus`；传统 `desktop:work` 仍使用 `bdms` `a_bogus`。Windows 官方身份默认不再进入 legacy 工作模式；若上游需要新的签名/风控头，以实机抓包为准另开适配项。
 5. **动态版本仍以清单与资源为准**：Mac `3.50.7` 与 Windows `3.50.3` 已通过真实线上请求验证；客户端再次热更新后，必须按第 6 节 Runbook 更新按端清单或重启让资源自动发现生效，并重新跑 `check:version` 与线上验收。静态兜底只用于资源缺失时的保守回退，不代表最新线上版本。
 6. **多账号/多端共存**：同一网关同时挂 Mac 与 Windows 账号时，必须分别维护按端清单；不要把 Mac 的 `samantha-hotupdate.json` 复制成 Windows 清单，也不要把同一套 Cookie 在不同 `surface` 间复用。
-7. **生产账号池的可用性与导入边界**：真机直连验收通过不等于生产网关账号池随时可用；共享出口下的账号可能被上游临时限流/风控（如 `710022004`），需要冷却、换账号或独立出口。Windows 真机账号目前未导入贾维斯账号池；导入前应设计安全导入流程（私有文件 `0600`、不跨公共通道传递），并避免与已有账号重复绑定导致设备冲突。
+7. **生产账号池的可用性与导入边界**：真机直连验收通过不等于生产网关账号池随时可用；共享出口下的账号可能被上游临时限流/风控（如 `710022004`），需要冷却、换账号或独立出口（Mac 账号已实测冷却后恢复成功）。Windows 真机账号目前未导入贾维斯账号池；导入前应设计安全导入流程（私有文件 `0600`、不跨公共通道传递），并避免与已有账号重复绑定导致设备冲突。
 
 ## 7. 管理后台与安全边界
 

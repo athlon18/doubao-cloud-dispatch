@@ -52,7 +52,7 @@ for (const profile of ['android', 'ios']) {
         ...(profile === 'ios' ? { ticketGuard: { hmacKeyB64: Buffer.alloc(32, 7).toString('base64'), tsSignRee: 'ts.1.' + 'a'.repeat(128) } } : {}),
       };
       saveMobileOfflineBundle(bundle, { file });
-      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
       const res = await dispatchMobileOffline(profile, { text: '跑一下 hostname', file, timeoutMs: 5000 });
       assert.equal(res.ok, true);
       assert.equal(res.profile, profile);
