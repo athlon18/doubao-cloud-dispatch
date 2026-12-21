@@ -27,3 +27,15 @@
 - 全量测试：226 通过；`check:legacy` 干净；`check:version` 0 drift。
 - 新增测试覆盖：SQLite 动态策略跨连接持久化与校验、通道冷却不污染账号、多账号同码自动升级通道熔断并撤销账号冷却、旧 JSON 选择性迁移、通道并发/节流闸门、管理台 `/risk` 读写清与页面入口。
 - 部署后实测记录见下方部署日志（`dcd risk status` / `GET /api/admin/risk`）。
+
+## 部署与线上验证（2026-12-21 17:11–17:13 CST）
+
+- 部署提交：`2cda6bb`（risk ledger）+ `2aa3339`（合并远端 Android 更新，全量 231 测试通过）；已推送 `origin/main`。
+- 迁移前旧台账备份并移出：`/data/backup/dcd-risk-ledger-20261221-171116/`（含旧 `rate-limit.json` 与历史 `.bak`）；生产配置目录不再保留旧 `rate-limit.json`。
+- 服务重启后 `/health`：`ok=true`，4 账号全部可用，`manualVerificationAccounts=0`；`/admin` 返回 200 且包含「风控中心」。
+- 真实网关请求（`POST /v1/chat/completions`，默认 DeepSeek）：
+  - Mac 账号 `acc_41df2e109e` 在 `mac:samantha` 命中 `710022004`：**277ms 秒拒、1268B 错误流**（正常生成耗时 2.4s）；
+  - 下一个 Mac 账号立即被本地台账 `通道冷却中（场景 mac:samantha，剩余 120s，710022004）` 跳过，没有再把其他 Mac 账号写成账号级冷却；
+  - 请求自动切到 iOS 离线通道并成功，HTTP 200、总耗时 2847ms，返回文本 `ok`；
+  - `/health` 显示 `availableAccounts=1`（iOS），`channelBlocked=3`（3 个 Mac 账号共享同一通道），`manualVerification=0`；`dcd risk status` 仅 1 条 `channel:mac:samantha` 熔断，2 条事件（iOS 成功 / Mac 277ms 秒拒）。
+- 生产动态策略已通过 CLI 写入 SQLite：`maxConcurrentPerChannel=1`、`channelMinIntervalMs=300`、`channelCooldownBaseMs=120000`、`channelCooldownMaxMs=900000`。
