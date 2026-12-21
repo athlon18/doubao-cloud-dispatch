@@ -182,7 +182,7 @@ test('dispatchMobileOffline android：离线签名+加密请求+加密 SSE 响�
     const port = server.address().port;
     const bundle = makeBundle({ port, signerArgs: [fake], sessionKey });
     saveMobileOfflineBundle(bundle, { file });
-    const res = await dispatchMobileOffline('android', { text: '安卓离线测试', file, timeoutMs: 10000, now: 1797840885271 });
+    const res = await dispatchMobileOffline('android', { text: '安卓离线测试', file, timeoutMs: 10000, now: 1797840885271, persistState: true });
     assert.equal(res.ok, true);
     assert.equal(res.text, '安卓脱机回复');
     assert.equal(res.conversationId, 'conv-android');
