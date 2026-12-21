@@ -29,7 +29,7 @@
 - 当前 systemd 只保留：
   - `doubao-work.service`：最小官方 CLI 挂机 unit，`Type=oneshot` + `RemainAfterExit=yes`，`/usr/local/bin/doubao --service-start`；已 active，`--service-status` 显示运行中，Linux 云端环境已恢复在线。
   - `doubao-cloud-gateway.service`：新代码运行中。
-- 账号配置：主账号 `acc_1ffe7103d2` 已绑定 `profile=ios` / `surface=ios` / `mobile-ios.json`（iOS Grace 16.2.1）；其余 3 个账号为 `profile=mac` / `mac-client`。`routingStrategy=priority`，`fallbackProfiles=[]`。
+- 账号配置：主账号 `acc_1ffe7103d2` 已绑定 `profile=ios` / `surface=ios` / `mobile-ios.json`（iOS Grace 16.2.1）；其余 3 个账号为 `profile=mac` / `mac-client`。`routingStrategy=balanced`，`fallbackProfiles=[]`。
 - 台账：`rate-limit.json` 已清空；`/health` 实测 `ok=true, accounts=4, availableAccounts=4, manualVerificationAccounts=0, coolingDownAccounts=0`。
 - 端到端验证：重启后通过生产 `POST /v1/responses`（非流式，提示“只回复 OK”）返回 **200 OK，2.86 秒，回复 `OK`**，日志 `profile=ios`；没有再写人工验证记录。
 

@@ -33,7 +33,7 @@
 | Android | `mobile-protocol.mjs` 有 Android 构造与 ChaCha20 文档/测试；**生产无 `mobile-android.json`，未绑定任何账号** | 尚未落地到生产路由，不能宣称已接通或已验证；需要等 Android 离线包/抓包补齐后再接入 |
 | Windows 2.40.20 legacy | `protocol.mjs` / `signer.mjs` 保留旧 Windows 分支，仅显式 `desktop/windows` 或 CLI/旧测试会走；生产账号不走此路径 | 本轮未核查 3080/2080 官方客户端版本，不宣称已对齐 |
 | 官方 CLI | 仅保留 `/etc/systemd/system/doubao-work.service` 最小 unit（`Type=oneshot`、`RemainAfterExit=yes`、`ExecStart=/usr/local/bin/doubao --service-start`） | `systemctl is-active doubao-work.service=active`；`doubao --service-status` 显示服务任务运行中；不再有 guard/work2/update timer |
-| DCD 网关 | 4 账号启用，`routingStrategy=priority`，主账号 iOS、其余 Mac，`fallbackProfiles=[]`，目录 `local-snapshot`，无自动签到/保活/后台目录/自动资料刷新 | `doubao-cloud-gateway.service` active；`/health`：`ok=true, availableAccounts=4, manualVerificationAccounts=0, coolingDownAccounts=0` |
+| DCD 网关 | 4 账号启用，`routingStrategy=balanced`，主账号 iOS、其余 Mac，`fallbackProfiles=[]`，目录 `local-snapshot`，无自动签到/保活/后台目录/自动资料刷新 | `doubao-cloud-gateway.service` active；`/health`：`ok=true, availableAccounts=4, manualVerificationAccounts=0, coolingDownAccounts=0` |
 
 ## 4. 验证记录
 
