@@ -1,164 +1,273 @@
-# Android 豆包 16.2.0 载荷加密与 `ee.info` 逆向记录（ChaCha20）
+# 豆包 Android 16.2.0 离线协议（ChaCha20 载荷加密 / 30 对 header blob / ARM32 Unicorn 侧车签名）
 
-> 状态：**逆向结论已闭环（载荷加密 / KDF / nonce / `ee.info` 映射）；动态 HTTP 签名头仍在分析中；尚未接入网关离线签名路径。**  
-> 适用版本：Android `com.larus.nova` 16.2.0（versionCode `16020040`）。  
-> 范围：仅用于操作你自己拥有并已获授权的账号与设备。本文不含任何真实 Cookie、Token、会话密钥、`ee.info` 材料、请求头原文或用户标识。
+> 适用范围：`com.larus.nova` **16.2.0**（versionCode `16020040`，`armeabi-v7a`，32 位 ARM）  
+> 状态（2026-12-21）：**已闭环并接入** `src/cloud/android-offline.mjs` 与 `src/cloud/mobile-offline.mjs`；离线签名、加密请求与加密 SSE 响应均已在真实服务端完成 E2E 验收（新会话 + 续聊，HTTP 200 + `SSE_ACK` + `CHUNK_DELTA` 解密文本）。  
+> 安全边界：本文只记录公开结构、偏移量和算法流程，**不包含**真实 Cookie / Token / `ee.info` / KDF 密钥 / 签名字节（那些只存在本机私有材料与会话包中）。
 
-## 1. 结论摘要
+本文件记录在 **不依赖真机在线签名服务** 的前提下，用 Node.js 网关重建 Android 原生 `/chat/completion` 请求并解密其 SSE 响应所需的协议细节。
 
-| 项目 | 状态 | 结论 |
+---
+
+## 1. 与 iOS 路径的核心差异
+
+| 项目 | iOS（已有） | Android 16.2.0（本文） |
 |---|---|---|
-| 载荷加密算法 | ✅ 已复现 | `libsscronet.so` 内联 **ChaCha20（RFC 8439）**；长度保持 XOR；32B key + 12B nonce，初始 `counter=0` |
-| 会话密钥派生（KDF） | ✅ 已复现 | `ee.info` 每条 128 字符 Base64 解出 96B：`IV(16) + AES-128-CBC密文(48) + HMAC-SHA256(32)`；校验 HMAC 后 AES-CBC 解出 32B key |
-| `ee.info` 业务映射 | ✅ 已实测 | 默认条目（`type=2`）用于普通 IM 请求；`type=1` 按 `<uid>+chat_complet` / `<uid>+single_chain` / `<uid>+multi_chain` 与请求路径匹配 |
-| 请求 nonce | ✅ 已复现 | 请求头 `x-tt-e-p` 的 Base64 解码值 = 12B 请求 nonce；每次请求独立随机 |
-| 响应 nonce 与流式解密 | ✅ 已复现 | 响应头 `x-tt-e-p` 的 Base64 解码值 = 12B 响应 nonce；响应头 `x-tt-e-b: 1`；流式分块按字节偏移连续生成密钥流 |
-| 动态 HTTP 签名头（`X-Gorgon` / `X-Medusa` 等） | 🟡 未复现 | 已确认请求头全部存在并开始定位 `libmetasec_ml.so`；详见第 6 节 |
-| 网关离线签名集成 | ⬜ 未完成 | 当前仓库的 `mobile-android` 离线路径尚未接入本文算法，不应宣称 Android 已可离线直连 |
+| 请求签名 | `bd-ticket-guard-*` + PB 模板走 Grace/原生路径 | 7 个动态头由 `libmetasec_ml.so` 内部统一生成，离线侧车提供 |
+| 动态头 | 固定集合，客户端可直接刷新 | `x-ss-req-ticket` / `x-tt-e-t` / `x-tt-e-p` / `x-tt-trace-id` 等需要与 30 对 header blob 对齐 |
+| 请求体 | 明文 PB（由 `pbTemplateB64` 拼装） | **ChaCha20 加密**（密钥来自 `ee.info` + `libsscronet.so` KDF） |
+| 响应体 | 明文 SSE | 响应头带 `x-tt-e-p` nonce 时，响应体同样 **ChaCha20 加密**（按字节偏移解密） |
+| 动态密钥材料 | `ticketGuard` | `bundle.android`：`eeInfo` + `kdf` + `signer` |
+| 是否依赖设备 | 仅需 `ticketGuard` | 签名需要 ARM32 原生侧车（私有 Unicorn 快照或真机兼容进程），其余可完全离线 |
 
-## 2. 数据路径
+Android 与 iOS 共用 `buildMobileOfflineRequestForUrl` / `dispatchMobileOffline` 入口，通过 `profile: 'android'` 分流。
 
-Android 聊天请求实际链路：
+---
 
-```text
-FlowMessageImpl
-  → MessageRequestV2
-  → libomnisdk.so（sse_request.cpp）
-  → Java 桥接 com.larus.im.internal.jni.dependency.OmniHttpCallByNative.stream/streamV2
-      （此层可读明文 URL / headers / JSON body / SSE）
-  → TTNet / libsscronet.so（动态签名头 + ChaCha20 载荷变换）
-  → libttboringssl.so（TLS）
+## 2. 请求/响应加密：`ee.info` + KDF + ChaCha20
+
+### 2.1 密钥材料 `ee.info`
+
+真机路径：`/data/data/com.larus.nova/files/ee.info`。该文件包含多个带作用域的密钥条目，聊天请求使用标签为：
+
+```
+<uid>+chat_complet
 ```
 
-`/chat/completion` 请求体与响应体在进入 TLS 之前已经由 `libsscronet.so` 做 ChaCha20 变换；HTTP 头仍包含完整动态签名头（见第 6 节）。
+条目关键字段：
 
-## 3. `ee.info` 材料模型
+- `id`：`<uid>+chat_complet`
+- `type`：`1`（聊天主请求，`chat_complet` / `chat_completion`）
+- `key`：Base64 编码的 **96 字节** 信封：`IV(16) || AES-CBC 密文(48) || HMAC-SHA256(32)`
+- `ticket`：写入 `x-tt-e-t` 的值
+- `expire`：Unix 秒（浮点），过期后需要重新从真机拉取
 
-设备文件路径：
+注意：`ee.info` 里还有 `type=2` 等其它作用域条目，**不能直接用第一条**；选择顺序见 §4。
 
-```text
-/data/data/com.larus.nova/files/ee.info
+### 2.2 KDF：从 `ee.info` 解出 32 字节会话密钥
+
+KDF 偏移位于 `libsscronet.so`（函数起始 `0x2bfdf8`），算法为：
+
+```
+iv        = envelope[0:16]
+ciphertext= envelope[16:64]
+tag       = envelope[64:96]
+expected  = HMAC-SHA256(M1_HMAC_KEY, iv || ciphertext)
+assert(tag == expected)
+plain48   = AES-128-CBC-Decrypt(M2_AES_KEY, iv, ciphertext)   # 关闭自动 padding
+sessionKey = plain48[0:32]        # 后 16 字节是 PKCS#7 padding（0x10 * 16）
 ```
 
-文件为 JSON 数组，每条记录字段：
+实现细节（**容易踩坑**）：Node.js `crypto.createDecipheriv('aes-128-cbc', ...)` 默认自动去 PKCS#7 padding，因此必须显式 `decipher.setAutoPadding(false)`，否则 48 字节输出会被截成 32 字节，后续手工校验会报长度错误。`scripts/android-chacha20-reference.mjs` 和 `src/cloud/android-offline.mjs` 都按该方式实现。
 
-| 字段 | 说明 |
-|---|---|
-| `id` | 材料标识。默认条目为 16 位 hex；业务条目形如 `<uid>+chat_complet`、`<uid>+single_chain`、`<uid>+multi_chain`（`chat_complet` 为实际截断拼写） |
-| `type` | `2` 为全局/默认材料；`1` 为按业务路径绑定的材料 |
-| `key` | 128 字符 Base64，解码为 96B 的 KDF 输入（见第 4 节） |
-| `ticket` | 192 字符 Base64，对应请求头 `x-tt-e-t` 的整段 token |
-| `expire` / `r_exp` | 过期时间与有效期（秒）；实测 `type=2` 的 `r_exp=259200`，`type=1` 业务条目为 `10800` |
+`M1_HMAC_KEY` 与 `M2_AES_KEY` 各为 16 字节，已确认为固定常量；**属于敏感配置**，只允许通过运行时 `bundle.android.kdf`（Base64）注入，不能写入仓库/文档/日志。
 
-### 3.1 与业务路径的对应关系（实测）
+### 2.3 ChaCha20 载荷
 
-| 条目类型 | `type` | 请求头 `x-tt-e-t` 实测匹配路径 |
+- 算法：标准 **ChaCha20**（IETF，12 字节 nonce，32 位 block counter，初始 counter=0）。
+- 密钥：`sessionKey`（上一步得到）。
+- nonce：请求使用 `x-tt-e-p` header 的 12 字节原值；响应使用响应头 `x-tt-e-p`。
+- 初始计数器：从 **0** 开始；对长载荷按 `blockIndex = floor(byteOffset / 64)` 推进，块内偏移 `byteOffset % 64`。
+- 响应是按流顺序加密的：SSE 每个 chunk 必须使用 **累计字节偏移** `chacha20XorAtByteOffset(sessionKey, nonce, offset, chunk)`，不能每个 chunk 重置 counter。
+
+Node 实现参考 `scripts/android-chacha20-reference.mjs`（可独立自检，不依赖侧车和网络）：
+
+```bash
+node scripts/android-chacha20-reference.mjs
+```
+
+---
+
+## 3. 动态七个请求头
+
+`libmetasec_ml.so` 在聊天 URL 下生成以下 7 个签名头（由离线侧车输出）：
+
+| Header | 真实样本长度（`fresh295`） | 说明 |
 |---|---:|---|
-| 默认条目 | 2 | `/im/chain/recent_conv` 等普通 IM 请求 |
-| `<uid>+chat_complet` | 1 | `/chat/completion` |
-| `<uid>+single_chain` | 1 | `/im/chain/single` |
-| `<uid>+multi_chain` | 1 | `/im/chain/multi`（按命名对应；测试窗口未触发该请求） |
+| `X-Perseus` | 600 | 主签名体（真机 536/540 也可被服务端接受） |
+| `X-Medusa` | 368 | 多段签名；首字节与 `X-Argus` 首字节固定 XOR `0x07` |
+| `X-Gorgon` | 52 | 经典风控签名 |
+| `X-Helios` | 48 | 会话票据相关签名 |
+| `X-Ladon` | 8 | 短票据 |
+| `X-Argus` | 8 | 短签名；`X-Argus[0] = X-Medusa[0] ^ 0x07` |
+| `X-Khronos` | 10 | `fixed_time - 1` 的十进制 ASCII（不是当前真实时间；侧车用固定的 `fixed_time`） |
 
-- 请求头 `x-tt-e-t` 与对应条目 `ticket` 逐字节相等；切换业务路径时选用哪个条目由客户端按 URL/场景选择。
-- `/chat/completion` 的请求体使用 `<uid>+chat_complet` 条目派生出的 32B 会话密钥。
-- 每个请求头 `x-tt-e-p` 为临时随机 12B nonce 的 Base64 编码，与条目 `ticket`/`key` 无关，不能复用其他请求的 nonce。
+### 3.1 原生入口
 
-## 4. 会话密钥派生（KDF）
+- 库：`libmetasec_ml.so`（2,640,896 字节，SHA-256 `b09e9c087c9aa9e2ca93e411de110ccfb9ec038be768dbe6ea900e6406089458`）
+- 签名函数：偏移 `+0x19fd94`（Thumb 入口 `+1 = 0x19fd95`）
+- 错误/禁用入口：`+0x19ed94`（不要用）
+- 该 `.so` 不含 `Java_ms_bd_c_*` JNI 导出；聊天请求也不走 `Java/SsCronet/Cronet API` 可见路径。
 
-入口位于 `libsscronet.so` 的 `0x2bfdf8`（16.2.0 版本偏移，随版本可能变化）。输入为 `ee.info` 的 `key` Base64 解码后的 96B：
+当前工程化方式：Windows/Linux 侧运行私有 ARM32 Unicorn 侧车（`emu_signer_snap.py` + 私有快照 `snap_chat_slots16`），由公开桥 `scripts/android-offline-signer-cli.py` 通过 stdio 调用；**桥脚本本身不含敏感材料**，侧车目录与快照不出现在仓库。
 
-```text
-raw = Base64Decode(entry.key)        # 96 bytes
-A   = raw[0:16]                      # 16B IV
-B   = raw[16:64]                     # 48B AES-128-CBC ciphertext
-C   = raw[64:96]                     # 32B HMAC-SHA256 tag
+---
 
-# 1) 完整性校验
-C == HMAC-SHA256(key = hmacKey, msg = A || B)
+## 4. 30 对 Header Blob 与字段刷新
 
-# 2) AES-128-CBC 解密
-P = AES-128-CBC-Decrypt(key = aesKey, IV = A, ciphertext = B)
-session_key = PKCS7_Unpad(P)         # 32 bytes
+`libmetasec_ml.so` 的签名输入是一个按固定顺序拼接的 header blob：**30 对 `name\r\nvalue\r\n`**，最后一项 value 后**没有**尾随 CRLF（即 `split('\r\n')` 恰好 60 段）。顺序必须与真机完全一致（见 `ANDROID_SIGN_BLOB_HEADERS`）：
+
+```
+Host
+Connection
+x-tt-trace-id
+x-tt-e-b
+x-tt-e-t
+x-tt-e-p
+x-ss-req-ticket
+X-Argus
+X-Ladon
+X-Gorgon
+X-Medusa
+X-Perseus
+X-Khronos
+X-Helios
+x-tt-dt
+x-tt-app-init-region
+x-tt-app-init-region-id
+x-tt-store-region
+x-tt-store-region-id
+sdk-version
+passport-sdk-version
+cookie
+x-tt-token
+x-vc-bdturing-sdk-version
+bd-turing-verify-status
+bd-turing-bypass
+x-tt-req-id
+x-tt-cp-yield
+content-type
+content-length
 ```
 
-`hmacKey` 与 `aesKey` 各为 16 字节字符串，来自 native manager 对象的两个字段（分别位于 `mgr+8` 与 `mgr+4` 所指向字符串结构的数据区 `+4`）。它们属于敏感配置，不随本文发布，也不能从公开仓库推导；实际使用时请从自己的已授权设备/会话材料中获取并仅存于本地 `0600` 文件。
+### 4.1 每次请求前必须刷新的字段
 
-校验失败的条目不会参与解密；实测 4 条 `ee.info` 材料均通过 HMAC 校验并各自派生出不同的 32B 会话密钥。
+1. `_rticket`（query）：写入 `nowMs`
+2. `x-ss-req-ticket`：`String(nowMs + 1)`（真机为 13 位毫秒时间戳）
+3. `x-tt-trace-id`：`00-<32 hex>-<16 hex>-01`
+4. `x-tt-e-p`：随机 12 字节 Base64；**同一个值**既作为请求 ChaCha20 nonce，也写进 blob
+5. `x-tt-e-t`：选中 `ee.info` 条目的 `ticket`
+6. `content-length`：请求体密文的字节长度
 
-## 5. ChaCha20 载荷加密
+其余头和 Cookie 来自会话包 `headers`（由导入脚本清洗 hop-by-hop 头后保存）。
 
-### 5.1 算法
+### 4.2 `ee.info` 条目选择顺序
 
-- 标准 ChaCha20（RFC 8439，20 轮，常量 `expand 32-byte k`）。
-- 32B key（第 4 节派生）+ 12B nonce + 32-bit block counter。
-- 加解密均为明文与密钥流逐字节 XOR，密文长度等于明文长度；不存在 padding 或压缩。
+`selectAndroidEeEntry(eeInfo, uid, nowSec)` 按以下优先级查找并校验未过期：
 
-### 5.2 请求
+1. `id === `${uid}+chat_complet``
+2. `id` 含 `chat_complet`（兼容变体）
+3. 第一条 `type === 1`
+4. 第一条 `type === 2`
 
-- 请求体为明文字节，使用条目会话 key 与请求 nonce `Base64Decode(request.headers["x-tt-e-p"])`。
-- 单次流式调用，初始 `counter=0`、`offset=0`，明文 → 线上密文；解密同理。
+所有候选都要求 `expire` 存在且大于 `nowSec`；找不到则抛 `MOBILE_OFFLINE_ANDROID_EE_MISSING`。
 
-### 5.3 响应
+### 4.3 侧车 stdio 协议
 
-- 响应 HTTP 头包含 `x-tt-e-b: 1` 与 `x-tt-e-p: <Base64>`；`Base64Decode(x-tt-e-p)` 为 12B 响应 nonce（与请求 nonce 不同）。
-- 响应密钥与对应请求相同（来自同一 `ee.info` 条目）。
-- 响应 SSE 流式数据被拆成多个 ChaCha 调用；每个调用携带字节偏移 `offset`，密钥流按以下方式从任意字节偏移生成：
+公开桥：`scripts/android-offline-signer-cli.py`
 
-```text
-counter = offset // 64
-skip    = offset % 64
-# 取 block(key, nonce, counter)[skip:]
-# 后续块 counter+1、counter+2... 连续；密文 XOR 密钥流 = 明文
+```bash
+python scripts/android-offline-signer-cli.py --emulator-dir <私有emu目录> --snapshot <私有快照名>
 ```
 
-- 响应头 `x-tt-e-p` 只下发 nonce；每个响应的流偏移从 0 开始、按已处理的明文字节数递增。
+- stdin：`{"url":"https://api0-normal-gl.doubao.com/chat/completion?...","headerBlob":"Host\r\n...\r\ncontent-length\r\n123","nowMs":1797840885271}`
+- stdout：`{"ok":true,"headers":{"X-Perseus":"...","X-Medusa":"...","X-Gorgon":"...","X-Helios":"...","X-Ladon":"...","X-Argus":"...","X-Khronos":"..."},"meta":{"reason":"returned","slot":9,...}}`
+- 失败时输出 `{"ok":false,"error":"..."}` 并非零退出。
 
-### 5.4 头字段行为对比
+本地实测（`snap_chat_slots16`，输入为真机 `fresh295` 的 header 集合）：`reason=returned, slot=9, dt=1.53s, out_len=1176`，七头长度 `600/368/52/48/8/8/10`。
 
-| 头字段 | 来源 | 是否随请求变化 | 用途 |
-|---|---|---|---|
-| `x-tt-e-t` | `ee.info` 条目 `ticket`（Base64 编码后原样） | 同一业务条目/有效期内不变 | 选择密钥材料 / 会话绑定 |
-| `x-tt-e-p`（请求） | 每次请求随机 12B 的 Base64 | 每个请求变化 | 请求体 ChaCha20 nonce |
-| `x-tt-e-b` | 固定为 `1`（实测样本） | 不变 | 指示加密版本/开关 |
-| `x-tt-e-p`（响应） | 服务端下发 12B 的 Base64 | 每个响应变化 | 响应流 ChaCha20 nonce |
+---
 
-## 6. 动态 HTTP 签名头（尚未复现）
+## 5. 网关接入
 
-`/chat/completion` 请求头同时包含：
+### 5.1 关键模块职责
 
-```text
-X-Gorgon, X-Medusa, X-Perseus, X-Helios, X-Ladon, X-Argus, X-Khronos,
-bd-ticket-guard-client-data, bd-ticket-guard-key-sign, X-Tt-Token, ...
+| 模块 | 职责 |
+|---|---|
+| `src/cloud/android-offline.mjs` | Android 协议纯函数：会话密钥派生、ChaCha20、`selectAndroidEeEntry`、`prepareAndroidOfflineRequest`、`validateAndroidMaterial` |
+| `src/cloud/mobile-offline.mjs` | 统一移动端离线分发：`profile==='android' && bundle.android` 时进入 Android 路径；请求/响应加解密；状态回写；脱敏元数据 |
+| `src/cloud/mobile-protocol.mjs` | 请求 payload 构造（`buildAndroidPayload`，默认工作台模式；`conversation_mode` 目前仍为 office 默认） |
+| `scripts/import-mobile-offline.mjs` | 生成脱机会话包；Android 用 `--android-material` 附带 `eeInfo/kdf/signer` |
+| `scripts/android-offline-signer-cli.py` | 公开 stdio 桥，加载私有侧车并输出七头 |
+| `scripts/android-chacha20-reference.mjs` | 独立 ChaCha20 参考实现与自检 |
+
+### 5.2 会话包字段（`bundle.android`）
+
+```json
+{
+  "android": {
+    "eeInfo": [
+      { "id": "<uid>+chat_complet", "type": 1, "key": "<96B base64>", "ticket": "<x-tt-e-t>", "expire": 1797849902.124496 }
+    ],
+    "kdf": { "hmacKeyB64": "<16B base64>", "aesKeyB64": "<16B base64>" },
+    "signer": { "command": "python", "args": ["scripts/android-offline-signer-cli.py", "--emulator-dir", "<private>", "--snapshot", "<private>"], "timeoutMs": 15000 }
+  }
+}
 ```
 
-已知事实：
+`validateMobileOfflineBundle('android', ...)` 会检查：`eeInfo` 非空、`kdf` 合法（16B）、`signer.command` 存在、`headers` 非空；错误码 `MOBILE_OFFLINE_ANDROID_*`。
 
-- `X-Khronos` 与请求时间戳相关；`X-Ladon`、`X-Argus` 为较短 Base64；`X-Medusa`、`X-Perseus`、`X-Helios`、`X-Gorgon` 随请求变化。
-- APK 内置 `libmetasec_ml.so`（ARM32/Thumb，仅导出 `JNI_OnLoad`）；Java 包装位于 `com.bytedance.mobsec.metasec.ml.*`（`MSManager`、`MSManagerUtils`、`MSConfig`），实现类为 `ms.bd.c.r3`。
-- 测试中观察到 `MSManager.frameSign(String, int)` 被 `SecurityServiceImpl.C()` 调用，返回 `Map`：`signversion="1.0"`、`signinfo`、`lid`、`signvalue`、`frametype="1"`。该接口是 **帧签名**，不是 HTTP 头 `X-Medusa` 等的直接输出。
-- `libsscronet.so` 内含 `process_mssdk_task.cc`、`security_signing_task.cc` 以及 `x-gorgon`、`x-ladon`、`x-argus`、`x-khronos` 等字符串，并存在 `mssdk_native` / `mssdk_config_v2` 配置键；HTTP 动态头的具体生成入口与参数仍在定位中。
+### 5.3 导入与调用
 
-> 因此，当前仅凭本文的 ChaCha20 + KDF 结论**不能**完成脱离设备的 Android 离线请求；还缺动态签名头生成。请勿将“载荷加密已闭环”表述为“Android 离线签名已完成”。
+```bash
+# 导入（材料文件不入库）
+node scripts/import-mobile-offline.mjs --profile android \
+  --capture android_capture.json --android-material android-material.json --out mobile-android.json
 
-## 7. 验证方法与复核摘要
+# 网关调用
+import { dispatchMobileOffline } from './src/cloud/mobile-offline.mjs';
+await dispatchMobileOffline('android', { text: '你好', file: 'mobile-android.json' });
+```
 
-在一次 16.2.0 实测探针（应用启动后发送测试消息，截获 3 个 `/chat/completion` 请求与对应 SSE 响应）中：
+- `prepareAndroidOfflineRequest` 内部把 `sessionKey` 用 `Object.defineProperty` 设为**不可枚举**，因此 `JSON.stringify(prepared.android)` 不会泄漏密钥。
+- `dispatchMobileOffline` 返回的 `android` 元数据只包含脱敏字段：`eeEntryId`、`requestTicket`、`traceId`、`signedHeaders`（长度信息）、`wireBodyLength`、`responseEncrypted` 等。
 
-- 3/3 请求：`x-tt-e-t` 与 `ee.info` 的 `<uid>+chat_complet` 条目逐字节匹配；`x-tt-e-p` Base64 解码的 12B nonce 与该请求 ChaCha 调用 nonce 一致；条目派生 key 与调用 key 一致。
-- 3/3 请求：纯 Python ChaCha20 参考实现可从明文得到线上密文，也可从密文还原明文（JSON 请求体）。
-- 对 65 个响应流分块（覆盖多个响应、不同 stream offset）逐一验证：以响应头 `x-tt-e-p` 解码 nonce 与同一 key，按 `counter = offset // 64`、块内 `offset % 64` 生成密钥流，XOR 结果与 Hook 解密明文逐字节相等。
-- 敏感原始抓包、`ee.info` 原文、真实 Cookie/请求头和派生密钥未包含在仓库中；仅在本地受限目录私有备份。
+---
 
-## 8. 复现建议与安全边界
+## 6. 真实服务端 E2E 验收结果（2026-12-21）
 
-- 参考实现（纯算法、不含真实密钥，尚未接入网关）：`scripts/android-chacha20-reference.mjs`（`deriveAndroidSessionKey` / `chacha20Xor` / `chacha20XorAtByteOffset`，可用 `node scripts/android-chacha20-reference.mjs` 运行自检）。
-- 仅在你自己的已授权设备/账号上抓包；不要使用他人 Cookie 或会话材料。
-- 先通过本地抓包拿到某次 `/chat/completion` 的明文请求（或明文 JSON 模板）、请求头 `x-tt-e-t` / `x-tt-e-p`、响应头 `x-tt-e-p` 与线上密文，再核对 ChaCha20 参考实现。
-- `ee.info` 的 `key`/`ticket`、派生 `session_key`、Cookie、`X-Tt-Token` 以及动态头原文均按凭据管理：只放 `0600` 本地文件，不写日志、不进聊天、不进 Git。
-- 公开文档/代码只保留字段结构、算法描述与不含真实密钥的测试向量。
+在 Windows 3080 上由 Node 网关直接向真实 `api0-normal-gl.doubao.com` 发起请求；侧车使用私有 ARM32 Unicorn 快照。全程未使用真机在线代理，**离线签名 + 离线加密 + 服务端解密/响应加密** 全链路已通。
 
-## 9. 下一步
+| 用例 | 输入 | HTTP | 会话/消息状态 | 服务端响应（解密后） |
+|---|---|---:|---|---|
+| 首次新会话 `gateway_real_accept.mjs` | `297` | 200 / 4014ms | `conversationId=38461310473732610`，`lastMessageIndex=2`，`finishReason=succeed:completion` | “，你只发了 **297**，请问是想：…”；`SSE_ACK=1, FULL_MSG_NOTIFY=1, STREAM_MSG_NOTIFY=1, CHUNK_DELTA=11, SSE_REPLY_END=4` |
+| 续聊 `gateway_followup.mjs` | `298` | 200 / 1905ms | 同一会话，`lastMessageIndex=7` | “，298 ✅ 继续吗？下一个是299？” |
+| 续聊（切到公开桥 `scripts/android-offline-signer-cli.py`） | `299` | 200 / 1935ms | 同一会话，`lastMessageIndex=12` | “✅ 299 下一个是300，要继续吗？” |
+| 续聊（最终代码，带 `mobile-protocol.mjs`） | `300` | 200 / 1989ms | 同一会话，`lastMessageIndex=17` | “300！到整百啦 继续吗？下一个301？” |
 
-- 定位 `libsscronet.so` / `libmetasec_ml.so` 中 `X-Gorgon`、`X-Medusa`、`X-Perseus`、`X-Helios`、`X-Ladon`、`X-Argus`、`X-Khronos` 的生成入口与输入参数，补齐动态签名头。
-- 在动态头可复现后，产出 Android 离线会话包格式（与 iOS 的 `mobile-ios.json` 隔离）和 `/chat/completion` 端到端验收用例。
-- 若后续 `libsscronet.so` 版本变化，需重新核对 KDF 与 ChaCha20 函数偏移；算法结构（RFC 8439 + 96B 材料）可作为排查起点。
+首次新会话的验收细节：`wireBodyLength=6400`，`responseEncrypted=true`，七头长度 `600/368/52/48/8/8/10`，`eeEntryId=4493082515222874+chat_complet`，`requestTicket=1797841429038`，`traceId=00-891e64202adbf456c65d4980a20b265b-891e64202adbf456-01`。
+
+> 注：以上真实验收用到的 `real_mobile_android.json`（含 live Cookie/token/eeInfo/KDF）只保存在本机私有目录和敏感备份中，**不进入仓库、日志或聊天**。
+
+### 6.1 失败对照（不是签名拒绝）
+
+- `offline294` 复用旧工作会话时返回 `HTTP 200` 但只有 `SSE_REPLY_END end_type=3`、无 `SSE_ACK`；同会话随后出现 `DOWNLINK_CMD 50080 pull_msg_notify`，属于旧会话后台工作流/游标过期，不是签名校验失败。
+- 复用 `option.unique_key` / `x-tt-trace-id` / `x-tt-e-p` 会命中服务端旧缓存 SSE；刷新这些字段后即恢复。
+- 之前 Android 方向尝试过的失败路径（保留作踩坑记录）：错误入口 `0x19ed94`；把 `x-tt-e-t` 的 48B/32B 值当 key/nonce；hook `CRYPTO_chacha_20` 命中 0；`libmetasec_ml.so` 无 `Java_ms_bd_c_*`；`0x2d11c4` 不能 `Interceptor.attach`；Stalker/MemoryAccessMonitor 卡死；批量 hook 导致崩溃。
+
+---
+
+## 7. 测试命令
+
+```bash
+node scripts/android-chacha20-reference.mjs
+node --test test/cloud-android-offline.test.mjs
+```
+
+`test/cloud-android-offline.test.mjs` 4 个用例覆盖：
+
+1. `ee.info` KDF（关闭自动 padding）+ ChaCha20 任意字节偏移加解密；
+2. `prepareAndroidOfflineRequest`：`_rticket`/`x-ss-req-ticket`/trace/nonce/ticket/content-length 刷新、30 对 blob 顺序、不可枚举 `sessionKey`；
+3. 本地 HTTP 端到端：密文请求 + 分块密文 SSE（验证累计字节偏移）+ 会话状态回写；
+4. 缺材料/非法 KDF/缺 signer 的结构化错误码。
+
+全量 `npm test` 在 Windows 下为 216 pass / 6 fail；失败均为仓库既有 Windows `mode & 0o777 === 0o600` / 路径相关断言（POSIX 权限语义差异），与 Android 离线实现无关；Linux CI 下应为全绿。
+
+---
+
+## 8. 已知限制与后续可做项
+
+- **版本限定**：偏移、快照和 30 对 header 顺序只针对 Android 16.2.0（`16020040`，`armeabi-v7a`）；升级版本需要重新抓 `libmetasec_ml.so` / `libsscronet.so` 与 `ee.info`。
+- **签名依赖**：七头仍依赖私有 ARM32 Unicorn 侧车和快照；公开仓库只含 stdio 桥，不包含快照/密钥。
+- **`ee.info` 有效期**：真实验收材料中条目 `expire=1797849902`；过期后需要从真机重新拉取。
+- **工作台模式**：`buildAndroidPayload` 默认工作台模式，`conversation_mode` 目前为 office 默认；普通聊天模式可后续按抓包调整。
+- **后续可做**：把侧车输入输出固化为更多回归夹具（脱敏）；补充真实服务端对 `X-Medusa` / `X-Perseus` 的更细字段级验证；评估无快照时的纯算法签名复现（目前未找到公开实现）。
