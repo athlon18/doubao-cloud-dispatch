@@ -21,7 +21,7 @@
 - **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
 - **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
 - **iOS Grace 离线签名**：`profile=ios` 在提供 `pbTemplateB64` 时离线重算 X-Helios / X-Medusa / X-Argus / X-Ladon / X-Khronos、Grace f13 与 PB 动态字段，不依赖 UI、Frida 或在线设备。
-- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 提供公开 stdio 桥调用私有 ARM32 Unicorn 侧车。支持 `profile: 'android'` 的离线重放、续聊与状态回写；`payloadOptions.conversationMode: 'chat'` 可切换普通聊天模式（默认 office 工作台不变）。详见 `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md`。
+- **Android 16.2.0 离线协议**：`src/cloud/android-offline.mjs` 实现 `ee.info` KDF、ChaCha20 载荷/SSE 解密、30 对 header blob 拼装与 7 个动态头；`scripts/android-offline-signer-cli.py` 是旧的内存快照侧车桥，`scripts/android-dynamic-signer-cli.py` 是新的**全动态原生签名**侧车入口：每次请求在隔离进程中加载目标版本 `libmetasec_ml.so`，执行 `w3.a` 初始化与原生 frameSign/签名 helper，从零生成七头，不读取任何内存快照页。版本相关锚点（库 SHA-256、dex、native 方法、signer offset、bootstrap profile）全部外置在私有 `dcd.android-dynamic-profile/v1` manifest 中，便于按版本迭代。支持 `profile: 'android'` 的离线重放、续聊与状态回写；`payloadOptions.conversationMode: 'chat'` 可切换普通聊天模式（默认 office 工作台不变）。详见 `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md`、`docs/android-dynamic-signer.md`。
 
 ## 架构
 
@@ -338,6 +338,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `DCD_CLIENT_APP_ID` / `DCD_CLIENT_DEVICE_ID` / `DCD_DEVICE_NAME` / `DCD_BOT_ID` | 通用占位值 | 云派单本地客户端身份 |
 | `DCD_WORKSPACE` / `DCD_AGENT_WORKSPACE` / `DCD_HOME_DIR` / `DCD_SKILL_PATHS` | 通用占位路径 | 云派单/云对话中本机工作区、主目录与技能路径（技能路径用逗号分隔） |
 | `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` | `~/.config/doubao-cloud-dispatch/mobile-<profile>.json` | 移动端离线会话包 |
+| `DCD_ANDROID_DYNAMIC_MANIFEST` | 空 | 全动态 Android 签名 manifest 路径（`dcd.android-dynamic-profile/v1`）；也可用 sidecar `--manifest` 传入，manifest 及 bootstrap 材料必须私有 |
 | `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `risk-ledger.sqlite3` / 策略默认值 | 风控 SQLite 台账位置（`.json` 自动映射为 `.json.sqlite3`）；冷却基准优先读取数据库 `risk_policies`，环境变量仅作兼容兜底 |
 | `DCD_ACCOUNT_MIN_INTERVAL_MS` | `1200` | 同账号最小请求间隔兜底值 |
 | `DOUBAO_GATEWAY_DEBUG=1` | — | 打印云端原始回复（排障用） |
@@ -447,6 +448,34 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 
 > `pbTemplateB64`、Cookie、`x-Tt-Token` 与会话头均属于敏感材料；请只保存在 `0600` 会话包中，不要提交到仓库或写入日志。
 
+## Android 16.2.0 全动态原生签名
+
+旧路径（`scripts/android-offline-signer-cli.py` + 内存快照）继续保留用于回归对照；新路径（`scripts/android-dynamic-signer-cli.py`）**不依赖任何内存快照页**：
+
+- 每次签名请求启动一个全新的隔离 Golem/Unicorn 进程，加载目标版本真实的 `libmetasec_ml.so` 与 dex 元数据；
+- 执行 `ms/bd/c/w3.a` 原生初始化序列（init ctx → report host → init config → get handle → post-init commands）并调用原生 frameSign / 签名 helper，从零生成 `X-Perseus`、`X-Medusa`、`X-Gorgon`、`X-Helios`、`X-Ladon`、`X-Argus`、`X-Khronos` 七头；
+- 版本差异全部由私有 manifest（`schema: dcd.android-dynamic-profile/v1`）驱动：库 SHA-256、dex 列表、native 方法/签名、signer helper offset、scene、bootstrap profile/initConfig 与设备身份字段；应用升级时更新 manifest 并重新校验，不改 sidecar 代码；
+- 输出契约与旧桥一致，Node 侧 `src/cloud/android-offline.mjs` 的 `runAndroidSigner()` 无需改动。
+
+在 `0600` 会话包（`mobile-android.json`）的 `android.signer` 中配置：
+
+```json
+{
+  "command": "python",
+  "args": [
+    "scripts/android-dynamic-signer-cli.py",
+    "--manifest",
+    "/private/dcd/android_dynamic_profile_16.2.0.json"
+  ],
+  "cwd": "/opt/doubao-cloud-dispatch",
+  "timeoutMs": 30000
+}
+```
+
+当前已验证版本为豆包 Android `16.2.0`（`16020040`，`armeabi-v7a`）：真实 `/chat/completion` 请求返回 HTTP 200、加密响应可正常解密、`finishReason=succeed:completion`。动态输出七头长度（`480/328/52/48/8/8/10`）与旧快照（`600/368/52/48/8/8/10`）不同，但服务端接受。**其他版本尚未验证**；新版本适配流程、manifest 字段、错误码、安全边界与版本矩阵见 **[docs/android-dynamic-signer.md](docs/android-dynamic-signer.md)**。
+
+> `libmetasec_ml.so`、APK/dex、`msb_profile.json`、`msb_init_config.json`、manifest、`ee.info`、Cookie 与会话包均属于私有材料，只能保存在 `0600`/`0700` 目录中，不能提交到仓库或写入日志。
+
 ## 测试
 
 ```bash
@@ -467,7 +496,7 @@ npm run check:legacy                      # 扫描活跃模块是否重新混入
 - **会话退出**：管理后台 `logout` 清除浏览器 Cookie；会话令牌为无状态 HMAC 令牌，不维护服务端黑名单，泄露时可通过 `dcd admin reset-token` 重置管理员令牌与签名密钥使全部旧会话失效。
 - **超时**：默认 600 秒，可在后台配置或 `dcd config set --timeout` 调整；设备执行过久时云端可能转后台。
 - **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支（通过 `_rticket` 搜索命中）；PB 的 `f23.field1` 已按 `2*T-C` 同步，`f3` 可随机化，`f15`/`f16`/`f23` 其他子字段/`f24` 仍复用抓包模板。已验证模板抓取 6,406 秒后仍可用，但进程重启后仍应重新抓取有效会话包；Android 不在该签名路径内。详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)。
-- **Android 16.2.0 离线协议**：面向协议研究与离线回归，不是官方 SDK；`ee.info`、侧车快照与 30 对 header 顺序绑定 16.2.0（`16020040`，`armeabi-v7a`），默认工作台模式 `conversation_mode: 'office'`，普通聊天需显式传 `payloadOptions: { conversationMode: 'chat' }`。上游结构变化需重新抓包更新材料。
+- **Android 16.2.0 离线协议**：面向协议研究与离线回归，不是官方 SDK；`ee.info`、载荷格式与 30 对 header 顺序绑定 16.2.0（`16020040`，`armeabi-v7a`），默认工作台模式 `conversation_mode: 'office'`，普通聊天需显式传 `payloadOptions: { conversationMode: 'chat' }`。全动态签名已把库哈希、dex、native 方法、signer offset 与 bootstrap 材料外置为私有 manifest，但当前仅在 16.2.0 完成真实服务端验收；升级版本仍需按 `docs/android-dynamic-signer.md` 重新定位并校验锚点。上游结构变化需重新抓包更新材料。
 
 ## License
 
