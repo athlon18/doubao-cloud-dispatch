@@ -48,3 +48,9 @@
 1. Android：只有协议代码与 ChaCha20 参考文档，没有生产 `mobile-android.json`，未绑定账号；下一步需抓包/离线包补齐后再验证，不能提前写成“已支持”。
 2. Windows 官方客户端版本未核查；旧 `desktop` 分支仅作为显式 legacy 保留，不影响当前 iOS/Mac 生产账号。
 3. `710022004` 现在按普通限流冷却处理，遇到时等待冷却或切换下一账号即可；如果后续出现真正的显式验证挑战（非 `710022004`），才走手动验证台账。
+
+## 6. 2026-12-21 晚些时候补记（桌面适配器迭代轮）
+
+- 上文 15:45 的端状态矩阵保留为历史快照。后续已完成 **Windows 2.40.20 官方客户端资源只读核对**：安装包内置 runtime 3.49.14、gecko 热更新 runtime 3.50.3（更新包 1.0.12.5243）、Chromium 147.0.7727.149；未完成真实 Windows 线上聊天验收，因此状态为 `resource-inspected`，不是 `verified-live`。
+- 新增统一桌面适配器：`windows-client` → `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`），`mac-client` → `mac:samantha`；传统无身份 `desktop` 分支继续保留为 `desktop:work` legacy。
+- 版本画像按 `surface` 隔离（`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json`，旧通用文件只兼容 Mac）；Mac 当前 hot_fix/gecko 资源已到 3.50.7；`detectVersionDrift` 按端计算；管理后台概览新增桌面适配器矩阵。完整证据、升级 Runbook 与未验证项见 [`desktop-client-adapters.md`](desktop-client-adapters.md)。
