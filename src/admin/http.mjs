@@ -115,6 +115,177 @@ function modelList(catalog) {
   }));
 }
 
+const QUICK_TEST_PROTOCOLS = {
+  'openai-responses': { label: 'OpenAI Responses', endpoint: '/v1/responses', family: 'responses' },
+  'openai-chat-completions': { label: 'OpenAI Chat Completions', endpoint: '/v1/chat/completions', family: 'chat' },
+  'anthropic-messages': { label: 'Anthropic Messages', endpoint: '/v1/messages', family: 'anthropic' },
+};
+
+function normalizeQuickTestProtocol(raw) {
+  const value = String(raw || '').trim().toLowerCase();
+  if (value === 'responses' || value === 'openai-responses' || value === 'response') return 'openai-responses';
+  if (value === 'chat' || value === 'openai-chat' || value === 'openai-chat-completions') return 'openai-chat-completions';
+  if (value === 'anthropic' || value === 'anthropic-messages' || value === 'messages') return 'anthropic-messages';
+  return 'openai-chat-completions';
+}
+
+function buildQuickTestBody({ protocol, model, message, system, stream }) {
+  const messages = [];
+  if (system) messages.push({ role: 'system', content: system });
+  messages.push({ role: 'user', content: message });
+  if (protocol === 'openai-responses') {
+    const body = { model, input: messages, stream };
+    return body;
+  }
+  if (protocol === 'anthropic-messages') {
+    return {
+      model,
+      max_tokens: 1024,
+      ...(system ? { system } : {}),
+      messages: [{ role: 'user', content: message }],
+      stream,
+    };
+  }
+  const body = { model, messages, stream };
+  if (stream) body.stream_options = { include_usage: true };
+  return body;
+}
+
+function normalizeQuickUsage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const input = Number(raw.input_tokens ?? raw.prompt_tokens ?? NaN);
+  const output = Number(raw.output_tokens ?? raw.completion_tokens ?? NaN);
+  const totalRaw = Number(raw.total_tokens ?? NaN);
+  const promptTokens = Number.isFinite(input) ? input : null;
+  const completionTokens = Number.isFinite(output) ? output : null;
+  const totalTokens = Number.isFinite(totalRaw) ? totalRaw
+    : (promptTokens != null || completionTokens != null ? (promptTokens || 0) + (completionTokens || 0) : null);
+  if (promptTokens == null && completionTokens == null && totalTokens == null) return null;
+  return { promptTokens, completionTokens, totalTokens };
+}
+
+function extractQuickResponse(protocol, data) {
+  const obj = data && typeof data === 'object' ? data : {};
+  let text = '';
+  if (protocol === 'openai-responses') {
+    const output = Array.isArray(obj.output) ? obj.output : [];
+    text = output.flatMap((item) => {
+      if (item?.type === 'message' && Array.isArray(item.content)) {
+        return item.content.map((part) => part?.text || '').filter(Boolean);
+      }
+      return [];
+    }).join('');
+  } else if (protocol === 'anthropic-messages') {
+    const content = Array.isArray(obj.content) ? obj.content : [];
+    text = content.filter((part) => part?.type === 'text').map((part) => part.text || '').join('');
+  } else {
+    const choice = Array.isArray(obj.choices) ? obj.choices[0] : null;
+    text = String(choice?.message?.content || '');
+    if (!text && Array.isArray(choice?.message?.tool_calls)) text = JSON.stringify(choice.message.tool_calls);
+  }
+  const usage = normalizeQuickUsage(obj.usage);
+  return { text, usage, model: String(obj.model || '') };
+}
+
+function quickErrorMessage(data, fallback = '') {
+  if (!data || typeof data !== 'object') return fallback;
+  if (typeof data.message === 'string' && data.message) return data.message;
+  if (typeof data.error?.message === 'string' && data.error.message) return data.error.message;
+  if (typeof data.response?.error?.message === 'string') return data.response.error.message;
+  return fallback;
+}
+
+function createQuickSseAccumulator(protocol, onDelta) {
+  const state = { text: '', usage: null, model: '', error: '', meta: null, raw: '' };
+  const pushDelta = (delta) => {
+    if (typeof delta !== 'string' || !delta) return;
+    state.text += delta;
+    try { onDelta?.(delta); } catch { /* ignore downstream write errors here; handled by caller */ }
+  };
+  const handleEvent = (eventName, dataStr) => {
+    const payload = String(dataStr || '').trim();
+    if (!payload || payload === '[DONE]') return;
+    let obj;
+    try { obj = JSON.parse(payload); } catch { return; }
+    if (protocol === 'openai-chat-completions') {
+      if (obj.error) state.error = quickErrorMessage(obj, state.error || '流式响应返回错误');
+      if (obj.model) state.model = String(obj.model);
+      const delta = obj.choices?.[0]?.delta?.content;
+      if (typeof delta === 'string') pushDelta(delta);
+      const content = obj.choices?.[0]?.message?.content;
+      if (typeof content === 'string' && !delta && content) {
+        if (content.startsWith(state.text)) pushDelta(content.slice(state.text.length));
+        else if (!state.text) pushDelta(content);
+      }
+      if (obj.usage) state.usage = normalizeQuickUsage(obj.usage);
+      return;
+    }
+    if (protocol === 'openai-responses') {
+      const type = obj.type || eventName || '';
+      const response = obj.response || {};
+      if (response.model) state.model = String(response.model);
+      if (type === 'response.output_text.delta' || obj.delta?.type === 'output_text_delta') {
+        pushDelta(typeof obj.delta === 'string' ? obj.delta : obj.delta?.text);
+      } else if (type === 'response.completed' || type === 'response.created') {
+        if (response.model) state.model = String(response.model);
+        if (response.usage) state.usage = normalizeQuickUsage(response.usage);
+        if (type === 'response.completed' && !state.text) {
+          const extracted = extractQuickResponse(protocol, response);
+          if (extracted.text) pushDelta(extracted.text);
+        }
+      } else if (type === 'response.failed' || type === 'error') {
+        state.error = quickErrorMessage(obj, quickErrorMessage(response, 'Responses 流式错误'));
+      }
+      return;
+    }
+    if (protocol === 'anthropic-messages') {
+      const type = obj.type || eventName || '';
+      if (type === 'message_start') {
+        const message = obj.message || {};
+        if (message.model) state.model = String(message.model);
+        if (message.usage) state.usage = normalizeQuickUsage(message.usage);
+      } else if (type === 'content_block_delta') {
+        if (obj.delta?.type === 'text_delta' || typeof obj.delta?.text === 'string') pushDelta(obj.delta?.text);
+      } else if (type === 'message_delta') {
+        const out = Number(obj.usage?.output_tokens);
+        if (Number.isFinite(out)) {
+          const input = state.usage?.promptTokens ?? 0;
+          state.usage = { promptTokens: input, completionTokens: out, totalTokens: input + out };
+        }
+      } else if (type === 'error' || obj.error) {
+        state.error = quickErrorMessage(obj, 'Anthropic 流式错误');
+      }
+    }
+  };
+  let pending = '';
+  function processBlock(block) {
+    const lines = block.split(/\r?\n/);
+    let eventName = '';
+    const dataLines = [];
+    for (const line of lines) {
+      if (line.startsWith(':')) {
+        const m = /^:\s*dcd-meta\s+(.+)$/.exec(line);
+        if (m) { try { state.meta = JSON.parse(m[1]); } catch { /* ignore malformed meta comment */ } }
+      } else if (line.startsWith('event:')) eventName = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+    }
+    if (dataLines.length) handleEvent(eventName, dataLines.join('\n'));
+  }
+  function feedChunkText(chunkText) {
+    if (!chunkText) return;
+    if (state.raw.length < 20000) state.raw += chunkText;
+    pending += chunkText;
+    const blocks = pending.split(/\r?\n\r?\n/);
+    pending = blocks.pop() || '';
+    for (const block of blocks) if (block.trim()) processBlock(block);
+  }
+  function flush() {
+    if (pending.trim()) processBlock(pending);
+    pending = '';
+  }
+  return { state, feedChunkText, flush, handleEvent };
+}
+
 function createQuotaOverviewCache({ getAccountQuota, getAccountCheckin, getAccountProfile = fetchAccountProfile, onProfile = null, onQuota = null, onOverview = null, ttlMs = 60 * 1000, failTtlMs = 15 * 1000, timeoutMs = 8000 } = {}) {
   const cache = new Map();
   function persistOverview(id, hit) {
@@ -248,6 +419,7 @@ export function createAdminHandler({
   getAccountCheckin = fetchDailyCheckin,
   runAccountCheckin = claimDailyCheckin,
   getAccountProfile = fetchAccountProfile,
+  getApiKey = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
@@ -748,25 +920,131 @@ export function createAdminHandler({
         const body = await readBody(req);
         const message = String(body.message || '').trim();
         if (!message) return sendJson(res, 400, { error: { message: 'message is required' } }), true;
+        if (message.length > 50000) return sendJson(res, 400, { error: { message: 'message is too long (max 50000 chars)' } }), true;
         const live = getLiveConfig();
-        let catalog;
-        try { catalog = await getModels(false); } catch (err) { return sendJson(res, 502, { error: { message: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 300) } }), true; }
-        const models = Array.isArray(catalog) ? catalog : catalog?.models || [];
-        const requested = String(body.model || '').trim();
-        const model = requested || String(live.defaultModel || '').trim() || models[0]?.id || '';
-        const entry = models.find((m) => m.id === model);
-        if (!entry) return sendJson(res, 400, { error: { message: `model not available: ${model || '(none)'}` } }), true;
+        const protocol = normalizeQuickTestProtocol(body.protocol);
+        const protocolInfo = QUICK_TEST_PROTOCOLS[protocol];
+        const stream = body.stream === true;
+        if (protocol === 'openai-responses' && live.enableResponses === false) return sendJson(res, 400, { error: { message: 'OpenAI Responses endpoint is disabled by gateway configuration' } }), true;
+        if (protocol === 'openai-chat-completions' && live.enableChatCompletions === false) return sendJson(res, 400, { error: { message: 'OpenAI Chat Completions endpoint is disabled by gateway configuration' } }), true;
+        if (protocol === 'anthropic-messages' && live.enableAnthropic === false) return sendJson(res, 400, { error: { message: 'Anthropic Messages endpoint is disabled by gateway configuration' } }), true;
+        if (stream && live.streamEnabled === false) return sendJson(res, 400, { error: { message: 'streaming is disabled by gateway configuration' } }), true;
+        if (!stream && live.nonStreamEnabled === false) return sendJson(res, 400, { error: { message: 'non-streaming responses are disabled by gateway configuration' } }), true;
+        const model = String(body.model || '').trim() || String(live.defaultModel || '').trim();
+        const system = String(body.system || '').trim().slice(0, 8000);
         const started = Date.now();
+        const localPort = Number(req.socket?.localPort) || Number(getBoundConfig?.()?.port) || Number(live.port) || 0;
+        if (!localPort) return sendJson(res, 500, { error: { message: 'cannot determine local gateway port for quick test' } }), true;
+        const apiKey = (typeof getApiKey === 'function' ? getApiKey() : '') || store.enabledApiKeys?.()[0] || '';
+        const headers = { 'content-type': 'application/json', 'x-dcd-admin-test': '1' };
+        if (apiKey) {
+          headers.authorization = `Bearer ${apiKey}`;
+          if (protocol === 'anthropic-messages') headers['x-api-key'] = apiKey;
+        }
+        if (protocol === 'anthropic-messages') headers['anthropic-version'] = '2023-06-01';
+        const payload = buildQuickTestBody({ protocol, model, message, system, stream });
+        const timeoutSec = Number(live.timeoutSec ?? 0) || 0;
+        const timeoutMs = timeoutSec > 0 ? Math.max(30000, timeoutSec * 1000) : 120000;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error(`quick test timeout (${Math.round(timeoutMs / 1000)}s)`)), timeoutMs);
+        timer.unref?.();
+        const readMeta = (h) => {
+          const dec = (name) => { const raw = h?.get?.(name) || ''; try { return decodeURIComponent(raw); } catch { return raw; } };
+          return {
+            profile: dec('x-dcd-profile'),
+            accountId: dec('x-dcd-account-id'),
+            accountLabel: dec('x-dcd-account-label'),
+            fallbackFrom: dec('x-dcd-fallback-from'),
+            model: dec('x-dcd-model'),
+          };
+        };
+        const safeErr = (err) => safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 500);
         try {
-          const resChat = await getChat()({ text: `[USER]\n${message}`, model, modelEntry: entry, cfg: live });
+          const upRes = await fetch(`http://127.0.0.1:${localPort}${protocolInfo.endpoint}`, {
+            method: 'POST', headers, body: JSON.stringify(payload), signal: controller.signal,
+          });
+          if (!upRes.ok) {
+            const errText = await upRes.text();
+            let errData = null; try { errData = JSON.parse(errText); } catch { /* plain text */ }
+            clearTimeout(timer);
+            return sendJson(res, 502, {
+              ok: false, protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream,
+              status: upRes.status, durationMs: Date.now() - started,
+              error: { message: quickErrorMessage(errData, errText.slice(0, 500) || `gateway HTTP ${upRes.status}`) },
+              raw: errText.slice(0, 20000),
+            }), true;
+          }
+          if (stream) {
+            res.writeHead(200, {
+              'content-type': 'text/event-stream; charset=utf-8',
+              'cache-control': 'no-cache',
+              connection: 'keep-alive',
+              'x-accel-buffering': 'no',
+            });
+            const sendEvent = (obj) => { if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify(obj)}\n\n`); };
+            sendEvent({ type: 'start', protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream: true });
+            const accumulator = createQuickSseAccumulator(protocol, (delta) => sendEvent({ type: 'delta', text: delta }));
+            try {
+              if (!upRes.body) throw new Error('upstream stream body is empty');
+              const reader = upRes.body.getReader();
+              const decoder = new TextDecoder();
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                accumulator.feedChunkText(decoder.decode(value, { stream: true }));
+              }
+              accumulator.feedChunkText(decoder.decode());
+              accumulator.flush();
+              const state = accumulator.state;
+              const headerMeta = readMeta(upRes.headers);
+              const meta = { ...headerMeta, ...(state.meta || {}) };
+              if (!meta.model) meta.model = state.model || model;
+              const ok = !state.error;
+              sendEvent({
+                type: 'done', ok, protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream: true,
+                status: upRes.status, model: state.model || meta.model || model,
+                text: state.text.slice(0, 8000), usage: state.usage,
+                durationMs: Date.now() - started, meta,
+                ...(ok ? {} : { error: { message: state.error || 'stream finished with an error' } }),
+                raw: state.raw.slice(0, 20000),
+              });
+            } catch (err) {
+              sendEvent({
+                type: 'done', ok: false, protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream: true,
+                status: upRes.status, model, text: accumulator.state.text.slice(0, 8000), usage: accumulator.state.usage,
+                durationMs: Date.now() - started, meta: accumulator.state.meta || {},
+                error: { message: safeErr(err) }, raw: accumulator.state.raw.slice(0, 20000),
+              });
+            } finally {
+              clearTimeout(timer);
+              if (!res.writableEnded) res.end();
+            }
+            return true;
+          }
+          const data = await upRes.json();
+          clearTimeout(timer);
+          const extracted = extractQuickResponse(protocol, data);
+          const headerMeta = readMeta(upRes.headers);
+          const usedModel = extracted.model || headerMeta.model || model;
+          const meta = { ...headerMeta, model: usedModel };
           return sendJson(res, 200, {
-            ok: true,
-            text: String(resChat?.text || '').slice(0, 8000),
-            meta: resChat?.meta || {},
-            durationMs: Date.now() - started,
+            ok: true, protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream: false,
+            status: upRes.status, model: usedModel,
+            text: extracted.text.slice(0, 8000), usage: extracted.usage,
+            durationMs: Date.now() - started, meta,
+            raw: JSON.stringify(data).slice(0, 20000),
           }), true;
         } catch (err) {
-          return sendJson(res, 502, { error: { message: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 500) } }), true;
+          clearTimeout(timer);
+          if (res.headersSent) {
+            try {
+              if (!res.writableEnded && !res.destroyed) res.write(`data: ${JSON.stringify({ type: 'done', ok: false, protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream, durationMs: Date.now() - started, error: { message: safeErr(err) } })}\n\n`);
+              if (!res.writableEnded) res.end();
+            } catch { /* ignore */ }
+            return true;
+          }
+          const messageText = safeErr(err);
+          return sendJson(res, 502, { ok: false, protocol, label: protocolInfo.label, endpoint: protocolInfo.endpoint, stream, durationMs: Date.now() - started, error: { message: messageText } }), true;
         }
       }
 
