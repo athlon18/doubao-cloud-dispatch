@@ -28,6 +28,7 @@ export function configPaths(configDir = resolveConfigDir()) {
     usage: path.join(dir, 'usage.json'),
     quota: path.join(dir, 'quota.json'),
     accountOverview: path.join(dir, 'account-overview.json'),
+    versionMonitor: path.join(dir, 'version-monitor.json'),
   };
 }
 

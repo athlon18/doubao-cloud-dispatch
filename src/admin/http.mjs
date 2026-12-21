@@ -18,6 +18,7 @@ import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
 const DESKTOP_ADAPTERS_UI_FILE = path.join(__dirname, 'desktop-adapters-ui.js');
+const VERSION_MONITOR_UI_FILE = path.join(__dirname, 'version-monitor-ui.js');
 const PACKAGE_JSON = path.resolve(__dirname, '../../package.json');
 const COOKIE_NAME = 'dcd_admin';
 
@@ -420,9 +421,12 @@ export function createAdminHandler({
   runAccountCheckin = claimDailyCheckin,
   getAccountProfile = fetchAccountProfile,
   getApiKey = null,
+  versionMonitor = null,
+  getVersionMonitor = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
+  const monitorRef = () => (typeof getVersionMonitor === 'function' ? getVersionMonitor() : versionMonitor);
 
   const quotaOverview = createQuotaOverviewCache({
     getAccountQuota, getAccountCheckin, getAccountProfile, logger,
@@ -520,11 +524,23 @@ export function createAdminHandler({
       res.end(js);
       return true;
     }
+    if (pathname === '/api/admin/version-monitor-ui.js') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
+      let js;
+      try { js = fs.readFileSync(VERSION_MONITOR_UI_FILE, 'utf8'); } catch { js = ''; }
+      res.writeHead(200, {
+        'content-type': 'application/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      res.end(js);
+      return true;
+    }
     if (pathname === '/admin' || pathname === '/admin/') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
       let html;
       try { html = fs.readFileSync(UI_FILE, 'utf8'); } catch { html = '<!doctype html><meta charset="utf-8"><title>Setup required</title><p>Admin UI file is missing.</p>'; }
-      if (html.includes('</body>')) html = html.replace('</body>', '<script src="/api/admin/desktop-adapters-ui.js" defer></script></body>');
+      if (html.includes('</body>')) html = html.replace('</body>', '<script src="/api/admin/desktop-adapters-ui.js" defer></script><script src="/api/admin/version-monitor-ui.js" defer></script></body>');
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
@@ -577,6 +593,18 @@ export function createAdminHandler({
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),
         }), true;
+      }
+
+      if (req.method === 'GET' && (sub === '/version-monitor' || sub === '/version-monitor/status')) {
+        const monitor = monitorRef();
+        if (!monitor) return sendJson(res, 503, { error: { message: 'version monitor is not available' } }), true;
+        return sendJson(res, 200, monitor.getStatus()), true;
+      }
+      if (req.method === 'POST' && sub === '/version-monitor/check') {
+        const monitor = monitorRef();
+        if (!monitor) return sendJson(res, 503, { error: { message: 'version monitor is not available' } }), true;
+        const result = await monitor.checkNow('manual');
+        return sendJson(res, 200, result), true;
       }
 
       if (req.method === 'GET' && sub === '/config') {

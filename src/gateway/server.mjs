@@ -17,6 +17,8 @@ import { summarizeAccountAvailability } from './account-health.mjs';
 import { createSessionAwareChat, createSessionCache, deriveSessionKey } from './session-affinity.mjs';
 import { createModelFallbackChat } from './model-fallback.mjs';
 import { claimDailyCheckin, fetchAccountQuota } from '../cloud/account-quota.mjs';
+import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
+import { createVersionMonitor } from './version-monitor.mjs';
 import path from 'node:path';
 
 const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
@@ -131,7 +133,7 @@ function createClientAbortSignal(res) {
   return ac.signal;
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null } = {}) {
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null, versionMonitor = null } = {}) {
   const legacyApiKey = loadApiKey(cfg);
   const boundCfg = { host: cfg.host, port: cfg.port };
   const stats = accountStats || createAccountStats();
@@ -235,6 +237,37 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     try { res.write(': dcd-meta ' + JSON.stringify(adminTestMeta(result, usedModel)) + '\n\n'); } catch { /* ignore */ }
   }
 
+  function versionGatewayHealth() {
+    const live = getLiveConfig();
+    const availability = adminStore ? summarizeAccountAvailability(adminStore) : null;
+    const usable = availability ? availability.usable : 0;
+    const total = availability ? availability.total : 0;
+    const status = availability ? (usable > 0 ? 'ok' : (total === 0 ? 'no_accounts' : 'all_accounts_unavailable')) : 'ok';
+    return {
+      ok: availability ? usable > 0 : true,
+      status,
+      model: live.defaultModel || '',
+      profile: live.profile || 'auto',
+      routingStrategy: live.routingStrategy || 'round_robin',
+      protocols: SUPPORTED_PROTOCOLS.filter((p) => {
+        if (p === 'openai-responses') return live.enableResponses !== false;
+        if (p === 'openai-chat-completions') return live.enableChatCompletions !== false;
+        return live.enableAnthropic !== false;
+      }),
+    };
+  }
+
+  const monitor = versionMonitor || createVersionMonitor({
+    env: process.env,
+    configDir,
+    stateFile: adminStore?.paths?.versionMonitor || (configDir ? path.join(configDir, 'version-monitor.json') : ''),
+    logger,
+    getGatewayHealth: versionGatewayHealth,
+    getAccountSummary: () => (adminStore ? summarizeAccountAvailability(adminStore) : null),
+    getAdapters: () => getDesktopAdapterOverview({ env: process.env }),
+  });
+  if (monitor.enabled) monitor.start();
+
   const adminHandler = adminStore ? createAdminHandler({
     store: adminStore,
     getLiveConfig,
@@ -251,6 +284,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     ...(getAccountCheckin ? { getAccountCheckin } : {}),
     ...(runAccountCheckin ? { runAccountCheckin } : {}),
     ...(getAccountProfile ? { getAccountProfile } : {}),
+    getVersionMonitor: () => monitor,
     logger,
   }) : null;
 
@@ -275,6 +309,26 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
       if (adminHandler && (path === '/admin' || path.startsWith('/api/admin'))) {
         const handled = await adminHandler({ req, res, url, path });
         if (handled) return;
+      }
+
+      if (path === '/api/client/version/report') {
+        if (req.method !== 'POST') return sendJson(res, 405, { error: { message: 'method not allowed' } });
+        if (authConfigured() && !authorized(req, apiKeys())) return sendJson(res, 401, { error: { message: 'invalid api key' } });
+        let body;
+        try {
+          const raw = await readBody(req, 16 * 1024);
+          if (!raw.trim()) throw Object.assign(new Error('body must be a JSON object'), { statusCode: 400 });
+          try { body = JSON.parse(raw); } catch { throw Object.assign(new Error('invalid JSON body'), { statusCode: 400 }); }
+          if (!body || typeof body !== 'object' || Array.isArray(body)) throw Object.assign(new Error('body must be a JSON object'), { statusCode: 400 });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 400, { error: { message: err.message } });
+        }
+        try {
+          const report = monitor.reportClientVersion(body);
+          return sendJson(res, 200, { ok: true, report });
+        } catch (err) {
+          return sendJson(res, err.statusCode || 500, { error: { code: err.code || 'VERSION_REPORT_FAILED', message: err.message } });
+        }
       }
 
       const liveCfg = getLiveConfig();
@@ -550,7 +604,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   server.requestTimeout = initialTimeoutSec > 0 ? Math.max(60000, initialTimeoutSec * 1000 + 30000) : 0;
   server.headersTimeout = 30000;
   server.keepAliveTimeout = 65000;
-  return { server, apiKey: legacyApiKey };
+  server.on('close', () => monitor.stop());
+  return { server, apiKey: legacyApiKey, versionMonitor: monitor };
 }
 
 export async function startGateway({ cfg = gatewayConfig(), logger = console, adminStore = null, chat = cloudChat, catalogClient = null, accountStats = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null } = {}) {
