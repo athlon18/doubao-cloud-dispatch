@@ -12,6 +12,8 @@
 - Android 动态 manifest 机器可读契约：[`scripts/android-dynamic-manifest.schema.json`](scripts/android-dynamic-manifest.schema.json)（JSON Schema 2020-12，`dcd.android-dynamic-profile/v1`），示例模板增加 `$schema` 引用。
 - 文档与契约一致性测试：`test/cloud-mobile-docs.test.mjs`，检查文档入口、版本矩阵关键项、示例 manifest、schema 必填字段与占位符边界。
 - Android 升级预检工具：[`scripts/android-dynamic-upgrade.py`](scripts/android-dynamic-upgrade.py)，对比新 APK 元数据、`libmetasec_ml.so` 哈希与 dex 类闭包，按显式 offset/bootstrap 生成 `candidate_unverified` 私有 manifest 与报告（自动忽略过期 `native.entry`）；新增 `test/cloud-android-dynamic-upgrade.test.mjs`。
+- **桌面客户端适配器**：[`src/cloud/desktop-adapters.mjs`](src/cloud/desktop-adapters.mjs) 统一 Windows / macOS 官方客户端的 surface、channel、endpoint、transport 与版本画像；新增 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md)、[`scripts/desktop-client-inventory.mjs`](scripts/desktop-client-inventory.mjs)（`npm run desktop:inventory`）与 `test/cloud-desktop-adapters.test.mjs`。
+- 管理后台概览新增「桌面客户端适配器」面板；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
 
 ### Changed
 
@@ -19,12 +21,19 @@
 - `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化、总览链接与升级预检工具说明。
 - `docs/ios-grace-16.2.1.md` 增加“版本化与升级”章节，修正 Android 独立动态签名路径说明。
 - `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md` 增加总览与版本化文档回链。
+- 桌面 Samantha 版本画像按 `surface` 隔离：`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json` 优先，旧 `samantha-hotupdate.json` 只兼容 Mac；`identity` / `protocol` / `version-drift` 两端统一读取动态画像。
+- `channels.mjs` 将 `windows-client` 映射到 `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`）；未绑定身份的传统 `desktop` profile 仍走 `desktop:work`。
+- Mac 静态兜底基线更新为 `3.50.7`（2026-12-21 晚些时候 hot_fix/gecko 热更新实测版本）；Windows 静态基线保持 `2.40.20 / 3.50.3`，标注为 `resource-inspected`。
+- `detectVersionDrift` 改为按端计算期望 runtime / 画像，避免 Windows 账号被 Mac 清单误判。
 
 ### Verification
 
 - `node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-android-dynamic-upgrade.test.mjs test/cloud-ios-grace.test.mjs`
+- `node --test test/cloud-desktop-adapters.test.mjs test/cloud-samantha.test.mjs test/cloud-version-drift.test.mjs test/cloud-account-identity.test.mjs test/cloud-protocol.test.mjs`
 - `npm test`
 - `npm run check:legacy`
+- `npm run desktop:inventory -- --surface windows-client`（3080 本机只读核对：pc 2.40.20 / bundled 3.49.14 / hot-update 3.50.3）
+- 本轮 Windows 3080 实跑结果：桌面适配器 + 文档定向测试 **41/41 通过**，QR 复测 **7/7 通过**，`npm test` **252 pass / 8 fail**（8 项均为 Windows 无 POSIX 0600 权限位导致 `438 !== 384` 的既有环境断言：`cloud-account-usage`、`cloud-admin-console`、`cloud-failover-p1`、`cloud-mobile-import`、`cloud-mobile-offline`×2、`cloud-sessions`、`cloud-model-catalog`）；`npm run check:version` 在本机因无 `accounts.json` 返回 ENOENT（需在部署账号配置的节点运行）；管理后台本地 HTTP 冒烟 `/admin` 200 且 `/api/admin/overview` 200，概览包含 `desktopAdapters` 且无敏感身份字段。
 
 ## [2026-12-21]
 
