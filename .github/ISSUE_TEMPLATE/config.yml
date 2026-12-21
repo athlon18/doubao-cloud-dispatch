@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞上报
+    url: https://github.com/athlon18/doubao-cloud-dispatch/security/policy
+    about: 请勿在公开 Issue 中披露安全问题，请按 SECURITY.md 私下联系维护者。
