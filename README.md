@@ -13,7 +13,7 @@
 - **工具调用桥**：支持 `function`、`custom`（freeform）、`namespace` 工具及对应标准事件/历史消息。
 - **本地快照模型目录**：默认从 `config/codex-models.json` 或配置目录 `model-catalog-cache.json` 读取可用模型及参数；只有显式 `?refresh=1` / 后台刷新才用账号当前身份请求官方目录并更新快照，普通聊天启动不会自动拉目录。
 - **账号级独立身份**：扫码登录时按登录端（`mac-client` / `windows-client`）为每个账号生成独立的 `deviceId / iid / fp / UA / channel / 版本参数`，落盘绑定到账号；后续派发只用该账号自己的身份并锁定对应 profile，**禁止同一套 Cookie 在不同 profile/端之间 fallback 复用**。旧账号未绑定身份时仍兼容原全局身份，但建议逐个重新扫码绑定；后台只展示脱敏摘要。
-- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022002` / `710022004` 按账号级指数退避冷却（首档 120 秒，封顶 15 分钟，到期自动恢复），不再把 `710022004` 当作永久人工验证挂起。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
+- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022004` 默认按**通道**（如 `mac:samantha`）熔断，不再把整池账号逐个挂起；`710022002` 默认账号冷却，短时多账号同码失败自动升级为通道熔断并撤销误伤账号冷却。冷却/熔断参数、错误码作用域、通道并发/节流全部存在 SQLite 动态策略中，可在管理后台「风控中心」实时修改。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
 - **Mac 普通聊天通道（2026-12-21 第四轮复核）**：`mac-client` 账号走官方 Mac 2.41.14 内置 worklet 同一形态的 `POST /samantha/chat/completion`（`messages` + `completion_option`、`content_type=2001`、`runtime=web`、`runtime_version=3.50.6`、`os=macOS`、`pc_version`/`doubao_pc_version=2.41.14`、`channel=mac_official`、`client_platform=pc_client`、`chromium_version=147.0.7727.149`、`fp=verify_<deviceId>`、`tea_uuid=deviceId`、`web_tab_id=<进程级 UUID>`；query 不含 `web_id/iid/tz_name`），按实机抓包请求不追加 `a_bogus`。UA 为实机形态 `Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14`；body 补 `is_ai_playground=false`、`is_old_user=false`、`enable_commerce_credit=false`、`evaluate_option:{web_ab_params:""}`、`event_id="0"`、`need_create_conversation=!!local_conversation_id`，并透传 `attachments/references`。版本基线由配置目录 `samantha-hotupdate.json`（runtime 3.50.6 / pc 2.41.14 / chromium 147.0.7727.149 / UA / channel）动态驱动，`npm run check:version` 做漂移检测；gecko `flow_web` 2.22.3 仅作 legacy 兜底。该通道返回的 `conversation_id` 为 `0`（只有 `local_conversation_id`），因此不伪造成可续聊云端会话；会话粘性仍固定账号，但每次请求发送完整上下文。
 - **额度快照**：管理后台显式刷新额度时才持久化账号额度快照；后台不再有每日保活/自动签到轮询。`balanced` 路由按余额占比（权重 4）+ 闲置时长（每小时 +1，封顶 5）+ 72 小时内临期额度（+2）加权抽签，1.0 基线保证零额度账号不被永久饿死。
 - **账号健康与挂起保护**：`/health` 与后台状态返回 `availableAccounts / manualVerificationAccounts / coolingDownAccounts / allAccountsUnavailable`，全部账号不可用时 `ok=false`、`status=all_accounts_unavailable`。后台列表、用量弹窗和用量页只读本地缓存；额度/签到/资料只在管理员显式点击刷新或 `?refresh=1` 时用账号当前绑定身份请求上游。旧的自动签到、额度保活调度器已删除。
@@ -103,7 +103,8 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照 |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
-| 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却/验证台账；710022004 按截止时间自动冷却恢复 |
+| 风控中心 | 通道级熔断、24h 延迟/响应字节遥测、事件流水、动态风控策略编辑与清除；识别「秒拒不费流量」与共享出口风控 |
+| 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、通道/账号冷却/验证台账；710022004 按通道冷却自动恢复 |
 
 管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
 
@@ -295,7 +296,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `createdAt` / `updatedAt` |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
-| `rate-limit.json` | 限流冷却与显式验证台账：账号池条目按 `accountId:*` 整号记录；普通限流有截止时间自动恢复，仅显式验证挑战条目带 `requiresManualVerification: true` 需后台手动清除；兼容旧版 `accountId:profile` 记录 |
+| `risk-ledger.sqlite3` | SQLite 风控台账（`risk_blocks` 冷却/挂起、`risk_events` 延迟与响应字节事件、`risk_policies` 动态策略）：通道条目按 `channel:<profile>:<transport>`，账号条目按 `accountId:*`；启动时一次性迁移旧 `rate-limit.json`，仅保留人工验证挂起、丢弃会误伤整池的旧 710022004 瞬态账号冷却 |
 | `sessions.json` | 云派单续聊状态 |
 | `quota.json` | 各账号最近一次成功的额度快照（`totalRemaining` / `expiringAt` / `fetchedAt`），供 `balanced` 路由与保活使用 |
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
@@ -336,7 +337,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `DCD_CLIENT_APP_ID` / `DCD_CLIENT_DEVICE_ID` / `DCD_DEVICE_NAME` / `DCD_BOT_ID` | 通用占位值 | 云派单本地客户端身份 |
 | `DCD_WORKSPACE` / `DCD_AGENT_WORKSPACE` / `DCD_HOME_DIR` / `DCD_SKILL_PATHS` | 通用占位路径 | 云派单/云对话中本机工作区、主目录与技能路径（技能路径用逗号分隔） |
 | `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` | `~/.config/doubao-cloud-dispatch/mobile-<profile>.json` | 移动端离线会话包 |
-| `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `rate-limit.json` / 默认 60 秒（`710022002` 首档 120 秒） | 冷却账本位置与限流基准时长 |
+| `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `risk-ledger.sqlite3` / 策略默认值 | 风控 SQLite 台账位置（`.json` 自动映射为 `.json.sqlite3`）；冷却基准优先读取数据库 `risk_policies`，环境变量仅作兼容兜底 |
 | `DCD_ACCOUNT_MIN_INTERVAL_MS` | `1200` | 同账号最小请求间隔兜底值 |
 | `DOUBAO_GATEWAY_DEBUG=1` | — | 打印云端原始回复（排障用） |
 | `DOUBAO_GATEWAY_DUMP_REQUEST=<path>` | — | 写出最后一次网关请求体（排障用，含对话内容） |
@@ -457,7 +458,7 @@ npm run check:legacy                      # 扫描活跃模块是否重新混入
 
 ## 已知限制
 
-- **Cookie 过期与限流冷却**：登录态过期或触发 `710022004` 时，网关会把该账号按账号级限流冷却（首档 120 秒起指数退避，封顶 15 分钟）并停止在冷却期内重试。`710022004` 在官方 Mac 2.41.14 实机日志中也会出现，用户端没有弹窗，不等于账号失效；不能再推断为“必须人工滑块验证”。正式通道优先使用已验证的 iOS Grace 离线签名或官方客户端协议；官方规则未公开，不要用自动打码或高频探测。
+- **Cookie 过期与限流冷却**：`710022004` 是 `/samantha/chat/completion` 场景/共享出口级风控（线上表现为 HTTP 200 SSE `STREAM_ERROR`、约 395ms 秒拒、响应很小、不消耗生成流量），官方 Mac/iOS 实机在同账号上无弹窗；网关按通道 `mac:samantha` 熔断并将账号保持可用，多账号同窗同码失败会自动升级为通道熔断，通道闸门限制同通道并发/间隔避免再次触发。`710022002` 等按动态映射处理。只有上游显式返回其他验证挑战（非 `710022004`）才写人工验证挂起。策略、事件、冷却均在「风控中心」及 `dcd risk` 动态维护。
 - **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 在 `src/cloud/sdk.mjs` 固定；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过）。
 - **设备离线/未授权**：云派单前用 `dcd devices` 查看 `authorized` / `is_online`；目标设备需登录同一账号且豆包工作客户端在线。
 - **能力边界**：网关不代理由服务端执行的 `web_search` / `tool_search`；云端文字对话不接收图片，不支持 reasoning effort/summary 与 verbosity 参数。

@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
-import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry } from '../cloud/failover.mjs';
+import {
+  loadRateLimitState, clearProfileCooldowns, clearCooldownEntry,
+  getRiskOverview, saveRiskPolicy, clearRiskBlocks,
+} from '../cloud/failover.mjs';
 import { summarizeAccountAvailability } from '../gateway/account-health.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createQrLoginManager } from '../cloud/qr-login.mjs';
@@ -81,7 +84,10 @@ function rateLimitEntries(store, now = Date.now()) {
       active: manual || remainingMs > 0,
       requiresManualVerification: manual,
       manualVerification: manual,
-      scope: rec?.scope || (key.endsWith(':*') ? 'account' : 'profile'),
+      scope: rec?.scope || (key.startsWith('channel:') ? 'channel' : (key.endsWith(':*') ? 'account' : 'profile')),
+      accountId: rec?.accountId || '',
+      profile: rec?.profile || '',
+      channel: rec?.channel || '',
       blockedUntil: manual || !blockedUntil ? null : new Date(blockedUntil).toISOString(),
       remainingMs,
       code: rec?.code ?? null,
@@ -612,6 +618,32 @@ export function createAdminHandler({
           const ok = store.removeKey(id);
           if (!ok) return sendJson(res, 404, { error: { message: 'key not found' } }), true;
           return sendJson(res, 200, { ok: true }), true;
+        }
+      }
+
+      if (req.method === 'GET' && sub === '/risk') {
+        const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 100));
+        const overview = getRiskOverview({ file: store.paths.rateLimit, now: Date.now(), limit });
+        const labels = Object.fromEntries(store.listAccounts().map((a) => [a.id, a.label]));
+        return sendJson(res, 200, { ok: true, ...overview, accountLabels: labels }), true;
+      }
+      if (req.method === 'PUT' && sub === '/risk/policy') {
+        const body = await readBody(req);
+        try {
+          const policy = saveRiskPolicy(body.policy || body, { file: store.paths.rateLimit });
+          // 策略保存后立即清理过期事件，避免旧事件拖慢通道统计。
+          return sendJson(res, 200, { ok: true, policy }), true;
+        } catch (err) {
+          return sendJson(res, 400, { error: { message: err.message } }), true;
+        }
+      }
+      if (req.method === 'POST' && sub === '/risk/clear') {
+        const body = await readBody(req);
+        try {
+          const cleared = clearRiskBlocks({ file: store.paths.rateLimit, all: body.all === true, key: String(body.key || '').trim(), scope: String(body.scope || '').trim() });
+          return sendJson(res, 200, { ok: true, cleared }), true;
+        } catch (err) {
+          return sendJson(res, 400, { error: { message: err.message } }), true;
         }
       }
 

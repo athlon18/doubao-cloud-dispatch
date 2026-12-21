@@ -24,7 +24,7 @@ test('账号池：主账号失败（未输出文本）自动切下个账号并�
   const calls = [];
   const baseChat = async (args) => {
     calls.push({ cookies: args.cookies, accountId: args.accountId });
-    if (calls.length === 1) throw new Error('account A rate limited 710022004');
+    if (calls.length === 1) throw new Error('account A rate limited 710022002');
     return { text: 'ok', meta: { profile: 'desktop' } };
   };
   const stats = createAccountStats();

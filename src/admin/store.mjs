@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { normalizeCookieInput } from '../cloud/cookies.mjs';
 import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
+import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 
 export const APP_CONFIG_DIR_NAME = 'doubao-cloud-dispatch';
 export const CONFIG_VERSION = 1;
@@ -22,7 +23,8 @@ export function configPaths(configDir = resolveConfigDir()) {
     config: path.join(dir, 'config.json'),
     accounts: path.join(dir, 'accounts.json'),
     keys: path.join(dir, 'keys.json'),
-    rateLimit: path.join(dir, 'rate-limit.json'),
+    rateLimit: path.join(dir, 'risk-ledger.sqlite3'),
+    legacyRateLimit: path.join(dir, 'rate-limit.json'),
     usage: path.join(dir, 'usage.json'),
     quota: path.join(dir, 'quota.json'),
   };
@@ -813,6 +815,9 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
   function enabledApiKeys() {
     return loadKeysFile().keys.filter((k) => k.enabled && k.key).map((k) => k.key);
   }
+
+  // 旧 rate-limit.json 一次性迁移：保留人工验证挂起，丢弃会误伤整池的旧 710022004 瞬态账号冷却。
+  try { riskImportLegacyJson(paths.legacyRateLimit, paths.rateLimit); } catch { /* 迁移失败不阻塞启动 */ }
 
   // 旧账号一次性的身份字段补全：把 web_id / tea_uuid 固化成真实持久值（必须在 return 前执行并落盘）。
   try {

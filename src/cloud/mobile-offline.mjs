@@ -474,6 +474,13 @@ export async function dispatchMobileOffline(profile, {
       ...(captureRaw ? { raw } : {}),
     };
   } catch (e) {
+    if (e && typeof e === 'object') {
+      if (!Number.isFinite(Number(e.responseBytes))) e.responseBytes = Buffer.byteLength(raw || '', 'utf8');
+      if (!Number.isFinite(Number(e.latencyMs))) e.latencyMs = Date.now() - startedAt;
+      if (!e.endpoint) e.endpoint = '/chat/completion';
+      if (!e.transport) e.transport = 'mobile-offline';
+      if (!e.httpStatus && status) e.httpStatus = status;
+    }
     if (e instanceof MobileOfflineError || e instanceof DcdHttpError || e instanceof DcdTimeoutError) throw e;
     if (ac.signal.aborted) throw new DcdTimeoutError(timeoutMs, acc.state);
     throw e;

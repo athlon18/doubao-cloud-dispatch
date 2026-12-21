@@ -156,7 +156,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     const wrapped = new Error(safe);
     wrapped.code = err?.code || 'CLOUD_CHAT_FAILED';
     wrapped.attempts = Array.isArray(err?.attempts) ? err.attempts : undefined;
-    for (const key of ['kind', 'verification', 'retryable', 'statusCode', 'subtype', 'verifyScene', 'logId', 'rateLimited']) {
+    for (const key of ['kind', 'verification', 'retryable', 'statusCode', 'subtype', 'verifyScene', 'logId', 'rateLimited', 'riskRecorded']) {
       if (err?.[key] !== undefined) wrapped[key] = err[key];
     }
     throw wrapped;

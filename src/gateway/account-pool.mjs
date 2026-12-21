@@ -3,7 +3,8 @@
 //
 // 风控/限流策略（2026-12-21 改版）：
 //   - 同账号请求串行 + 最小间隔（默认 1200ms），命中限流后自适应翻倍（上限 15s），成功后只回落 20%；
-//   - 710022002 / 710022004 按账号级指数退避冷却（首档 120s，上限 15min），到期自动恢复；
+//   - 710022004 等场景风控按通道熔断（SQLite 动态策略），不污染账号；710022002 等按策略账号冷却；
+//     同一通道跨账号共享并发/节流闸门，参数来自 SQLite 风控策略；
 //   - 仅上游显式返回其他验证挑战时才按账号挂起，待后台手动恢复；不再把 710022004 当作永久风控挂起；
 //   - 挂起/冷却中的账号在选号阶段直接跳过，不再拿同一账号去轮询 desktop/mac/ios/android。
 //
@@ -13,8 +14,9 @@
 //   - 验证突发熔断：单次请求连续 2 个账号触发人机验证即停止，避免一次请求把整个账号池都打出验证码。
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import {
-  classifyCloudFailure, clearProfileBlock, getAccountBlock, markProfileRateLimited,
+  classifyCloudFailure, clearProfileBlock, getAccountBlock, getChannelBlock, getRiskPolicy, recordRiskFailure,
 } from '../cloud/failover.mjs';
+import { accountChannel } from '../cloud/channels.mjs';
 import { estimatedTokenUsage } from './token-estimate.mjs';
 import { createStickyAccounts } from './session-affinity.mjs';
 
@@ -63,6 +65,7 @@ export function createAccountPoolChat({
   let cursor = 0;
   const queues = new Map();
   const pacing = new Map();
+  const channelGates = new Map();
   const nowFn = typeof now === 'function' ? now : () => Date.now();
   const sleepFn = typeof sleep === 'function' ? sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const randomFn = typeof random === 'function' ? random : Math.random;
@@ -76,10 +79,66 @@ export function createAccountPoolChat({
     try { return store?.paths?.rateLimit || ''; } catch { return ''; }
   }
 
-  function accountBlock(account) {
+  function currentRiskPolicy() {
     const file = rateLimitFile();
     if (!file) return null;
-    try { return getAccountBlock(account.id, { file, now: nowFn() }); } catch { return null; }
+    try { return getRiskPolicy(file); } catch { return null; }
+  }
+
+  function accountBlock(account, channel = '') {
+    const file = rateLimitFile();
+    if (!file) return null;
+    try {
+      const own = getAccountBlock(account.id, { file, now: nowFn() });
+      if (own) return own;
+      const ch = channel || accountChannel(account);
+      return ch ? getChannelBlock(ch, { file, now: nowFn() }) : null;
+    } catch { return null; }
+  }
+
+  // 同一通道跨账号共享并发/节流闸门：避免单 IP 同时打多个账号触发场景级风控。
+  // 参数来自 SQLite 风控策略（动态可改）；测试显式传 minIntervalMs=0 时不加闸门延迟。
+  function runOnChannel(channel, task, policy) {
+    if (!policy || policy.enabled === false || !channel) return task();
+    const maxConc = Math.max(1, Number(policy.maxConcurrentPerChannel) || 1);
+    const minGap = minIntervalMs === 0 ? 0 : Math.max(0, Number(policy.channelMinIntervalMs) || 0);
+    if (maxConc <= 1 && minGap <= 0) {
+      let gate = channelGates.get(channel);
+      if (!gate) { gate = { queue: [], active: 0, lastStartedAt: 0, timer: null }; channelGates.set(channel, gate); }
+      gate.maxConc = 1; gate.minGap = 0;
+      return enqueueChannel(gate, task);
+    }
+    let gate = channelGates.get(channel);
+    if (!gate) { gate = { queue: [], active: 0, lastStartedAt: 0, timer: null }; channelGates.set(channel, gate); }
+    gate.maxConc = maxConc; gate.minGap = minGap;
+    return enqueueChannel(gate, task);
+  }
+
+  function enqueueChannel(gate, task) {
+    return new Promise((resolve, reject) => {
+      gate.queue.push({ task, resolve, reject });
+      pumpChannel(gate);
+    });
+  }
+
+  function pumpChannel(gate) {
+    if (gate.timer) { clearTimeout(gate.timer); gate.timer = null; }
+    while (gate.active < gate.maxConc && gate.queue.length) {
+      const waitMs = gate.lastStartedAt + gate.minGap - Date.now();
+      if (waitMs > 0) {
+        gate.timer = setTimeout(() => { gate.timer = null; pumpChannel(gate); }, waitMs);
+        return;
+      }
+      const item = gate.queue.shift();
+      gate.active += 1;
+      Promise.resolve().then(() => {
+        gate.lastStartedAt = Date.now();
+        return item.task();
+      }).then(item.resolve, item.reject).finally(() => {
+        gate.active -= 1;
+        pumpChannel(gate);
+      });
+    }
   }
 
   function configuredMinGap(cfg) {
@@ -203,6 +262,9 @@ export function createAccountPoolChat({
       return `上游验证挂起（${blocked.subtype || 'verify'}${blocked.code ? ` / ${blocked.code}` : ''}）`;
     }
     const sec = Math.max(1, Math.ceil((Number(blocked?.remainingMs) || 0) / 1000));
+    if (blocked?.scope === 'channel') {
+      return `通道冷却中（场景 ${blocked.channel || blocked.key || '-'}，剩余 ${sec}s，${blocked?.code || 'rate_limit'}）`;
+    }
     return `限流冷却中（剩余 ${sec}s，${blocked?.code || 'rate_limit'}）`;
   }
 
@@ -220,7 +282,8 @@ export function createAccountPoolChat({
     let freshVerificationCount = 0;
 
     for (const account of ordered) {
-      const preBlocked = accountBlock(account);
+      const channel = accountChannel(account);
+      const preBlocked = accountBlock(account, channel);
       if (preBlocked) {
         const summary = blockedSummary(preBlocked);
         errors.push({
@@ -265,7 +328,7 @@ export function createAccountPoolChat({
       try {
         const res = await enqueue(account.id, async () => {
           // 排队期间前一个请求可能刚触发验证/冷却：出队后、发请求前再查一次。
-          const blockedNow = accountBlock(account);
+          const blockedNow = accountBlock(account, channel);
           if (blockedNow) return { __blocked: blockedNow };
           let pace = pacing.get(account.id);
           if (!pace) { pace = { gapMs: minGap, lastStartedAt: null }; pacing.set(account.id, pace); }
@@ -275,12 +338,24 @@ export function createAccountPoolChat({
             if (waitMs > 0) await sleepFn(waitMs);
           }
           pace.lastStartedAt = nowFn();
-          startedAtRef.value = stats.begin(account.id);
+          const policy = currentRiskPolicy();
+          let attemptStartedAt = null;
+          const invoke = async () => {
+            // 通道闸门排队期间也可能刚被其他请求熔断，拿到执行槽后再查一次。
+            const gateBlocked = accountBlock(account, channel);
+            if (gateBlocked) return { __blocked: gateBlocked };
+            attemptStartedAt = stats.begin(account.id);
+            startedAtRef.value = attemptStartedAt;
+            return baseChat(callArgs);
+          };
           try {
-            const out = await baseChat(callArgs);
+            const out = await runOnChannel(channel, invoke, policy);
+            if (out?.__blocked) return out;
             pace.gapMs = Math.max(minGap, Math.floor(pace.gapMs * 0.8));
             const file = rateLimitFile();
-            if (file) { try { clearProfileBlock('*', { file, accountId: account.id }); } catch { /* ignore */ } }
+            if (file) {
+              try { clearProfileBlock(accountProfile || '*', { file, accountId: account.id, channel }); } catch { /* ignore */ }
+            }
             return out;
           } catch (err) {
             const cls = classifyCloudFailure(err);
@@ -289,10 +364,16 @@ export function createAccountPoolChat({
               pace.gapMs = Math.min(maxGap, Math.max(minGap || 1, Math.round(pace.gapMs * 2)));
             }
             const file = rateLimitFile();
-            if (cls.rateLimited && file) {
+            if (cls.rateLimited && file && !err?.riskRecorded) {
               try {
-                const already = getAccountBlock(account.id, { file, now: nowFn() });
-                if (!already) markProfileRateLimited('*', cls, { file, now: nowFn(), accountId: account.id });
+                const now = nowFn();
+                recordRiskFailure({
+                  file, now, accountId: account.id, profile: accountProfile || '', channel, cls,
+                  env: process.env, cooldownSec: Number(cfg?.cooldownSec) || 0,
+                  latencyMs: attemptStartedAt == null ? null : Math.max(0, now - attemptStartedAt),
+                  responseBytes: Number.isFinite(Number(err?.responseBytes)) ? Number(err.responseBytes) : null,
+                  endpoint: err?.endpoint || '', transport: err?.transport || '', message: err?.message || '',
+                });
               } catch { /* ignore ledger errors; 上层仍会按错误处理 */ }
             }
             throw err;

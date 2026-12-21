@@ -248,7 +248,7 @@ test('probeCloudProfiles：显式逐通道探测、记录耗时与限流冷却�
   assert.equal(first[2].reason, 'offline_profile_missing');
   assert.equal('replyPreview' in first[1], true);
   assert.equal(first[1].replyPreview, 'offline-ok');
-  assert.equal(Boolean(loadRateLimitState(rateLimitFile).profiles.desktop), true);
+  assert.equal(Boolean(loadRateLimitState(rateLimitFile).profiles['channel:desktop:work']), true);
 
   // 同一 now 时间点再次 probe：desktop 冷却中直接 skipped，其余通道仍独立探测
   const second = await probeCloudProfiles({

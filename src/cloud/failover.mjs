@@ -2,7 +2,9 @@
 // 设计约束：
 //   1. 不会拿桌面/Web Cookie 去套 Android/iOS 原生 query/header —— 2026-12-19 实测跨端改参会掉登录态并触发 710022002。
 //   2. 移动通道默认走「脱机会话包」直发原生 /chat/completion（src/cloud/mobile-offline.mjs），不驱动 UI、不做 OCR。
-//   3. 710022002 / 710022004 等上游限流按账号级冷却记录并指数退避（封顶 15 分钟），冷却后自动恢复；仅上游显式返回其他验证挑战时才标记为 verification；冷却中的账号不再被请求。
+//   3. 710022004 默认按通道冷却（SQLite 动态策略可改），不污名化整个账号池；
+//      710022002 等账号级限流由动态策略决定，短时间多账号同码失败会自动升级为通道熔断；
+//      仅上游显式返回其他验证挑战时才标记为 verification；冷却中的账号/通道不再被请求。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,6 +16,12 @@ import { missingMobileWireHeaders } from './mobile-protocol.mjs';
 import { normalizeCookieInput } from './cookies.mjs';
 import { dispatchMobileOffline, defaultMobileOfflineFile, loadMobileOfflineBundle, mobileBundleLifecycle } from './mobile-offline.mjs';
 import { redactSensitiveText, safeErrorSnippet } from './redact.mjs';
+import { channelForRequest, endpointForChannel, transportForChannel } from './channels.mjs';
+import {
+  riskListBlocks, riskGetBlock, riskMarkBlock, riskRecordFailure as riskRecordFailureDb, riskRecordSuccess,
+  riskDeleteKeys, riskReplaceBlocks, getRiskPolicy as riskGetPolicyDb, saveRiskPolicy as riskSavePolicyDb, getRiskOverview as riskOverviewDb,
+  riskListEvents, riskChannelStats,
+} from './risk-ledger.mjs';
 
 export const CLOUD_RECEIPT_SCHEMA_VERSION = 2;
 export const RATE_LIMIT_CODES = Object.freeze([710022002, 710022004, 710012004, 429]);
@@ -46,6 +54,7 @@ export class CloudFailoverError extends Error {
     this.verifyScene = verifyScene || '';
     this.logId = logId || '';
     this.retryable = !verification;
+    this.riskRecorded = true;
     if (verification) this.statusCode = 403;
     else if (rateLimited) this.statusCode = 429;
     this.cause = cause || undefined;
@@ -62,7 +71,7 @@ export class MobileBridgeError extends Error {
 }
 
 export function defaultRateLimitFile(env = process.env) {
-  return env.DCD_RATE_LIMIT_FILE || path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'rate-limit.json');
+  return env.DCD_RATE_LIMIT_FILE || path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'risk-ledger.sqlite3');
 }
 
 export function normalizeCloudAttempt(attempt = {}) {
@@ -75,6 +84,8 @@ export function normalizeCloudAttempt(attempt = {}) {
   if (attempt.blockedUntil !== undefined && attempt.blockedUntil !== null) out.blockedUntil = attempt.blockedUntil;
   if (attempt.verification !== undefined) out.verification = Boolean(attempt.verification);
   if (attempt.subtype) out.subtype = String(attempt.subtype);
+  if (attempt.scope) out.scope = String(attempt.scope);
+  if (attempt.channel) out.channel = String(attempt.channel);
   if (attempt.file) out.file = String(attempt.file);
   if (attempt.error) out.error = safeErrorSnippet(attempt.error, 500);
   return out;
@@ -136,41 +147,13 @@ export function withRateLimitLock(file, fn, { timeoutMs = 5000, staleMs = 15000 
   }
 }
 
-function updateRateLimitState(file, mutator) {
-  return withRateLimitLock(file, () => {
-    const state = loadRateLimitState(file);
-    const result = mutator(state);
-    saveRateLimitState(state, file);
-    return result;
-  });
-}
-
-function emptyRateState() { return { version: 1, profiles: {} }; }
-
 export function loadRateLimitState(file = defaultRateLimitFile()) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!parsed || typeof parsed !== 'object' || !parsed.profiles || typeof parsed.profiles !== 'object') return emptyRateState();
-    return { version: parsed.version || 1, profiles: { ...parsed.profiles } };
-  } catch (e) {
-    if (e?.code === 'ENOENT') return emptyRateState();
-    return emptyRateState();
-  }
+  return { version: 1, profiles: riskListBlocks(file) };
 }
 
 export function saveRateLimitState(state, file = defaultRateLimitFile()) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2) + '\n', { mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
-  fs.renameSync(tmp, file);
+  riskReplaceBlocks(file, state?.profiles || {});
   return file;
-}
-
-function rateLimitKey(profile, accountId = '') {
-  // 账号池请求统一落账号级条目 `<accountId>:*`：710022002 / 710022004 都是上游发送限流，
-  // 不能在失败后立刻换 profile 重复打同一个账号；冷却到期后自动恢复。
-  return accountId ? `${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}` : profile;
 }
 
 function isRecordActive(rec, now) {
@@ -190,103 +173,113 @@ function blockedView(rec, now) {
   };
 }
 
-export function isProfileBlocked(profile, { file, now = Date.now(), accountId = '' } = {}) {
-  const profiles = loadRateLimitState(file).profiles;
-  // 账号池请求只认该账号自己的台账；旧版全局 profile 级记录（无 accountId）
-  // 属于拆分独立身份之前的共享身份，不应把已绑定独立身份的所有账号一起拦死。
-  const keys = accountId ? [`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`, `${accountId}:${profile}`] : [profile];
+export function isProfileBlocked(profile, { file, now = Date.now(), accountId = '', channel = '' } = {}) {
+  const blocks = riskListBlocks(file);
+  const keys = [];
+  if (accountId) keys.push(`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`, `${accountId}:${profile}`);
+  else keys.push(profile);
+  if (channel) keys.push(`channel:${channel}`);
   for (const key of keys) {
-    const rec = profiles[key];
+    const rec = blocks[key];
     if (isRecordActive(rec, now)) return blockedView(rec, now);
   }
   return null;
 }
 
-/** 账号是否被整号挂起（验证或账号级限流）——账号池在发请求前先查这里。 */
+/** 账号自身是否被挂起（验证或账号级限流）；通道级熔断不会污染账号。 */
 export function getAccountBlock(accountId, { file, now = Date.now() } = {}) {
   if (!accountId) return null;
-  const profiles = loadRateLimitState(file).profiles;
-  const exact = profiles[`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`];
+  const blocks = riskListBlocks(file);
+  const exact = blocks[`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`];
   if (isRecordActive(exact, now)) return blockedView(exact, now);
-  // 兼容升级前按 `<accountId>:<profile>` 写入的旧记录：任一通道未过期都按整号挂起处理。
   const prefix = `${accountId}:`;
-  for (const [key, rec] of Object.entries(profiles)) {
-    if (key.startsWith(prefix) && isRecordActive(rec, now)) return blockedView(rec, now);
+  for (const [key, rec] of Object.entries(blocks)) {
+    if (key.startsWith(prefix) && !key.startsWith('channel:') && isRecordActive(rec, now)) return blockedView(rec, now);
   }
   return null;
 }
 
-export function markProfileRateLimited(profile, info, {
-  file, now = Date.now(), cooldownMs, accountId = '', env = process.env, cooldownSec = 0,
-} = {}) {
-  return updateRateLimitState(file, (state) => {
-    const key = rateLimitKey(profile, accountId);
-    const prev = state.profiles[key];
-    const verification = info?.kind === 'verification' || info?.verification === true;
-    if (verification) {
-      // 人工验证：账号级持久挂起，没有自动过期时间；只能由管理员在确认已过验证后清除。
-      state.profiles[key] = {
-        blockedUntil: 0,
-        code: info?.code ?? null,
-        kind: 'verification',
-        subtype: info?.subtype || '',
-        verifyScene: info?.verifyScene || '',
-        logId: info?.logId || '',
-        requiresManualVerification: true,
-        scope: accountId ? 'account' : 'profile',
-        reason: safeErrorSnippet(info?.message || '', 300),
-        markedAt: now,
-      };
-      return state.profiles[key];
-    }
-    // 已有验证挂起时，任何普通限流/失败都不能覆盖它或把它缩短。
-    if (prev?.requiresManualVerification === true) return prev;
-    const strikes = prev?.kind === 'rate_limit' ? Math.min((Number(prev.strikes) || 1) + 1, 20) : 1;
-    const explicit = Number.isFinite(Number(cooldownMs)) && Number(cooldownMs) > 0 ? Number(cooldownMs) : 0;
-    const cd = explicit || computeCooldownMs(info, env, cooldownSec, { strikes });
-    state.profiles[key] = {
-      blockedUntil: now + cd,
-      code: info?.code ?? null,
-      kind: 'rate_limit',
-      strikes,
-      cooldownMs: cd,
-      scope: accountId ? 'account' : 'profile',
-      reason: safeErrorSnippet(info?.message || '', 300),
-      markedAt: now,
-    };
-    return state.profiles[key];
-  });
+export function getChannelBlock(channel, { file, now = Date.now() } = {}) {
+  if (!channel) return null;
+  const rec = riskGetBlock(file, `channel:${channel}`);
+  return isRecordActive(rec, now) ? blockedView(rec, now) : null;
 }
 
-export function clearProfileBlock(profile, { file, accountId = '', includeVerification = false } = {}) {
+export function markProfileRateLimited(profile, info, {
+  file, now = Date.now(), cooldownMs, accountId = '', env = process.env, cooldownSec = 0,
+  scope = '', channel = '', key = '',
+} = {}) {
+  return withRateLimitLock(file, () => riskMarkBlock(file, {
+    profile, info, now, cooldownMs, accountId, env, cooldownSec, scope, channel, key,
+  }));
+}
+
+/** 按动态策略记录失败事件与冷却；返回实际作用域（account / channel / profile）。 */
+export function recordRiskFailure(options = {}) {
+  const file = options.file || defaultRateLimitFile(options.env || process.env);
+  return withRateLimitLock(file, () => riskRecordFailureDb(file, { ...options, file }));
+}
+
+export function recordRiskSuccess(options = {}) {
+  const file = options.file || defaultRateLimitFile(options.env || process.env);
+  return riskRecordSuccess(file, options);
+}
+
+export function clearProfileBlock(profile, { file, accountId = '', includeVerification = false, channel = '' } = {}) {
   return withRateLimitLock(file, () => {
-    const state = loadRateLimitState(file);
-    const keys = accountId ? [`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`, profile] : [profile];
-    let changed = false;
+    const blocks = riskListBlocks(file);
+    const keys = accountId ? [`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`, `${accountId}:${profile}`] : [profile];
+    if (channel) keys.push(`channel:${channel}`);
+    const targets = [];
     for (const key of keys) {
-      const rec = state.profiles[key];
+      const rec = blocks[key];
       if (!rec) continue;
       // 自动清理（请求成功）绝不能解除人工验证挂起；只有后台显式清除才可以。
       if (!includeVerification && rec.requiresManualVerification === true) continue;
-      delete state.profiles[key];
-      changed = true;
+      targets.push(key);
     }
-    if (changed) saveRateLimitState(state, file);
-    return changed;
+    return riskDeleteKeys(file, targets) > 0;
   });
 }
 
-/** 清除任意一条冷却记录（账号池使用 `<accountId>:*` 作为整号 key）。 */
+/** 清除任意一条冷却记录。 */
 export function clearCooldownEntry(key, { file = defaultRateLimitFile() } = {}) {
   const target = String(key || '').trim();
   if (!target) throw new Error('cooldown key is required');
+  return withRateLimitLock(file, () => riskDeleteKeys(file, [target]) > 0);
+}
+
+/** 管理台批量清除：按 key / scope / 全部；只删本地台账。 */
+export function clearRiskBlocks({ file = defaultRateLimitFile(), all = false, key = '', scope = '' } = {}) {
   return withRateLimitLock(file, () => {
-    const state = loadRateLimitState(file);
-    if (!(target in state.profiles)) return false;
-    delete state.profiles[target];
-    saveRateLimitState(state, file);
-    return true;
+    const blocks = riskListBlocks(file);
+    const targets = Object.entries(blocks)
+      .filter(([k, rec]) => {
+        if (all) return true;
+        if (key) return k === key;
+        if (scope) return (rec.scope || '') === scope || (scope === 'channel' && k.startsWith('channel:')) || (scope === 'account' && k.endsWith(':*'));
+        return false;
+      })
+      .map(([k]) => k);
+    return riskDeleteKeys(file, targets);
   });
+}
+
+export function getRiskPolicy(file = defaultRateLimitFile()) { return riskGetPolicyDb(file); }
+export function saveRiskPolicy(patch = {}, { file = defaultRateLimitFile() } = {}) { return riskSavePolicyDb(file, patch); }
+export function getRiskOverview({ file = defaultRateLimitFile(), now = Date.now(), limit = 100 } = {}) {
+  const raw = riskOverviewDb(file, { now, limit });
+  return {
+    ...raw,
+    events: riskListEvents(file, { limit }),
+    channels: riskChannelStats(file, { now }),
+    summary: {
+      policyEnabled: raw.policy?.enabled !== false,
+      activeChannelBlocks: Object.values(raw.blocks || {}).filter((r) => r.scope === 'channel' && isRecordActive(r, now)).length,
+      activeAccountBlocks: Object.values(raw.blocks || {}).filter((r) => r.scope === 'account' && isRecordActive(r, now)).length,
+      manualVerifications: Object.values(raw.blocks || {}).filter((r) => r.requiresManualVerification === true).length,
+    },
+  };
 }
 
 function parseRetryAfterMs(err) {
@@ -581,7 +574,8 @@ export function collectCloudStatus({ clientProfile, fallbackProfiles, env = proc
   const { explicit, chain } = resolveProfileChain({ clientProfile, fallbackProfiles, env });
   const cookie = checkCloudCookie(env);
   const profiles = chain.map((profile) => {
-    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId });
+    const channel = channelForRequest(profile);
+    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId, channel });
     const base = {
       profile,
       transport: profile === 'desktop' ? 'desktop-web'
@@ -696,10 +690,10 @@ export function clearProfileCooldowns({ target = 'all', file = defaultRateLimitF
     throw new Error(`invalid cooldown target: ${target} (expected all/desktop/mac/ios/android)`);
   }
   return withRateLimitLock(file, () => {
-    const state = loadRateLimitState(file);
-    const cleared = Object.keys(state.profiles).filter((p) => t === 'all' || p === t);
-    for (const p of cleared) delete state.profiles[p];
-    if (cleared.length) saveRateLimitState(state, file);
+    const blocks = riskListBlocks(file);
+    const keys = Object.keys(blocks);
+    const cleared = keys.filter((p) => t === 'all' || p === t);
+    if (cleared.length) riskDeleteKeys(file, cleared);
     return { cleared, file, target: t };
   });
 }
@@ -876,7 +870,11 @@ export async function dispatchWithFallback(options = {}) {
   let lastError = null;
 
   for (const profile of chain) {
-    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId });
+    const channel = channelForRequest(profile, {
+      useSamanthaChat: dispatchArgs.useSamanthaChat === true,
+      accountIdentity: dispatchArgs.accountIdentity || null,
+    });
+    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, accountId, channel });
     if (blocked) {
       if (!lastBlockedInfo) {
         lastBlockedInfo = {
@@ -891,7 +889,8 @@ export async function dispatchWithFallback(options = {}) {
       attempts.push({
         profile, status: 'skipped', reason: blocked.requiresManualVerification ? 'manual_verification' : 'cooldown',
         code: blocked.code ?? null, kind: blocked.kind, blockedUntil: blocked.blockedUntil,
-        verification: blocked.kind === 'verification', subtype: blocked.subtype || '', durationMs: 0,
+        verification: blocked.requiresManualVerification === true, subtype: blocked.subtype || '', durationMs: 0,
+        scope: blocked.scope || '', channel,
       });
       continue;
     }
@@ -911,7 +910,8 @@ export async function dispatchWithFallback(options = {}) {
           ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
           clientProfile: profile,
         });
-        clearProfileBlock(profile, { file: rateLimitFile, accountId });
+        clearProfileBlock(profile, { file: rateLimitFile, accountId, channel });
+        try { recordRiskSuccess({ file: rateLimitFile, now, accountId, profile, channel, latencyMs: Date.now() - attemptStarted, responseBytes: Buffer.byteLength(String(res?.text || ''), 'utf8'), endpoint: endpointForChannel(channel), transport: transportForChannel(channel) }); } catch { /* 台账遥测失败不影响请求 */ }
         return { ...res, profile, profileKind: profile === 'mac' ? 'desktop-mac' : 'desktop-web', attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
       } catch (err) {
         lastError = err;
@@ -920,7 +920,18 @@ export async function dispatchWithFallback(options = {}) {
         if (cls.rateLimited) {
           sawRateLimit = true;
           lastRateInfo = cls;
-          if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, accountId, env, cooldownSec });
+          try {
+            recordRiskFailure({
+              file: rateLimitFile, now, accountId, profile, channel, cls, env, cooldownSec,
+              latencyMs: Date.now() - attemptStarted,
+              responseBytes: Number.isFinite(Number(err?.responseBytes)) ? Number(err.responseBytes) : null,
+              endpoint: err?.endpoint || endpointForChannel(channel),
+              transport: err?.transport || transportForChannel(channel),
+              message: err?.message || '',
+              noBlock: noCooldown,
+            });
+          } catch { /* 台账写入失败不掩盖原始错误 */ }
+          try { err.riskRecorded = true; } catch { /* ignore */ }
           if (attemptEmittedText) {
             // 已向客户端转发增量内容后不能再切换通道重发整段回复。
             try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
@@ -962,7 +973,8 @@ export async function dispatchWithFallback(options = {}) {
         persistState: false,
         ...(attemptOnEvent ? { onEvent: attemptOnEvent } : {}),
       }, { env });
-      clearProfileBlock(profile, { file: rateLimitFile, accountId });
+      clearProfileBlock(profile, { file: rateLimitFile, accountId, channel });
+      try { recordRiskSuccess({ file: rateLimitFile, now, accountId, profile, channel, latencyMs: Date.now() - attemptStarted, responseBytes: Buffer.byteLength(String(res?.text || ''), 'utf8'), endpoint: endpointForChannel(channel), transport: transportForChannel(channel) }); } catch { /* ignore */ }
       return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
     } catch (e) {
       err = e;
@@ -972,7 +984,7 @@ export async function dispatchWithFallback(options = {}) {
           const res = await bridgeImpl(profile, {
             text, workspace, timeoutSec, conversationId, bridgeTimeoutMs,
           }, { env, spawnImpl });
-          clearProfileBlock(profile, { file: rateLimitFile, accountId });
+          clearProfileBlock(profile, { file: rateLimitFile, accountId, channel });
           return { ...res, ok: true, profile, attempts: normalizeCloudAttempts([...attempts, { profile, status: 'ok', durationMs: Date.now() - attemptStarted }]) };
         } catch (bridgeErr) {
           err = bridgeErr;
@@ -998,7 +1010,18 @@ export async function dispatchWithFallback(options = {}) {
       });
       if (cls.rateLimited) {
         sawRateLimit = true; lastRateInfo = cls;
-        if (!noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, accountId, env, cooldownSec });
+        try {
+          recordRiskFailure({
+            file: rateLimitFile, now, accountId, profile, channel, cls, env, cooldownSec,
+            latencyMs: Date.now() - attemptStarted,
+            responseBytes: Number.isFinite(Number(err?.responseBytes)) ? Number(err.responseBytes) : null,
+            endpoint: err?.endpoint || endpointForChannel(channel),
+            transport: err?.transport || transportForChannel(channel),
+            message: err?.message || '',
+            noBlock: noCooldown,
+          });
+        } catch { /* ignore */ }
+        try { err.riskRecorded = true; } catch { /* ignore */ }
         if (attemptEmittedText) {
           try { err.attempts = normalizeCloudAttempts(attempts); } catch { /* ignore */ }
           throw err;
@@ -1058,7 +1081,8 @@ export async function probeCloudProfiles({
   const { conversationId: _ignoredConversationId, ...safeDispatchArgs } = dispatchArgs || {};
   const timeoutMs = Math.max(1000, Number(timeoutSec || 30) * 1000);
   for (const profile of list) {
-    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now });
+    const channel = channelForRequest(profile);
+    const blocked = isProfileBlocked(profile, { file: rateLimitFile, now, channel });
     if (blocked) {
       results.push(normalizeCloudAttempt({
         profile, status: 'skipped', reason: blocked.requiresManualVerification ? 'manual_verification' : 'cooldown',
@@ -1081,7 +1105,7 @@ export async function probeCloudProfiles({
           ...(signer ? { signer } : {}),
           timeoutMs,
         });
-        clearProfileBlock(profile, { file: rateLimitFile });
+        clearProfileBlock(profile, { file: rateLimitFile, channel });
         results.push(normalizeCloudAttempt({
           profile, status: 'ok', durationMs: Date.now() - started,
           kind: profile === 'mac' ? 'desktop-mac' : 'desktop-web',
@@ -1091,7 +1115,7 @@ export async function probeCloudProfiles({
         results[results.length - 1].replyPreview = redactSensitiveText(String(res.text || '')).slice(0, 120);
       } catch (err) {
         const cls = classifyCloudFailure(err);
-        if (cls.rateLimited && !noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, env });
+        if (cls.rateLimited) { try { recordRiskFailure({ file: rateLimitFile, now, profile, channel, cls, env, latencyMs: Date.now() - started, responseBytes: err?.responseBytes, message: err?.message || '', noBlock: noCooldown }); } catch { /* ignore */ } }
         results.push(normalizeCloudAttempt({
           profile, status: 'failed', durationMs: Date.now() - started,
           rateLimited: cls.rateLimited, kind: cls.kind, code: cls.code ?? err?.code ?? null,
@@ -1111,7 +1135,7 @@ export async function probeCloudProfiles({
           text, workspace: safeDispatchArgs.workspace || '', timeoutSec,
           timeoutMs, file: offlineFile, env,
         }, { env });
-        clearProfileBlock(profile, { file: rateLimitFile });
+        clearProfileBlock(profile, { file: rateLimitFile, channel });
         results.push(normalizeCloudAttempt({
           profile, status: 'ok', durationMs: Date.now() - started, kind: 'mobile-offline', code: null,
         }));
@@ -1126,7 +1150,7 @@ export async function probeCloudProfiles({
               text, workspace: safeDispatchArgs.workspace || '', timeoutSec,
               conversationId: undefined, bridgeTimeoutMs: dispatchArgs?.bridgeTimeoutMs,
             }, { env, spawnImpl });
-            clearProfileBlock(profile, { file: rateLimitFile });
+            clearProfileBlock(profile, { file: rateLimitFile, channel });
             results.push(normalizeCloudAttempt({
               profile, status: 'ok', durationMs: Date.now() - started, kind: 'mobile-bridge', code: null,
             }));
@@ -1136,7 +1160,7 @@ export async function probeCloudProfiles({
       }
       if (results.length && results[results.length - 1].profile === profile && results[results.length - 1].status === 'ok') continue;
       const cls = classifyCloudFailure(err);
-      if (cls.rateLimited && !noCooldown) markProfileRateLimited(profile, cls, { file: rateLimitFile, now, env });
+      if (cls.rateLimited) { try { recordRiskFailure({ file: rateLimitFile, now, profile, channel, cls, env, latencyMs: Date.now() - started, responseBytes: err?.responseBytes, message: err?.message || '', noBlock: noCooldown }); } catch { /* ignore */ } }
       const missing = !bridgeAttempted && (err?.code === 'MOBILE_OFFLINE_PROFILE_MISSING' || err?.code === 'MOBILE_BRIDGE_UNAVAILABLE');
       const expired = err?.code === 'MOBILE_OFFLINE_PROFILE_EXPIRED';
       const skippedReason = missing

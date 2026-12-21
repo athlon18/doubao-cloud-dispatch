@@ -311,6 +311,14 @@ export async function dispatch({
       ...(captureRaw ? { raw } : {}),
     };
   } catch (e) {
+    if (e && typeof e === 'object') {
+      const elapsed = Date.now() - startedAt;
+      if (!Number.isFinite(Number(e.responseBytes))) e.responseBytes = Buffer.byteLength(raw || '', 'utf8');
+      if (!Number.isFinite(Number(e.latencyMs))) e.latencyMs = elapsed;
+      if (!e.endpoint) e.endpoint = samantha ? '/samantha/chat/completion' : '/chat/completion';
+      if (!e.transport) e.transport = samantha ? 'samantha' : 'work';
+      if (!e.httpStatus && status) e.httpStatus = status;
+    }
     if (e instanceof DcdTimeoutError) throw e;
     if (ac.signal.aborted && !earlyStopped) throw new DcdTimeoutError(timeoutMs, state);
     throw e;

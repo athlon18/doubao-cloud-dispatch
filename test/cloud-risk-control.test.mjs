@@ -135,9 +135,10 @@ test('限流台账：同账号连续命中 710022002 记录 strikes 并指数加
   assert.equal(rec.scope, 'account');
 });
 
-test('dispatchWithFallback：710022004 按账号冷却并继续尝试后续通道，冷却期内二次请求不发上游', async () => {
+test('dispatchWithFallback：710022004 按通道熔断，不污染账号池，冷却期内该通道不再发上游', async () => {
   const file = tmpFile('rl.json');
-  const env = { ...process.env };
+  const home = path.dirname(file);
+  const env = { ...process.env, HOME: home };
   delete env.DCD_IOS_OFFLINE_PROFILE; delete env.DCD_ANDROID_OFFLINE_PROFILE; delete env.DCD_MOBILE_OFFLINE_PROFILE;
   delete env.DCD_IOS_BRIDGE_CMD; delete env.DCD_ANDROID_BRIDGE_CMD; delete env.DCD_MOBILE_BRIDGE_CMD;
   let calls = 0;
@@ -157,15 +158,19 @@ test('dispatchWithFallback：710022004 按账号冷却并继续尝试后续通�
       assert.equal(e.subtype, 'semantic_reasoning');
       assert.equal(e.attempts.length, 3);
       assert.equal(e.attempts[0].profile, 'desktop');
+      assert.equal(e.attempts[0].status, 'failed');
       return true;
     },
   );
   assert.equal(calls, 1);
-  const blocked = getAccountBlock('acc_v', { file, now: 1_000_001 });
+  // 账号本体不再被 710022004 挂起，冷却落在桌面通道上。
+  assert.equal(getAccountBlock('acc_v', { file, now: 1_000_001 }), null);
+  const { getChannelBlock } = await import('../src/cloud/failover.mjs');
+  const blocked = getChannelBlock('desktop:work', { file, now: 1_000_001 });
   assert.equal(blocked.kind, 'rate_limit');
   assert.equal(blocked.requiresManualVerification, false);
   assert.equal(blocked.blockedUntil, 1_000_000 + 120000);
-  assert.equal(getAccountBlock('acc_v', { file, now: 1_000_001 + 120001 }), null);
+  assert.equal(getChannelBlock('desktop:work', { file, now: 1_000_001 + 120001 }), null);
 
   let calls2 = 0;
   await assert.rejects(
@@ -173,14 +178,14 @@ test('dispatchWithFallback：710022004 按账号冷却并继续尝试后续通�
       text: 'hi again', clientProfile: 'auto', fallbackProfiles: ['desktop', 'ios', 'android'],
       env, rateLimitFile: file, now: 1_000_500, accountId: 'acc_v',
       dispatchImpl: async () => { calls2 += 1; throw new Error('must not call'); },
-      offlineImpl: async () => { calls2 += 1; return { ok: true }; },
     }),
     (e) => {
       assert.equal(e.kind, 'rate_limit');
       assert.equal(e.statusCode, 429);
       assert.equal(e.attempts.length, 3);
       assert.equal(e.attempts.every((x) => x.status === 'skipped'), true);
-      assert.equal(e.attempts.every((x) => x.reason === 'cooldown'), true);
+      assert.equal(e.attempts[0].reason, 'cooldown');
+      assert.equal(e.attempts[0].scope, 'channel');
       return true;
     },
   );

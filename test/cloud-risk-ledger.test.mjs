@@ -1,0 +1,179 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createAdminStore } from '../src/admin/store.mjs';
+import { createGatewayServer } from '../src/gateway/server.mjs';
+import { createAccountPoolChat, createAccountStats } from '../src/gateway/account-pool.mjs';
+import {
+  recordRiskFailure, getRiskPolicy, saveRiskPolicy, getRiskOverview,
+  getAccountBlock, getChannelBlock, clearRiskBlocks,
+} from '../src/cloud/failover.mjs';
+import { riskImportLegacyJson, riskListBlocks, riskListEvents } from '../src/cloud/risk-ledger.mjs';
+
+const logger = { log() {}, error() {} };
+function tmpDir(prefix = 'dcd-risk-ledger-') { return fs.mkdtempSync(path.join(os.tmpdir(), prefix)); }
+function cls(code, extra = {}) {
+  return { rateLimited: true, verification: false, kind: 'rate_limit', code, subtype: 'semantic_reasoning', verifyScene: 'doubao_message_web', message: `error ${code}`, ...extra };
+}
+
+test('风控台账：SQLite 持久化动态策略与通道级冷却，策略可在线修改并跨实例生效', () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'risk.sqlite3');
+  const policy = getRiskPolicy(file);
+  assert.equal(policy.codeScopes['710022004'], 'channel');
+  const updated = saveRiskPolicy({ channelCooldownBaseMs: 45678, maxConcurrentPerChannel: 1, channelMinIntervalMs: 250 }, { file });
+  assert.equal(updated.channelCooldownBaseMs, 45678);
+  assert.equal(updated.maxConcurrentPerChannel, 1);
+  assert.equal(updated.channelMinIntervalMs, 250);
+  // 新连接重新读取仍一致
+  assert.equal(getRiskPolicy(file).channelCooldownBaseMs, 45678);
+  assert.throws(() => saveRiskPolicy({ codeScopes: { '710022004': 'bogus' } }, { file }), /invalid code scope/);
+  assert.throws(() => saveRiskPolicy({ maxConcurrentPerChannel: 0 }, { file }), /maxConcurrentPerChannel/);
+
+  const res = recordRiskFailure({
+    file, now: 500000, accountId: 'acc_a', profile: 'mac', channel: 'mac:samantha', cls: cls(710022004),
+    latencyMs: 395, responseBytes: 214, endpoint: '/samantha/chat/completion', transport: 'samantha', message: 'shout secret sessionid=abc 710022004',
+  });
+  assert.equal(res.scope, 'channel');
+  assert.equal(res.block.key, 'channel:mac:samantha');
+  assert.equal(res.block.blockedUntil, 500000 + 45678);
+  assert.equal(getAccountBlock('acc_a', { file, now: 500001 }), null);
+  assert.equal(getChannelBlock('mac:samantha', { file, now: 500001 }).code, 710022004);
+  assert.equal(getChannelBlock('ios:mobile-offline', { file, now: 500001 }), null);
+  const events = riskListEvents(file, { limit: 10 });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].latencyMs, 395);
+  assert.equal(events[0].responseBytes, 214);
+  assert.equal(events[0].verifyScene, 'doubao_message_web');
+  assert.match(events[0].channel, /^mac:samantha$/);
+  assert.equal(events[0].message.includes('sessionid=abc'), false);
+
+  // 动态把 710022004 改成账号作用域后，按账号冷却
+  saveRiskPolicy({ codeScopes: { '710022004': 'account' } }, { file });
+  const res2 = recordRiskFailure({ file, now: 600000, accountId: 'acc_b', profile: 'mac', channel: 'mac:samantha', cls: cls(710022004) });
+  assert.equal(res2.scope, 'account');
+  assert.equal(res2.block.key, 'acc_b:*');
+  assert.equal(getAccountBlock('acc_b', { file, now: 600001 }).code, 710022004);
+});
+
+test('风控台账：account 作用域短时多账号同码失败自动升级通道熔断，并撤销误伤账号冷却', () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'risk.sqlite3');
+  const now = 2_000_000;
+  const first = recordRiskFailure({ file, now, accountId: 'acc_1', profile: 'mac', channel: 'mac:samantha', cls: cls(710022002) });
+  assert.equal(first.scope, 'account');
+  assert.equal(first.escalated, false);
+  assert.ok(getAccountBlock('acc_1', { file, now: now + 1 }));
+  const second = recordRiskFailure({ file, now: now + 800, accountId: 'acc_2', profile: 'mac', channel: 'mac:samantha', cls: cls(710022002) });
+  assert.equal(second.scope, 'channel');
+  assert.equal(second.escalated, true);
+  assert.equal(second.distinctAccounts, 2);
+  assert.equal(getAccountBlock('acc_1', { file, now: now + 1000 }), null);
+  assert.equal(getAccountBlock('acc_2', { file, now: now + 1000 }), null);
+  const ch = getChannelBlock('mac:samantha', { file, now: now + 1000 });
+  assert.equal(ch.code, 710022002);
+  assert.equal(ch.scope, 'channel');
+});
+
+test('风控台账：旧 rate-limit.json 迁移保留人工验证、丢弃旧的 710022004 整号瞬态冷却', () => {
+  const dir = tmpDir();
+  const legacy = path.join(dir, 'rate-limit.json');
+  const db = path.join(dir, 'risk-ledger.sqlite3');
+  fs.writeFileSync(legacy, JSON.stringify({
+    version: 1,
+    profiles: {
+      'acc_old:*': {
+        blockedUntil: Date.now() + 600000, code: 710022004, kind: 'rate_limit', scope: 'account', strikes: 4,
+        cooldownMs: 900000, requiresManualVerification: false, reason: 'old account-wide', markedAt: Date.now(),
+      },
+      'acc_manual:*': {
+        blockedUntil: null, code: 710012004, kind: 'verification', scope: 'account', strikes: 1,
+        requiresManualVerification: true, subtype: 'slider', reason: 'manual', markedAt: Date.now(),
+      },
+    },
+  }), { mode: 0o600 });
+  const out = riskImportLegacyJson(legacy, db);
+  assert.equal(out.imported, 1);
+  assert.equal(out.skipped, 1);
+  const blocks = riskListBlocks(db);
+  assert.equal(blocks['acc_old:*'], undefined);
+  assert.equal(blocks['acc_manual:*'].requiresManualVerification, true);
+  // 重复迁移幂等
+  assert.equal(riskImportLegacyJson(legacy, db).reason, 'already');
+});
+
+test('账号池：通道闸门按 SQLite 动态策略串行并节流跨账号请求', async () => {
+  const dir = tmpDir();
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const a = store.addAccount({ label: 'A', cookie: 'sessionid=aaa; x=1', primary: true });
+  const b = store.addAccount({ label: 'B', cookie: 'sessionid=bbb; y=2' });
+  saveRiskPolicy({ maxConcurrentPerChannel: 1, channelMinIntervalMs: 70 }, { file: store.paths.rateLimit });
+  let active = 0;
+  let maxActive = 0;
+  const starts = [];
+  const baseChat = async () => {
+    active += 1; maxActive = Math.max(maxActive, active); starts.push(Date.now());
+    await new Promise((r) => setTimeout(r, 25));
+    active -= 1;
+    return { text: 'ok', meta: { profile: 'desktop' } };
+  };
+  const pooled = createAccountPoolChat({ baseChat, store, stats: createAccountStats(), logger });
+  const [r1, r2] = await Promise.all([
+    pooled({ text: 'one', model: 'm1', onEvent: () => {} }),
+    pooled({ text: 'two', model: 'm1', onEvent: () => {} }),
+  ]);
+  assert.equal(r1.text, 'ok');
+  assert.equal(r2.text, 'ok');
+  assert.equal(maxActive, 1);
+  assert.equal(starts.length, 2);
+  assert.ok(starts[1] - starts[0] >= 65, `gap=${starts[1] - starts[0]}ms`);
+  assert.ok([a.id, b.id].includes(r1.meta.accountId));
+});
+
+test('管理后台 HTTP：/risk 读取、动态策略保存与清除熔断', async () => {
+  const dir = tmpDir();
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const adminToken = store.setAdminToken('test-admin-token-123456');
+  store.saveGatewayConfig({ defaultModel: 'model-a', timeoutSec: 5, profile: 'desktop' });
+  const cfg = { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '', profile: 'desktop', timeoutSec: 5 };
+  const { server } = createGatewayServer({ cfg, logger, chat: async () => ({ text: 'ok' }), catalogClient: { async getCatalog() { return { botId: 'b', models: [], fetchedAt: Date.now() }; } }, adminStore: store });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  async function api(p, { method = 'GET', body, auth = true } = {}) {
+    const headers = {};
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    if (auth && cookie) headers.cookie = cookie;
+    const res = await fetch(base + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data = null; try { data = JSON.parse(text); } catch { data = text; }
+    return { res, data, text };
+  }
+  try {
+    const login = await api('/api/admin/login', { method: 'POST', body: { token: adminToken }, auth: false });
+    cookie = String(login.res.headers.get('set-cookie') || '').split(';')[0];
+    recordRiskFailure({ file: store.paths.rateLimit, accountId: 'acc_ui', profile: 'mac', channel: 'mac:samantha', cls: cls(710022004), latencyMs: 380, responseBytes: 210 });
+    let r = await api('/api/admin/risk');
+    assert.equal(r.res.status, 200);
+    assert.equal(r.data.policy.codeScopes['710022004'], 'channel');
+    assert.equal(r.data.summary.activeChannelBlocks, 1);
+    assert.equal(r.data.channels.some((c) => c.channel === 'mac:samantha' && c.lastResponseBytes === 210), true);
+    assert.equal(r.data.events.length >= 1, true);
+
+    r = await api('/api/admin/risk/policy', { method: 'PUT', body: { policy: { channelCooldownBaseMs: 180000, maxConcurrentPerChannel: 1, channelMinIntervalMs: 200 } } });
+    assert.equal(r.res.status, 200);
+    assert.equal(r.data.policy.channelCooldownBaseMs, 180000);
+    assert.equal(r.data.policy.maxConcurrentPerChannel, 1);
+
+    r = await api('/api/admin/risk/clear', { method: 'POST', body: { scope: 'channel' } });
+    assert.equal(r.res.status, 200);
+    assert.equal(r.data.cleared, 1);
+    assert.equal(clearRiskBlocks({ file: store.paths.rateLimit, all: true }), 0);
+    const page = await api('/admin');
+    assert.match(page.text, /风控中心/);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -50,7 +50,7 @@ test('/health 不再在全部账号不可用时只报 ok=true + accounts=N', asy
     assert.equal(h.usableAccounts, 0);
     assert.equal(h.manualVerificationAccounts, 2);
     assert.equal(h.allAccountsUnavailable, true);
-    assert.deepEqual(h.accountStatus, { total: 2, enabled: 2, disabled: 0, usable: 0, available: 0, manualVerification: 2, coolingDown: 0, allUnavailable: true });
+    assert.deepEqual(h.accountStatus, { total: 2, enabled: 2, disabled: 0, usable: 0, available: 0, manualVerification: 2, coolingDown: 0, channelBlocked: 0, allUnavailable: true });
     assert.ok(!JSON.stringify(h).includes('sessionid'));
   } finally {
     await new Promise((resolve) => server.close(resolve));

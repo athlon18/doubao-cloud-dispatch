@@ -4,7 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { createAdminStore, generateAdminToken, generateApiKey } from './store.mjs';
 import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
-import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry } from '../cloud/failover.mjs';
+import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry, getRiskOverview, saveRiskPolicy, clearRiskBlocks } from '../cloud/failover.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 
 const PACKAGE = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -34,6 +34,10 @@ Usage:
   dcd admin url
   dcd cooldown list
   dcd cooldown clear <key|all>
+  dcd risk status [--json]            inspect dynamic risk policy, channel blocks and recent events
+  dcd risk policy [--json]            show dynamic risk policy
+  dcd risk policy-set '<json>'        patch dynamic risk policy (stored in SQLite)
+  dcd risk clear <key|all|channel|account>
 
 Existing commands:
   dcd ask <prompt> | devices | sessions
@@ -180,6 +184,8 @@ function formatCooldown(rec, key, now = Date.now()) {
     key, active: manual || remaining > 0,
     requiresManualVerification: manual,
     remainingMs: remaining,
+    scope: rec?.scope || '',
+    channel: rec?.channel || '',
     code: rec?.code ?? null,
     subtype: rec?.subtype || '',
     reason: rec?.reason ? redactSensitiveText(String(rec.reason)).slice(0, 120) : '',
@@ -523,7 +529,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       const entries = Object.entries(state.profiles || {}).map(([key, rec]) => formatCooldown(rec, key));
       if (!entries.length) { stdout('没有冷却记录。'); return 0; }
       for (const e of entries) {
-        const st = e.requiresManualVerification ? `manual-verify${e.subtype ? '(' + e.subtype + ')' : ''}` : (e.active ? 'active ' + Math.ceil(e.remainingMs / 1000) + 's' : 'expired');
+        const st = e.requiresManualVerification ? `manual-verify${e.subtype ? '(' + e.subtype + ')' : ''}` : (e.active ? (e.scope === 'channel' ? 'channel-cooldown ' : 'active ') + Math.ceil(e.remainingMs / 1000) + 's' : 'expired');
         stdout(`${e.key}\t${st}\t${e.code ?? ''}\t${e.reason}`);
       }
       return 0;
@@ -544,12 +550,53 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
     throw new ArgError(`unknown cooldown action: ${action}`);
   }
 
+  if (cmd === 'risk') {
+    const action = sub || 'status';
+    if (action === 'status' || action === 'show' || action === 'ls') {
+      const ov = getRiskOverview({ file: store.paths.rateLimit, now: Date.now(), limit: 50 });
+      if (flags.json) { stdout(JSON.stringify(ov, null, 2)); return 0; }
+      stdout(`policy: ${ov.policy.enabled !== false ? 'enabled' : 'disabled'} scopes=${JSON.stringify(ov.policy.codeScopes)} channelConcurrency=${ov.policy.maxConcurrentPerChannel} channelGapMs=${ov.policy.channelMinIntervalMs}`);
+      stdout(`blocks: ${Object.keys(ov.blocks || {}).length} · channels: ${(ov.channels || []).length} · events: ${(ov.events || []).length}`);
+      for (const b of Object.values(ov.blocks || {})) {
+        const st = b.requiresManualVerification ? 'manual' : (b.blockedUntil > Date.now() ? Math.ceil((b.blockedUntil - Date.now()) / 1000) + 's' : 'expired');
+        stdout(`  ${b.key}\t${b.scope}\t${st}\t${b.code ?? ''}\t${b.channel || ''}`);
+      }
+      for (const ch of (ov.channels || []).slice(0, 12)) {
+        stdout(`channel ${ch.channel}: total=${ch.total} ok=${ch.successes} fail=${ch.failures} rl=${ch.rateLimited} avg=${ch.avgLatencyMs ?? '-'}ms/${ch.avgResponseBytes ?? '-'}B${ch.block?.active ? ' BLOCKED' : ''}`);
+      }
+      return 0;
+    }
+    if (action === 'policy') {
+      const policy = getRiskOverview({ file: store.paths.rateLimit, limit: 1 }).policy;
+      stdout(flags.json ? JSON.stringify(policy, null, 2) : JSON.stringify(policy, null, 2));
+      return 0;
+    }
+    if (action === 'policy-set' || action === 'set-policy') {
+      const raw = positional[2];
+      if (!raw) throw new ArgError('risk policy-set requires a JSON object');
+      let patch;
+      try { patch = JSON.parse(raw); } catch { throw new ArgError('risk policy-set requires valid JSON'); }
+      const policy = saveRiskPolicy(patch, { file: store.paths.rateLimit });
+      stdout(flags.json ? JSON.stringify(policy, null, 2) : 'risk policy updated');
+      return 0;
+    }
+    if (action === 'clear') {
+      const target = positional[2] || '';
+      if (!target) throw new ArgError('risk clear requires <key|all|channel|account>');
+      const args = target === 'all' ? { all: true } : (target === 'channel' || target === 'account' ? { scope: target } : { key: target });
+      const cleared = clearRiskBlocks({ file: store.paths.rateLimit, ...args });
+      stdout(`cleared ${cleared} risk block(s)`);
+      return 0;
+    }
+    throw new ArgError(`unknown risk action: ${action}`);
+  }
+
   if (cmd === 'help') { stdout(HELP); return 0; }
   throw new ArgError(`unknown command: ${cmd}`);
 }
 
 export function isAdminCliCommand(cmd) {
-  return ['setup', 'doctor', 'accounts', 'account', 'keys', 'key', 'config', 'admin', 'cooldown', 'cooldowns', 'help'].includes(cmd);
+  return ['setup', 'doctor', 'accounts', 'account', 'keys', 'key', 'config', 'admin', 'cooldown', 'cooldowns', 'risk', 'help'].includes(cmd);
 }
 
 export { HELP as ADMIN_CLI_HELP };
