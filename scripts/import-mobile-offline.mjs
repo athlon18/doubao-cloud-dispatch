@@ -6,7 +6,8 @@
 //     [--body /path/chat-body.json] [--ticket-guard /path/ios-ticket-material.json] [--key-index 0] \
 //     [--pb-template /path/ios_grace_pb.json] \
 //     [--expires-at <ISO8601> | --ttl-days <n>] [--captured-at <ISO8601>]
-//   node scripts/import-mobile-offline.mjs --profile android --capture /path/android_full.json
+//   node scripts/import-mobile-offline.mjs --profile android --capture /path/android_full.json \
+//     [--android-material /path/android-offline-material.json]
 // 抓包需包含最终 URL、完整 header 值（含 Cookie）与 body；只有 headerNames 的拦截层日志无法导入。
 // capture 支持：{req:{url,headers}}、{url,headers}、Frida 事件数组（取最后一条含 hdr 的 headers/url）、
 //               {events:[...]}、{payload:{data:{url,headers}}}；body 可来自 --body 或 capture.body。
@@ -218,6 +219,7 @@ export function buildBundleFromCapture({
   body,
   ticketMaterial,
   pbTemplate,
+  androidMaterial,
   keyIndex = 0,
   conversationId,
   lastSectionId,
@@ -261,6 +263,9 @@ export function buildBundleFromCapture({
       bundle.pbTemplateB64 = normalizePbTemplateInput(pbTemplate);
     }
   }
+  if (profile === 'android' && androidMaterial !== undefined && androidMaterial !== null) {
+    bundle.android = androidMaterial;
+  }
   const state = {
     ...parseBodyState(body !== undefined ? body : extractBodyFromCapture(capture)),
   };
@@ -283,6 +288,7 @@ function parseArgs(argv) {
     else if (t === '--body') out.bodyFile = argv[++i];
     else if (t === '--ticket-guard') out.ticketGuardFile = argv[++i];
     else if (t === '--pb-template') out.pbTemplateFile = argv[++i];
+    else if (t === '--android-material') out.androidMaterialFile = argv[++i];
     else if (t === '--key-index') out.keyIndex = Number(argv[++i]);
     else if (t === '--conversation-id') out.conversationId = argv[++i];
     else if (t === '--last-section-id') out.lastSectionId = argv[++i];
@@ -313,12 +319,14 @@ function main() {
   const body = readJsonMaybe(args.bodyFile);
   const ticketMaterial = readJsonMaybe(args.ticketGuardFile);
   const pbTemplate = args.pbTemplateFile ? fs.readFileSync(args.pbTemplateFile, 'utf8') : undefined;
+  const androidMaterial = readJsonMaybe(args.androidMaterialFile);
   const bundle = buildBundleFromCapture({
     profile: args.profile,
     capture,
     body,
     ticketMaterial,
     pbTemplate,
+    androidMaterial,
     keyIndex: args.keyIndex,
     conversationId: args.conversationId,
     lastSectionId: args.lastSectionId,
@@ -341,6 +349,7 @@ function main() {
     hasCookie: Boolean(headerValue(loaded.headers, 'cookie')),
     hasTicketGuard: Boolean(loaded.ticketGuard?.hmacKeyB64 && loaded.ticketGuard?.tsSignRee),
     hasPbTemplate: Boolean(loaded.pbTemplateB64),
+    hasAndroidMaterial: Boolean(loaded.android?.eeInfo?.length && loaded.android?.kdf && loaded.android?.signer),
     conversationId: loaded.conversationId || '',
     lastMessageIndex: loaded.lastMessageIndex ?? null,
     needCreateConversation: loaded.needCreateConversation ?? null,

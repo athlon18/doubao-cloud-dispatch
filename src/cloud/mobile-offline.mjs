@@ -14,6 +14,11 @@
 //     headers: { Cookie: "...", ... },                             // 原生头快照（600 权限保存）
 //     ticketGuard: { hmacKeyB64, tsSignRee },                     // iOS REE 动态签名材料（32B HMAC key + ticket 签名）
 //     pbTemplateB64: "...",                                        // 可选：iOS Grace 16.2.1 PB 模板（base64，含 f12/f13/f14/f17）
+//     android: {                                                   // Android 16.2.0 离线签名材料（全部敏感，仅 0600 本地）
+//       eeInfo: [{id,key,ticket,expire,type}, ...],                // 真机 ee.info 条目
+//       kdf: { hmacKeyB64, aesKeyB64 },                           // 16B manager key（HMAC-SHA256 / AES-128-CBC）
+//       signer: { command: "python", args: [".../emu_sign_cli.py"], cwd: "...", timeoutMs: 30000 }
+//     },
 //     conversationId: ""                                           // 可选：续聊会话
 //   }
 // iOS 16.2.1 REE 的 bd-ticket-guard-client-data 已可本地按原生算法动态重算：
@@ -22,12 +27,17 @@
 // 提供 pbTemplateB64 时，iOS 请求还会离线重算 X-Helios / X-Medusa / X-Argus /
 // X-Ladon / X-Khronos、Grace f13 与 PB f12/f14/f17，并追加 _rticket 选择 f13=12
 // 分支；未提供时保持旧快照兼容路径，只动态重算 ticket guard。
-// Android 仍需要有效的导出会话包头快照；缺材料会结构化失败，不伪造或拿桌面 Cookie 顶替。
+// Android 提供 android 字段时：本地派生 ee.info 会话 key、ChaCha20 加密请求体、刷新
+// nonce/trace/ticket/content-length 并组装 30 对签名 header blob，调用本地私有 ARM32
+// Unicorn sidecar 离线生成七头（X-Perseus/X-Medusa/X-Gorgon/X-Helios/X-Ladon/X-Argus/X-Khronos），
+// 响应流按字节偏移用同一 session key 与响应 x-tt-e-p 解密。缺 android 字段时保留旧快照路径
+// （仅用于历史兼容/单元测试，不建议对生产服务使用）；缺材料会结构化失败，不伪造。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildMobilePayload, buildMobileHeaders, buildMobileQueryEntries, signIosTicketGuardHeaders } from './mobile-protocol.mjs';
 import { signIosGraceRequest } from './ios-grace.mjs';
+import { prepareAndroidOfflineRequest, validateAndroidMaterial, chacha20XorAtByteOffset } from './android-offline.mjs';
 import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
 import { DcdHttpError, DcdTimeoutError } from './dispatch.mjs';
 import { redactSensitiveText } from './redact.mjs';
@@ -148,6 +158,7 @@ function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
   const usingCapturedConversation = Boolean(!requestedConversationId && activeConversationId && activeConversationId === capturedConversationId);
   const payloadOpts = {
     ...(payloadOptions || {}),
+    nowMs,
     mobileIdentity: bundle.identity || {},
   };
   delete payloadOpts.conversationId;
@@ -192,6 +203,7 @@ function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
   let body = JSON.stringify(payload);
   let requestUrl = targetUrl;
   let iosGraceMeta = null;
+  let androidWire = null;
   if (profile === 'ios' && bundle.pbTemplateB64 !== undefined && bundle.pbTemplateB64 !== null && bundle.pbTemplateB64 !== '') {
     const signed = signIosGraceRequest({
       url: requestUrl,
@@ -211,12 +223,28 @@ function buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {
       pbLength: signed.pb.length,
     };
   }
+  if (profile === 'android' && bundle.android !== undefined && bundle.android !== null) {
+    const prepared = prepareAndroidOfflineRequest({
+      bundle,
+      payloadJson: body,
+      url: requestUrl,
+      headers,
+      nowMs,
+    });
+    requestUrl = prepared.url;
+    headers = prepared.headers;
+    body = prepared.body;
+    androidWire = prepared.android;
+    // 把仅限本进程使用的 Android 传输状态挂到 Buffer 的非枚举 Symbol 上，避免破坏 dispatch 的公共函数签名。
+    Object.defineProperty(body, Symbol.for('dcd.androidWire'), { value: androidWire, enumerable: false, configurable: true });
+  }
   return {
     url: requestUrl,
     headers,
     payload,
     body,
     ...(iosGraceMeta ? { iosGrace: iosGraceMeta } : {}),
+    ...(androidWire ? { android: androidWire } : {}),
   };
 }
 
@@ -235,6 +263,7 @@ function buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint } = {})
  * rebuildQuery=true 时强制使用 buildMobileQueryEntries 重建 query（用于与真机抓包对比）；
  * 默认 false 与 dispatch 运行时一致（优先使用 bundle.url / queryEntries）。
  * 返回对象包含敏感 header 值，调用方只能用于本机 diff，禁止直接打印。
+ * Android 启用离线签名时会调用本地 sidecar，并返回仅限本进程使用的 android.sessionKey。
  */
 export function buildMobileOfflineRequestPreview(profile, bundle, {
   text = '只回复 OK',
@@ -291,6 +320,13 @@ export function validateMobileOfflineBundle(profile, parsed, { file = '' } = {})
       decodeIosPbTemplateB64(String(parsed.pbTemplateB64), { where });
     }
   }
+  if (profile === 'android' && parsed.android !== undefined && parsed.android !== null) {
+    try {
+      validateAndroidMaterial(parsed.android);
+    } catch (e) {
+      throw new MobileOfflineError(`${e.message}${where}`, { code: e.code || 'MOBILE_OFFLINE_ANDROID_MATERIAL_MISSING', details: { profile, file: file || undefined, ...(e.details || {}) } });
+    }
+  }
   for (const field of ['capturedAt', 'expiresAt']) {
     if (parsed[field] !== undefined && parsed[field] !== null && parsed[field] !== '') {
       if (parseBundleDateMs(parsed[field]) === null) {
@@ -341,7 +377,6 @@ export function saveMobileOfflineBundle(bundle, { file, env = process.env } = {}
   return target;
 }
 
-
 /**
  * 用脱机会话包发一次原生 /chat/completion 请求。
  * @param {'ios'|'android'} profile
@@ -373,6 +408,7 @@ export async function dispatchMobileOffline(profile, {
     text: String(text), conversationId, lastSectionId, lastMessageIndex, needCreateConversation,
     payloadOptions, allowBundleConversation, nowMs: Date.now(),
   });
+  const androidWire = body?.[Symbol.for('dcd.androidWire')] || null;
 
   const startedAt = Date.now();
   const ac = new AbortController();
@@ -394,6 +430,24 @@ export async function dispatchMobileOffline(profile, {
       const errBody = await resp.text().catch(() => '');
       throw new DcdHttpError(status, errBody, requestUrl, resp.headers);
     }
+    // Android 响应流若带 x-tt-e-p，则与请求共用同一 ee.info session key，按字节偏移连续解密。
+    let respNonce = null;
+    if (androidWire) {
+      const h = resp.headers?.get?.('x-tt-e-p');
+      if (h) {
+        respNonce = Buffer.from(String(h).trim(), 'base64');
+        if (respNonce.length !== 12) {
+          throw new MobileOfflineError('android response x-tt-e-p is not 12-byte base64 nonce', { code: 'MOBILE_OFFLINE_ANDROID_RESPONSE_NONCE_INVALID', status });
+        }
+      }
+    }
+    let respOffset = 0;
+    const maybeDecrypt = (buf) => {
+      if (!respNonce) return buf;
+      const out = chacha20XorAtByteOffset(androidWire.sessionKey, respNonce, respOffset, buf);
+      respOffset += buf.length;
+      return out;
+    };
     const parser = new SseParser((ev) => {
       acc.consume(ev);
       if (typeof onEvent === 'function') { try { onEvent({ ...ev, state: acc.state }); } catch { /* ignore */ } }
@@ -405,7 +459,8 @@ export async function dispatchMobileOffline(profile, {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
+          const rawChunk = Buffer.from(value);
+          const chunk = decoder.decode(maybeDecrypt(rawChunk), { stream: true });
           raw += chunk;
           parser.push(chunk);
         }
@@ -417,6 +472,11 @@ export async function dispatchMobileOffline(profile, {
       }
       const tail = decoder.decode();
       if (tail) { raw += tail; parser.push(tail); }
+    } else if (respNonce) {
+      const rawBuf = Buffer.from(await resp.arrayBuffer());
+      const plainBuf = maybeDecrypt(rawBuf);
+      raw = decoder.decode(plainBuf);
+      parser.push(raw);
     } else {
       raw = await resp.text();
       parser.push(raw);
@@ -472,6 +532,17 @@ export async function dispatchMobileOffline(profile, {
       done: st.done,
       events: st.events,
       ...(captureRaw ? { raw } : {}),
+      ...(androidWire ? {
+        android: {
+          eeEntryId: androidWire.eeEntryId,
+          requestNonceB64: androidWire.requestNonceB64,
+          requestTicket: androidWire.requestTicket,
+          traceId: androidWire.traceId,
+          wireBodyLength: androidWire.wireBodyLength,
+          responseEncrypted: Boolean(respNonce),
+          signedHeaders: androidWire.signedHeaders,
+        },
+      } : {}),
     };
   } catch (e) {
     if (e instanceof MobileOfflineError || e instanceof DcdHttpError || e instanceof DcdTimeoutError) throw e;
