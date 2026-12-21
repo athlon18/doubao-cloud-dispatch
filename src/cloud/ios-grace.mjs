@@ -72,7 +72,9 @@ const toBuffer = (value, name = 'input') => {
 
 const asNonNegativeInt32 = (value, name) => {
   const n = Number(value);
-  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0) throw new Error(`${name} must be a non-negative integer`);
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n < 0 || n > M32) {
+    throw new Error(`${name} must be a non-negative 32-bit integer (0..4294967295)`);
+  }
   return n >>> 0;
 };
 
@@ -623,9 +625,11 @@ function getIosGraceTemplateClockOffset(templatePb) {
  * Real Grace 16.2.1 PB samples show `field23.field1 = 2*T - C`, where `C` is a
  * per-process constant. A raw capture therefore satisfies
  * `C = field12 - field23.field1` because `field12 = 2*T_capture`. The field is
- * not currently a strict server gate (stale templates have been accepted for
- * over 1.7 hours), but keeping it aligned is cheap and avoids leaking an
- * obviously stale monotonic clock when a template is reused.
+ * not currently a strict server gate: both a clock-synced template and a
+ * deliberately stale-f23.field1 control were accepted on /chat/completion at
+ * ~9.5 hours of template age (2026-12-21), on top of earlier ~1.8 hour checks.
+ * Keeping it aligned is cheap and avoids leaking an obviously stale monotonic
+ * clock when a template is reused.
  *
  * Returns the input unchanged when field 23 is absent or is not nested
  * protobuf (for example, compact synthetic test fixtures or future templates).
@@ -777,8 +781,10 @@ export function signIosGraceRequest({
   const bodyBuffer = toBuffer(body, 'body');
   const template = toBuffer(pbTemplate, 'pbTemplate');
   const now = Number(nowMs);
-  if (!Number.isFinite(now)) throw new Error('signIosGraceRequest: nowMs must be a finite number');
-  const timestamp = kh !== undefined ? asNonNegativeInt32(kh, 'kh') : Math.floor(now / 1000) >>> 0;
+  if (!Number.isFinite(now) || now < 0) throw new Error('signIosGraceRequest: nowMs must be a non-negative finite number');
+  const derivedSec = Math.floor(now / 1000);
+  if (derivedSec > M32) throw new Error('signIosGraceRequest: nowMs seconds exceed uint32 range (4294967295)');
+  const timestamp = kh !== undefined ? asNonNegativeInt32(kh, 'kh') : derivedSec;
   const bodyMd5 = crypto.createHash('md5').update(bodyBuffer).digest();
   const selected = findGraceV12Query(url, bodyMd5, timestamp, { maxAttempts: maxSuffixAttempts });
   const f13 = f13V12(selected.querySm3, bodyMd5, timestamp);
@@ -793,6 +799,9 @@ export function signIosGraceRequest({
   if (randomizeF3) updates[3] = randomBytes(4).readUInt32LE(0);
   const clockSyncedTemplate = syncIosGracePbClock(template, timestamp);
   const pb = rewriteIosGracePb(clockSyncedTemplate, updates);
+  if (pb.length < 209 || pb.length > 463) {
+    throw new Error(`signIosGraceRequest: signed PB length ${pb.length} is outside the 209-463 byte ksTransform range (template ${template.length} bytes)`);
+  }
 
   const draw32 = () => randomBytes(4).readUInt32LE(0);
   const dyn4 = draw32();
