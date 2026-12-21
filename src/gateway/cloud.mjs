@@ -1,5 +1,6 @@
 import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../cloud/index.mjs';
 import { workModeModels, modelContextWindow } from '../cloud/model-catalog.mjs';
+import { applyTrustedMacHostIdentity } from '../cloud/identity.mjs';
 
 export function gatewayConfig(env = process.env) {
   // DOUBAO_GATEWAY_MODEL 只指定默认模型；完整模型清单默认从本地目录快照读取，显式刷新才请求上游。
@@ -86,7 +87,10 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     ...(modelEntry?.agentMode != null ? { agentMode: modelEntry.agentMode } : {}),
     ...(modelEntry?.deepThink != null ? { deepThink: modelEntry.deepThink } : {}),
   };
-  const identity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
+  const rawIdentity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
+  const identity = rawIdentity
+    ? (applyTrustedMacHostIdentity(rawIdentity, { env }).identity || rawIdentity)
+    : null;
   const boundProfile = identity?.profile || '';
   const clientProfile = boundProfile || cfg.profile;
   const fallbackProfiles = boundProfile ? [] : cfg.fallbackProfiles;
