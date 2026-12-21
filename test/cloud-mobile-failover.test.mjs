@@ -115,7 +115,9 @@ test('限流分类：710022004 / 710022002 / 429 + Retry-After / shark_admin ver
   const c1 = classifyCloudFailure(new Error('dispatch: response had no SSE_ACK; body=STREAM_ERROR {"error_code":710022004,"decision":{"decision_type":"verify","source":"shark_admin"}}'));
   assert.equal(c1.rateLimited, true);
   assert.equal(c1.code, 710022004);
-  assert.equal(c1.kind, 'verification');
+  assert.equal(c1.kind, 'rate_limit');
+  assert.equal(c1.verification, false);
+  assert.equal(c1.retryable, true);
   const c2 = classifyCloudFailure(new Error('710022002 当前服务访问频繁，请稍后重试'));
   assert.equal(c2.rateLimited, true);
   assert.equal(c2.code, 710022002);

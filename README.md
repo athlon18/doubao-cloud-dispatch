@@ -13,14 +13,13 @@
 - **工具调用桥**：支持 `function`、`custom`（freeform）、`namespace` 工具及对应标准事件/历史消息。
 - **本地快照模型目录**：默认从 `config/codex-models.json` 或配置目录 `model-catalog-cache.json` 读取可用模型及参数；只有显式 `?refresh=1` / 后台刷新才用账号当前身份请求官方目录并更新快照，普通聊天启动不会自动拉目录。
 - **账号级独立身份**：扫码登录时按登录端（`mac-client` / `windows-client`）为每个账号生成独立的 `deviceId / iid / fp / UA / channel / 版本参数`，落盘绑定到账号；后续派发只用该账号自己的身份并锁定对应 profile，**禁止同一套 Cookie 在不同 profile/端之间 fallback 复用**。旧账号未绑定身份时仍兼容原全局身份，但建议逐个重新扫码绑定；后台只展示脱敏摘要。
-- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022002` 网关限流按 120 秒起指数退避（封顶 15 分钟）；`710022004` / `shark_admin verify` 按**账号级持久挂起**、绝不自动重试，避免继续耗尽账号状态；后台只在人工显式操作后清除本地挂起记录（清除台账本身不解除上游风控）。Mac 2.41.14 实机日志中，同账号仍可正常回复且用户端无弹窗；客户端日志里的 `verifycenter/captcha/v2?...from=shark_admin` 不能据此解释为“用户手动点了滑块”。单次请求连续 2 个账号触发挂起即熔断。
-- **Mac 普通聊天通道（2026-12-21 第四轮复核）**：`mac-client` 账号走官方 Mac 2.41.14 内置 worklet 同一形态的 `POST /samantha/chat/completion`（`messages` + `completion_option`、`content_type=2001`、`runtime=web`、`runtime_version=3.50.6`、`os=macOS`、`pc_version`/`doubao_pc_version=2.41.14`、`channel=mac_official`、`client_platform=pc_client`、`chromium_version=147.0.7727.149`、`fp=verify_<deviceId>`、`tea_uuid=deviceId`、`web_tab_id=<进程级 UUID>`；query 不含 `web_id/iid/tz_name`），**不追加 `a_bogus` 签名**（加签会触发 `710022004 / semantic_reasoning` 人机验证）。UA 为实机形态 `Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14`；body 补 `is_ai_playground=false`、`is_old_user=false`、`enable_commerce_credit=false`、`evaluate_option:{web_ab_params:""}`、`event_id="0"`、`need_create_conversation=!!local_conversation_id`，并透传 `attachments/references`。版本基线由配置目录 `samantha-hotupdate.json`（runtime 3.50.6 / pc 2.41.14 / chromium 147.0.7727.149 / UA / channel）动态驱动，`npm run check:version` 做漂移检测；gecko `flow_web` 2.22.3 仅作 legacy 兜底。该通道返回的 `conversation_id` 为 `0`（只有 `local_conversation_id`），因此不伪造成可续聊云端会话；会话粘性仍固定账号，但每次请求发送完整上下文。
+- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022002` / `710022004` 按账号级指数退避冷却（首档 120 秒，封顶 15 分钟，到期自动恢复），不再把 `710022004` 当作永久人工验证挂起。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
+- **Mac 普通聊天通道（2026-12-21 第四轮复核）**：`mac-client` 账号走官方 Mac 2.41.14 内置 worklet 同一形态的 `POST /samantha/chat/completion`（`messages` + `completion_option`、`content_type=2001`、`runtime=web`、`runtime_version=3.50.6`、`os=macOS`、`pc_version`/`doubao_pc_version=2.41.14`、`channel=mac_official`、`client_platform=pc_client`、`chromium_version=147.0.7727.149`、`fp=verify_<deviceId>`、`tea_uuid=deviceId`、`web_tab_id=<进程级 UUID>`；query 不含 `web_id/iid/tz_name`），按实机抓包请求不追加 `a_bogus`。UA 为实机形态 `Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14`；body 补 `is_ai_playground=false`、`is_old_user=false`、`enable_commerce_credit=false`、`evaluate_option:{web_ab_params:""}`、`event_id="0"`、`need_create_conversation=!!local_conversation_id`，并透传 `attachments/references`。版本基线由配置目录 `samantha-hotupdate.json`（runtime 3.50.6 / pc 2.41.14 / chromium 147.0.7727.149 / UA / channel）动态驱动，`npm run check:version` 做漂移检测；gecko `flow_web` 2.22.3 仅作 legacy 兜底。该通道返回的 `conversation_id` 为 `0`（只有 `local_conversation_id`），因此不伪造成可续聊云端会话；会话粘性仍固定账号，但每次请求发送完整上下文。
 - **额度快照**：管理后台显式刷新额度时才持久化账号额度快照；后台不再有每日保活/自动签到轮询。`balanced` 路由按余额占比（权重 4）+ 闲置时长（每小时 +1，封顶 5）+ 72 小时内临期额度（+2）加权抽签，1.0 基线保证零额度账号不被永久饿死。
 - **账号健康与挂起保护**：`/health` 与后台状态返回 `availableAccounts / manualVerificationAccounts / coolingDownAccounts / allAccountsUnavailable`，全部账号不可用时 `ok=false`、`status=all_accounts_unavailable`。后台列表、用量弹窗和用量页只读本地缓存；额度/签到/资料只在管理员显式点击刷新或 `?refresh=1` 时用账号当前绑定身份请求上游。旧的自动签到、额度保活调度器已删除。
 - **多 API 密钥**：可生成、停用、重命名、切换多把网关密钥。
 - **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
 - **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
-- **官方 CLI 多账号治理**：`dcd official` 管理官方豆包 CLI 的账号守护与版本跟随（可选，不影响纯网关用法）。
 - **iOS Grace 离线签名**：`profile=ios` 在提供 `pbTemplateB64` 时离线重算 X-Helios / X-Medusa / X-Argus / X-Ladon / X-Khronos、Grace f13 与 PB 动态字段，不依赖 UI、Frida 或在线设备。
 
 ## 架构
@@ -104,7 +103,7 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照 |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
-| 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却 / 人工验证台账；710022004 项显示「需人工验证」且不自动过期，确认上游已放行后由管理员单条或全部手动恢复 |
+| 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、限流冷却/验证台账；710022004 按截止时间自动冷却恢复 |
 
 管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
 
@@ -295,7 +294,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `createdAt` / `updatedAt` |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
-| `rate-limit.json` | 限流冷却与人工验证台账：账号池条目按 `accountId:*` 整号记录；人工验证条目带 `requiresManualVerification: true`，没有自动过期时间，只能后台显式清除；兼容旧版 `accountId:profile` 记录 |
+| `rate-limit.json` | 限流冷却与显式验证台账：账号池条目按 `accountId:*` 整号记录；普通限流有截止时间自动恢复，仅显式验证挑战条目带 `requiresManualVerification: true` 需后台手动清除；兼容旧版 `accountId:profile` 记录 |
 | `sessions.json` | 云派单续聊状态 |
 | `quota.json` | 各账号最近一次成功的额度快照（`totalRemaining` / `expiringAt` / `fetchedAt`），供 `balanced` 路由与保活使用 |
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
@@ -362,64 +361,17 @@ WantedBy=multi-user.target
 
 配置目录跟随 `HOME`/`XDG_CONFIG_HOME`；如以独立服务账号运行，请先以该账号执行 `dcd setup`，并确保 `accounts.json`、`keys.json`、`config.json` 仅该账号可读（`0600`）。
 
-## 官方豆包 CLI 多账号治理（dcd official）
+## 官方 CLI 只保留 Linux 云端挂机
 
-`dcd official` 是可选能力，用于需要“目标设备上官方豆包工作客户端保持在线”的云派单场景；纯云端对话/网关用法可以忽略本节。网关进程本身不调用官方 CLI。
-
-### 账号配置
-
-复制脱敏模板并按本机账号信息修改：
+DCD 不再提供 `dcd official` 治理命令、guard 守护、多账号管理或自动更新 timer。若只需要让 Linux 云端作为在线设备挂在豆包里，直接用官方 CLI 的后台服务能力：
 
 ```bash
-cp config/official-cli.example.json config/official-cli.json
-chmod 600 config/official-cli.json
+/usr/local/bin/doubao --service-start
+/usr/local/bin/doubao --service-status
+/usr/local/bin/doubao --service-stop
 ```
 
-每账号字段：`name` / `user` / `home` / `cli` / `service`，`packageDir` 与 `npmPrefix` 可从 `cli` 的 npm 全局 symlink 自动推导。`onlineCheck` 支持：
-
-- `log-heartbeat`：解析官方客户端日志中的 `cli_dispatch_authorization` 200 心跳（本地读取，不发网络请求；root/db2 当前均用此项）
-- `none`：仅使用 systemd 服务状态守护
-
-可用 `--config` 或 `DCD_OFFICIAL_CONFIG` 指定配置文件；日志与升级锁默认写到仓库内 `var/log/` 与 `var/run/`。
-
-```bash
-# 账号状态（版本、在线、忙碌）
-dcd official status
-dcd official status --json
-
-# 版本升级计划与执行
-dcd official check
-dcd official update --all --dry-run
-dcd official update --all --auto
-dcd official update --account account2
-
-# 重启某个账号守护服务
-dcd official restart --account account2
-
-# systemd 守护入口
-dcd official guard account1
-dcd official guard account2
-```
-
-升级行为：仅当 npm 包或 native runtime 版本落后于官方 `latest` 才更新；有运行中任务时 `--auto` 跳过该账号；更新前停守护服务，通过官方 CLI 更新并退出旧实例，若仅 npm 包落后则补装对应 prefix，最后无论成功失败都重新拉起守护服务；全局互斥锁默认 `var/run/official-cli-update.lock`。
-
-### Systemd 托管示例
-
-`deploy/systemd/` 提供四个模板 unit，路径与账号名请按本机实际安装位置修改：
-
-- `doubao-work.service`：`dcd official guard account1`
-- `doubao-work2.service`：`dcd official guard account2`
-- `doubao-official-update.service`：`dcd official update --all --auto`
-- `doubao-official-update.timer`：每日 03:30（随机延迟 1 小时）检查更新
-
-```bash
-cp deploy/systemd/doubao-work.service deploy/systemd/doubao-work2.service \
-   deploy/systemd/doubao-official-update.service deploy/systemd/doubao-official-update.timer \
-   /etc/systemd/system/
-# 按实际路径、用户与账号名修改 unit 文件后：
-systemctl daemon-reload
-systemctl enable --now doubao-official-update.timer
-```
+`deploy/systemd/doubao-work.service` 仅保留这一最小挂机 unit（`Type=oneshot` + `RemainAfterExit=yes`，直接调用 `doubao --service-start`；模板按 Jarvis 的 `root` / `HOME=/root` 环境编写，其他部署按实际用户调整 `User`、`HOME` 和 `PATH`）。不再有 `doubao-work2.service`、`doubao-official-update.service` 或 `doubao-official-update.timer`。
 
 ## 云工作任务派单（dcd / doubao-ext）
 
@@ -503,7 +455,7 @@ npm run check:legacy                      # 扫描活跃模块是否重新混入
 
 ## 已知限制
 
-- **Cookie 过期与 710022004 挂起**：登录态过期或触发 `710022004` / `semantic_reasoning` / `shark_admin verify` 时，网关会把该账号按账号级持久挂起并停止自动重试。该错误不等于账号失效，也不等于桌面端一定弹出验证码：2026-12-21 Mac 2.41.14 实机在同账号、无任何弹窗的情况下仍能正常回复（客户端本地日志同时出现 `verifycenter/captcha/v2?...from=shark_admin` 和 `message limit CAPTCHA verify success`，但无法确认用户手动验证，不能把它当作“用户点了滑块”）。恢复前应先确认上游是否放行；后台清除本地台账只清除 DCD 侧记录，不等于解除上游状态。官方规则未公开，不要用自动打码或高频探测。
+- **Cookie 过期与限流冷却**：登录态过期或触发 `710022004` 时，网关会把该账号按账号级限流冷却（首档 120 秒起指数退避，封顶 15 分钟）并停止在冷却期内重试。`710022004` 在官方 Mac 2.41.14 实机日志中也会出现，用户端没有弹窗，不等于账号失效；不能再推断为“必须人工滑块验证”。正式通道优先使用已验证的 iOS Grace 离线签名或官方客户端协议；官方规则未公开，不要用自动打码或高频探测。
 - **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 在 `src/cloud/sdk.mjs` 固定；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过）。
 - **设备离线/未授权**：云派单前用 `dcd devices` 查看 `authorized` / `is_online`；目标设备需登录同一账号且豆包工作客户端在线。
 - **能力边界**：网关不代理由服务端执行的 `web_search` / `tool_search`；云端文字对话不接收图片，不支持 reasoning effort/summary 与 verbosity 参数。

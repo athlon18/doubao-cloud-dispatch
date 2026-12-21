@@ -10,7 +10,6 @@ cookies*.json
 /tmp/
 /var/
 # 本机官方 CLI 账号配置（仓库只保留 example）
-/config/official-cli.json
 dcd-*.json
 raw-*.txt
 *.sse

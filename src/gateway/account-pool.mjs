@@ -3,8 +3,8 @@
 //
 // 风控/限流策略（2026-12-21 改版）：
 //   - 同账号请求串行 + 最小间隔（默认 1200ms），命中限流后自适应翻倍（上限 15s），成功后只回落 20%；
-//   - 710022002 是账号级网关限流，冷却按 120s 起指数退避（上限 15min）；
-//   - 710022004 / shark_admin verify 按账号级持久挂起，绝不自动重试，待人工确认后由后台手动恢复；
+//   - 710022002 / 710022004 按账号级指数退避冷却（首档 120s，上限 15min），到期自动恢复；
+//   - 仅上游显式返回其他验证挑战时才按账号挂起，待后台手动恢复；不再把 710022004 当作永久风控挂起；
 //   - 挂起/冷却中的账号在选号阶段直接跳过，不再拿同一账号去轮询 desktop/mac/ios/android。
 //
 // 2026-12-21 社区模式落地（dumate2api / workbuddy2api / gpt-load）：
@@ -200,7 +200,7 @@ export function createAccountPoolChat({
 
   function blockedSummary(blocked) {
     if (blocked?.requiresManualVerification) {
-      return `需人工验证（${blocked.subtype || 'shark_admin verify'}${blocked.code ? ` / ${blocked.code}` : ''}）`;
+      return `上游验证挂起（${blocked.subtype || 'verify'}${blocked.code ? ` / ${blocked.code}` : ''}）`;
     }
     const sec = Math.max(1, Math.ceil((Number(blocked?.remainingMs) || 0) / 1000));
     return `限流冷却中（剩余 ${sec}s，${blocked?.code || 'rate_limit'}）`;

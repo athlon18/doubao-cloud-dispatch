@@ -36,7 +36,7 @@ Usage:
   dcd cooldown clear <key|all>
 
 Existing commands:
-  dcd ask <prompt> | devices | sessions | official <status|check|update|restart|guard>
+  dcd ask <prompt> | devices | sessions
 
 Environment fallbacks:
   DCD_CONFIG_DIR   override config directory (default ~/.config/doubao-cloud-dispatch)

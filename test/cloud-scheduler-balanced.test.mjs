@@ -156,7 +156,7 @@ test('账号池：单次请求连续 2 个账号触发人机验证即熔断，�
     store, logger, minIntervalMs: 0,
     baseChat: async (args) => {
       calls.push(args.accountId);
-      throw new Error('stream error 710022004: rate limited; decision shark_admin verify');
+      throw new Error('stream error 710012004: requirement verify; decision shark_admin verify');
     },
   });
   await assert.rejects(

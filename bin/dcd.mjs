@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// `dcd` 兼容别名：云派单逻辑在 doubao-ext；official 子命令转到官方 CLI 治理模块。
+// `dcd` 兼容别名：云派单逻辑在 doubao-ext；管理命令在 admin/cli。
 import { runExt } from '../src/ext.mjs';
-import { runOfficialCli } from '../src/official/cli.mjs';
 import { runAdminCli, isAdminCliCommand } from '../src/admin/cli.mjs';
 
 function translate(argv) {
@@ -27,14 +26,7 @@ function translate(argv) {
 }
 
 const argv = process.argv.slice(2);
-if (argv[0] === 'official') {
-  runOfficialCli(argv.slice(1)).then((code) => {
-    process.exitCode = code ?? 0;
-  }).catch((error) => {
-    console.error(`dcd official: ${error.message}`);
-    process.exitCode = 1;
-  });
-} else if (isAdminCliCommand(argv[0]) || argv[0] === '--help' || argv[0] === '-h') {
+if (isAdminCliCommand(argv[0]) || argv[0] === '--help' || argv[0] === '-h') {
   runAdminCli(argv.length ? argv : ['help']).then((code) => {
     process.exitCode = code ?? 0;
   }).catch((error) => {
@@ -44,7 +36,7 @@ if (argv[0] === 'official') {
 } else {
   const translated = translate(argv);
   if (!translated) {
-    console.error('dcd 用法: dcd setup | accounts | keys | config | admin | doctor | ask ... | devices | sessions | official <...>');
+    console.error('dcd 用法: dcd setup | accounts | keys | config | admin | doctor | ask ... | devices | sessions');
     process.exitCode = 2;
   } else {
     runExt(translated).catch((error) => {

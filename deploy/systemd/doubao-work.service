@@ -1,16 +1,16 @@
 [Unit]
-Description=Doubao official CLI work service (account1, keep device online)
+Description=Doubao CLI service (keep Linux cloud device online)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-Environment=HOME=/home/doubao
-Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-User=doubao
-Type=simple
-ExecStart=/usr/bin/node /opt/doubao-cloud-dispatch/bin/dcd.mjs official guard account1
-Restart=always
-RestartSec=5
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=/root
+Environment=PATH=/data/opt/node-v24.24.0-linux-x64/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+User=root
+ExecStart=/usr/local/bin/doubao --service-start
+ExecStop=-/usr/local/bin/doubao --service-stop
 
 [Install]
 WantedBy=multi-user.target

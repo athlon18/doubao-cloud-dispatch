@@ -20,7 +20,9 @@ test('dispatch surfaces STREAM_ERROR code instead of misleading missing SSE_ACK'
       const cls = classifyCloudFailure(err);
       assert.equal(cls.rateLimited, true);
       assert.equal(cls.code, 710022004);
-      assert.equal(cls.kind, 'verification');
+      assert.equal(cls.kind, 'rate_limit');
+      assert.equal(cls.verification, false);
+      assert.equal(cls.retryable, true);
       return true;
     },
   );

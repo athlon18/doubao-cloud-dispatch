@@ -353,7 +353,7 @@ export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };
 //   - body 普通文本 content_type=2001、content=JSON.stringify({text})；2.41.14
 //     ai-views transformer 含 is_ai_playground/is_old_user/enable_commerce_credit，
 //     以及 evaluate_option:{web_ab_params:""}；need_create_conversation=!!local_conversation_id。
-//   - 仍不签 a_bogus（加签会触发 710022004 语义验证）。
+//   - 不追加 a_bogus：按实机抓包请求复现当前 Mac 2.41.14 的普通聊天形态。
 // ---------------------------------------------------------------------------
 export const SAMANTHA_DEFAULTS = {
   runtimeVersion: '3.50.6',

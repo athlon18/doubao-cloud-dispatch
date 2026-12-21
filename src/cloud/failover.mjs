@@ -2,7 +2,7 @@
 // 设计约束：
 //   1. 不会拿桌面/Web Cookie 去套 Android/iOS 原生 query/header —— 2026-12-19 实测跨端改参会掉登录态并触发 710022002。
 //   2. 移动通道默认走「脱机会话包」直发原生 /chat/completion（src/cloud/mobile-offline.mjs），不驱动 UI、不做 OCR。
-//   3. 710022002（网关限流）写入账号级指数退避冷却并切下一个 profile；710022004 / shark_admin verify 持久挂起整号并立即停止重试，待人工确认后由后台手动恢复；冷却/挂起账号不再被请求。
+//   3. 710022002 / 710022004 等上游限流按账号级冷却记录并指数退避（封顶 15 分钟），冷却后自动恢复；仅上游显式返回其他验证挑战时才标记为 verification；冷却中的账号不再被请求。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,8 +33,8 @@ export class CloudFailoverError extends Error {
     });
     const verification = kind === 'verification';
     const hint = verification
-      ? ' 该账号触发了 710022004（shark_admin verify），已按账号级挂起，不会自动重试或探测；请先确认上游已放行，再到管理后台手动恢复账号。清除本地台账不等于解除上游状态。'
-      : (rateLimited ? ' 桌面通道被限流时，请稍后重试或配置 Android/iOS 脱机会话包（~/.config/doubao-cloud-dispatch/mobile-ios.json、mobile-android.json 或 DCD_*_OFFLINE_PROFILE）。' : '');
+      ? ' 上游返回了显式验证挑战，已暂停该账号并停止自动重试；请确认上游状态后在管理后台手动恢复账号。'
+      : (rateLimited ? ' 上游限流冷却中，请稍后重试或绑定 iOS 离线通道（~/.config/doubao-cloud-dispatch/mobile-ios.json 或 DCD_IOS_OFFLINE_PROFILE）。' : '');
     super(`云派单所有可用通道均失败：${parts.join('；') || '无 profile'}。${hint}`);
     this.name = 'CloudFailoverError';
     this.attempts = safeAttempts;
@@ -168,8 +168,8 @@ export function saveRateLimitState(state, file = defaultRateLimitFile()) {
 }
 
 function rateLimitKey(profile, accountId = '') {
-  // 账号池请求统一落账号级条目 `<accountId>:*`：710022002 是账号网关限流，
-  // 710022004 是账号级验证；都不能在失败后立刻换 profile 重复打同一个账号。
+  // 账号池请求统一落账号级条目 `<accountId>:*`：710022002 / 710022004 都是上游发送限流，
+  // 不能在失败后立刻换 profile 重复打同一个账号；冷却到期后自动恢复。
   return accountId ? `${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}` : profile;
 }
 
@@ -227,7 +227,7 @@ export function markProfileRateLimited(profile, info, {
       // 人工验证：账号级持久挂起，没有自动过期时间；只能由管理员在确认已过验证后清除。
       state.profiles[key] = {
         blockedUntil: 0,
-        code: info?.code ?? 710022004,
+        code: info?.code ?? null,
         kind: 'verification',
         subtype: info?.subtype || '',
         verifyScene: info?.verifyScene || '',
@@ -464,8 +464,8 @@ export function classifyCloudFailure(err) {
   const decisionVerify = String(decision.type || '').toLowerCase() === 'verify';
   const sharkFrom = /shark_admin/i.test(String(decision.from || '')) || /shark_admin/i.test(text);
   const legacyVerify = /"decision_type"\s*:\s*"verify"|风险验证|安全验证|验证码|captcha|verify required/i.test(text.replace(/\\+"/g, '"'));
-  // 710022004 本身即 shark_admin 风险验证码（文案伪装为 rate limited），无 decision 也按验证处理。
-  const verification = decisionVerify || sharkFrom || legacyVerify || code === 710022004;
+  // 710022004 的线上文案就是 rate limited；官方 Mac 客户端也会遇到并自行恢复，不能据此把账号永久挂起。
+  const verification = code !== 710022004 && (decisionVerify || sharkFrom || legacyVerify);
   const gatewayBusy = code === 710022002 || /当前服务访问频繁|capacity_exceeded/i.test(text);
   const rateLimited = gatewayBusy || code === 710022004 || code === 710012004 || status === 429 ||
     /访问频繁|rate[ -]?limit|too many requests/i.test(text);
@@ -494,7 +494,7 @@ export function classifyCloudFailure(err) {
 }
 
 export function computeCooldownMs(info, env = process.env, overrideSec = 0, { strikes = 1 } = {}) {
-  // 人机验证没有自动冷却时长：由 markProfileRateLimited 写成手动挂起。
+  // 显式验证挑战没有自动冷却时长：由 markProfileRateLimited 写成手动挂起。
   if (info?.kind === 'verification' || info?.verification === true) return 0;
   if (info?.retryAfterMs && Number.isFinite(info.retryAfterMs) && info.retryAfterMs > 0) {
     return Math.min(Math.max(info.retryAfterMs, 5000), 24 * 3600 * 1000);
@@ -504,8 +504,10 @@ export function computeCooldownMs(info, env = process.env, overrideSec = 0, { st
   const base = (Number.isFinite(configured) && configured > 0) ? Math.round(configured * 1000)
     : (Number.isFinite(override) && override > 0) ? Math.round(override * 1000)
       : DEFAULT_RATE_LIMIT_BASE_MS;
-  // 710022002 是网关侧「当前服务访问频繁」：首档至少 120s，之后随连续命中翻倍，封顶 15 分钟。
-  const start = info?.code === 710022002 ? Math.max(base * 2, GATEWAY_RATE_LIMIT_MIN_MS) : base;
+  // 710022002 网关访问频繁 / 710022004 限流：首档至少 120s，之后随连续命中翻倍，封顶 15 分钟。
+  const start = (info?.code === 710022002 || info?.code === 710022004)
+    ? Math.max(base * 2, GATEWAY_RATE_LIMIT_MIN_MS)
+    : base;
   const n = Math.max(1, Math.min(20, Math.trunc(Number(strikes)) || 1));
   return Math.min(Math.round(start * Math.pow(2, n - 1)), MAX_RATE_LIMIT_COOLDOWN_MS);
 }

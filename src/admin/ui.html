@@ -915,7 +915,7 @@ dcd doctor</div>
       ${data.legacyKeyConfigured && !state.accounts.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
       <div class="card">
         <div class="card-head">
-          <div><h2>豆包账号池</h2><div class="desc">按主账号与排序顺位分配请求；同账号串行节流，710022004 人机验证会整号挂起并在人工过验证后手动恢复；路由与节流参数可在「网关配置 → 高级设置」中调整。</div></div>
+          <div><h2>豆包账号池</h2><div class="desc">按主账号与排序顺位分配请求；同账号串行节流，710022004 等上游限流按账号冷却并自动恢复；路由与节流参数可在「网关配置 → 高级设置」中调整。</div></div>
           <div class="row">
             <button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
             <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>
@@ -1395,7 +1395,7 @@ dcd doctor</div>
                     <div class="field">
                       <label for="cfgCooldownSec">限流冷却基准时间</label>
                       <div class="input-suffix"><input id="cfgCooldownSec" type="number" min="0" max="86400" step="1" value="${esc(num(gw.cooldownSec, 0))}"><span>秒</span></div>
-                      <div class="help">仅用于网关限流 710022002 / 普通 429：0=默认（710022002 首档至少 120 秒，连续命中指数退避，封顶 15 分钟）；retryAfter 优先。710022004 / shark_admin verify 不受此项控制，会整号挂起直到后台手动恢复。</div>
+                      <div class="help">仅用于限流冷却：0=默认（710022002 / 710022004 首档至少 120 秒，连续命中指数退避，封顶 15 分钟）；retryAfter 优先。仅上游显式返回其他验证挑战时才固定挂起，需后台手动恢复。</div>
                     </div>
                     <div class="field">
                       <label for="cfgAccountMinInterval">同账号最小请求间隔</label>
@@ -1609,13 +1609,13 @@ dcd doctor</div>
           <div class="table-wrap"><table><thead><tr><th>账号</th><th>请求</th><th>成功</th><th>失败</th><th>上次耗时</th><th>上次使用</th><th>最近错误</th></tr></thead><tbody>${statRows}</tbody></table></div>
         </div>
         <div class="card">
-          <div class="card-head"><div><h2>通道冷却 / 验证台账</h2><div class="desc">账号池条目按 <span class="mono">账号ID:*</span> 整号记录；限流冷却有截止时间，710022004 / shark_admin verify 挂起不会自动过期；确认上游已放行后再点「恢复账号」，清除本地记录不等于解除上游状态。清理不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
+          <div class="card-head"><div><h2>通道冷却 / 验证台账</h2><div class="desc">账号池条目按 <span class="mono">账号ID:*</span> 整号记录；710022004 等限流按截止时间自动恢复；仅显式验证挑战会固定挂起。清理不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
           <div class="table-wrap"><table><thead><tr><th>条目</th><th>状态</th><th>标记时间</th><th>冷却至</th><th>剩余</th><th>错误码</th><th>原因</th><th>操作</th></tr></thead><tbody>${cdRows}</tbody></table></div>
         </div>
       </div>`;
     $('#statusRefresh').addEventListener('click', () => loadTab('status'));
     $('#clearAllCd').addEventListener('click', async () => {
-      if (!confirm('确认清除全部冷却与 710022004 挂起？仅清除本地记录，不会解除上游状态。')) return;
+      if (!confirm('确认清除全部冷却/挂起记录？仅清除本地记录。')) return;
       try { const r = await api('/status/clear-cooldowns', { method: 'POST', body: { all: true } }); toast('已清除 ' + (r.cleared || []).length + ' 条冷却'); await loadTab('status'); } catch (err) { showToastError(err); }
     });
     c.onclick = async (e) => {

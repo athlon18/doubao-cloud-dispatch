@@ -43,7 +43,7 @@ function realVerificationError() {
   return new Error(`dispatch: response had no SSE_ACK body=STREAM_ERROR ${frame}`);
 }
 
-test('shark_admin decision：解析 JSON 字符串内嵌帧，710022004 归为人工验证而非普通限流', () => {
+test('shark_admin decision：解析 JSON 字符串内嵌帧，710022004 归为普通限流冷却而非永久挂起', () => {
   const err = realVerificationError();
   const d = parseSharkDecision(err.message);
   assert.equal(d.from, 'shark_admin');
@@ -53,10 +53,10 @@ test('shark_admin decision：解析 JSON 字符串内嵌帧，710022004 归为�
   assert.equal(d.logId, '20261130095544F63C59B79DADB7EDD8FD');
   const cls = classifyCloudFailure(err);
   assert.equal(cls.code, 710022004);
-  assert.equal(cls.kind, 'verification');
-  assert.equal(cls.verification, true);
+  assert.equal(cls.kind, 'rate_limit');
+  assert.equal(cls.verification, false);
   assert.equal(cls.rateLimited, true);
-  assert.equal(cls.retryable, false);
+  assert.equal(cls.retryable, true);
   assert.equal(cls.subtype, 'semantic_reasoning');
   assert.equal(cls.verifyScene, 'doubao_message_web');
 });
@@ -135,9 +135,10 @@ test('限流台账：同账号连续命中 710022002 记录 strikes 并指数加
   assert.equal(rec.scope, 'account');
 });
 
-test('dispatchWithFallback：710022004 立即停止、不切 profile，账号整号挂起且二次请求不发上游', async () => {
+test('dispatchWithFallback：710022004 按账号冷却并继续尝试后续通道，冷却期内二次请求不发上游', async () => {
   const file = tmpFile('rl.json');
   const env = { ...process.env };
+  delete env.DCD_IOS_OFFLINE_PROFILE; delete env.DCD_ANDROID_OFFLINE_PROFILE; delete env.DCD_MOBILE_OFFLINE_PROFILE;
   delete env.DCD_IOS_BRIDGE_CMD; delete env.DCD_ANDROID_BRIDGE_CMD; delete env.DCD_MOBILE_BRIDGE_CMD;
   let calls = 0;
   await assert.rejects(
@@ -148,33 +149,38 @@ test('dispatchWithFallback：710022004 立即停止、不切 profile，账号整
     }),
     (e) => {
       assert.equal(e instanceof CloudFailoverError, true);
-      assert.equal(e.kind, 'verification');
-      assert.equal(e.verification, true);
-      assert.equal(e.retryable, false);
-      assert.equal(e.statusCode, 403);
+      assert.equal(e.kind, 'rate_limit');
+      assert.equal(e.verification, false);
+      assert.equal(e.retryable, true);
+      assert.equal(e.statusCode, 429);
       assert.equal(e.code, 710022004);
       assert.equal(e.subtype, 'semantic_reasoning');
-      assert.equal(e.attempts.length, 1);
+      assert.equal(e.attempts.length, 3);
+      assert.equal(e.attempts[0].profile, 'desktop');
       return true;
     },
   );
   assert.equal(calls, 1);
-  assert.equal(getAccountBlock('acc_v', { file, now: 1_000_001 }).requiresManualVerification, true);
-  assert.equal(getAccountBlock('acc_v', { file, now: 10 * 86400000 }).requiresManualVerification, true);
+  const blocked = getAccountBlock('acc_v', { file, now: 1_000_001 });
+  assert.equal(blocked.kind, 'rate_limit');
+  assert.equal(blocked.requiresManualVerification, false);
+  assert.equal(blocked.blockedUntil, 1_000_000 + 120000);
+  assert.equal(getAccountBlock('acc_v', { file, now: 1_000_001 + 120001 }), null);
 
   let calls2 = 0;
   await assert.rejects(
     () => dispatchWithFallback({
       text: 'hi again', clientProfile: 'auto', fallbackProfiles: ['desktop', 'ios', 'android'],
-      env, rateLimitFile: file, now: 10 * 86400000, accountId: 'acc_v',
+      env, rateLimitFile: file, now: 1_000_500, accountId: 'acc_v',
       dispatchImpl: async () => { calls2 += 1; throw new Error('must not call'); },
+      offlineImpl: async () => { calls2 += 1; return { ok: true }; },
     }),
     (e) => {
-      assert.equal(e.kind, 'verification');
-      assert.equal(e.statusCode, 403);
+      assert.equal(e.kind, 'rate_limit');
+      assert.equal(e.statusCode, 429);
       assert.equal(e.attempts.length, 3);
       assert.equal(e.attempts.every((x) => x.status === 'skipped'), true);
-      assert.equal(e.attempts.every((x) => x.reason === 'manual_verification'), true);
+      assert.equal(e.attempts.every((x) => x.reason === 'cooldown'), true);
       return true;
     },
   );
@@ -222,7 +228,7 @@ test('账号池：跳过人工验证挂起账号；全部挂起返回 403 且不
   const { store, a, b } = makePoolStore();
   store.saveGatewayConfig({ accountMinIntervalMs: 0 });
   const file = store.paths.rateLimit;
-  markProfileRateLimited('desktop', { kind: 'verification', code: 710022004, subtype: 'slide' }, { file, accountId: a.id });
+  markProfileRateLimited('desktop', { kind: 'verification', code: 710012004, subtype: 'slide' }, { file, accountId: a.id });
   const calls = [];
   const pooled = createAccountPoolChat({
     store, logger, minIntervalMs: 0,
@@ -232,7 +238,7 @@ test('账号池：跳过人工验证挂起账号；全部挂起返回 403 且不
   assert.equal(res.meta.accountId, b.id);
   assert.deepEqual(calls, [b.id]);
 
-  markProfileRateLimited('desktop', { kind: 'verification', code: 710022004 }, { file, accountId: b.id });
+  markProfileRateLimited('desktop', { kind: 'verification', code: 710012004 }, { file, accountId: b.id });
   calls.length = 0;
   await assert.rejects(
     () => pooled({ text: 'hi', model: 'm1' }),
@@ -242,7 +248,7 @@ test('账号池：跳过人工验证挂起账号；全部挂起返回 403 且不
       assert.equal(err.retryable, false);
       assert.equal(err.accountErrors.length, 2);
       assert.equal(err.accountErrors.every((e) => e.skipped && e.requiresManualVerification), true);
-      assert.match(err.message, /需人工验证/u);
+      assert.match(err.message, /上游验证挂起/u);
       return true;
     },
   );

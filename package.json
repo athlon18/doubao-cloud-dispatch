@@ -1,7 +1,7 @@
 {
   "name": "doubao-cloud-dispatch",
   "version": "0.4.0",
-  "description": "Independent Doubao cloud runtime with OpenAI Responses, OpenAI Chat Completions and Anthropic Messages gateway plus unified DCD official CLI multi-account governance",
+  "description": "Independent Doubao cloud runtime with OpenAI Responses, OpenAI Chat Completions and Anthropic Messages gateway",
   "type": "module",
   "bin": {
     "doubao-cloud-gateway": "bin/doubao-cloud-gateway.mjs",
@@ -21,7 +21,7 @@
   "scripts": {
     "start": "node bin/doubao-cloud-gateway.mjs",
     "gateway": "node bin/doubao-cloud-gateway.mjs",
-    "test": "node --test test/cloud-*.test.mjs test/official-*.test.mjs",
+    "test": "node --test test/cloud-*.test.mjs",
     "test:live": "DCD_LIVE=1 node --test test/live.test.mjs",
     "fetch-sdk": "node scripts/fetch-sdk.mjs",
     "check:version": "node scripts/check-version-drift.mjs",
@@ -43,7 +43,6 @@
     "openai",
     "responses-api",
     "codex",
-    "official-cli",
     "multi-account",
     "chat-completions",
     "anthropic-messages"
