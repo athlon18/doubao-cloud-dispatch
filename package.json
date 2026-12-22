@@ -28,7 +28,8 @@
     "check:legacy": "node scripts/check-legacy-requests.mjs",
     "desktop:inventory": "node scripts/desktop-client-inventory.mjs",
     "desktop:sync": "node scripts/desktop-sync-manifest.mjs",
-    "versions:status": "node scripts/client-versions.mjs"
+    "versions:status": "node scripts/client-versions.mjs",
+    "versions:upgrade": "node scripts/version-upgrade.mjs"
   },
   "engines": {
     "node": ">=22"
