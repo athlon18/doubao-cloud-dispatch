@@ -312,6 +312,9 @@ function baselineView(baseline) {
   };
 }
 
+// 桌面端用 live-verified，移动端（Android / iOS）沿用 verified-live，两者都代表已真机实发验收。
+const VERIFIED_BASELINE_TIERS = new Set(['live-verified', 'verified-live']);
+
 function pushDrift(fields, field, expected, actual, severity = 'medium') {
   const e = cleanText(expected, 160);
   const a = cleanText(actual, 160);
@@ -397,7 +400,7 @@ function desktopSnapshot(surface, { env, nowMs, baseline, observedAt }) {
   snapshot.drift = { isDrifted: fields.length > 0, fields };
   if (!detected) snapshot.compatibility = 'baseline';
   else if (fields.length > 0) snapshot.compatibility = 'candidate_unverified';
-  else snapshot.compatibility = baseline.verification === 'live-verified' ? 'verified' : 'candidate_unverified';
+  else snapshot.compatibility = VERIFIED_BASELINE_TIERS.has(baseline.verification) ? 'verified' : 'candidate_unverified';
   return snapshot;
 }
 
@@ -420,7 +423,7 @@ export function getClientVersion(surface, { env = process.env, nowMs = Date.now(
     snapshot.drift = { isDrifted: fields.length > 0, fields };
     if (!snapshot.detected) snapshot.compatibility = 'baseline';
     else if (fields.length > 0) snapshot.compatibility = 'candidate_unverified';
-    else snapshot.compatibility = baseline.verification === 'live-verified' ? 'verified' : 'candidate_unverified';
+    else snapshot.compatibility = VERIFIED_BASELINE_TIERS.has(baseline.verification) ? 'verified' : 'candidate_unverified';
     return snapshot;
   }
   return desktopSnapshot(normalized, { env, nowMs, baseline, observedAt });
