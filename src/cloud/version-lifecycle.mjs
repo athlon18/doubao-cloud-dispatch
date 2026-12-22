@@ -207,10 +207,12 @@ export function validateEvidence(evidence, { surface, appVersion, runtimeVersion
   if (cleanText(evidence.surface, 40) && cleanText(evidence.surface, 40) !== cleanText(surface, 40)) {
     return { ok: false, reason: 'evidence-surface-mismatch' };
   }
-  if (cleanVersion(evidence.appVersion) !== cleanVersion(appVersion)) {
+  // 兼容真机验收结果 JSON 的字段别名：pcVersion / app_version；runtimeVersion / samanthaRuntimeVersion；chromium / chromiumVersion。
+  const evAppVersion = evidence.appVersion ?? evidence.pcVersion ?? evidence.pc_version ?? evidence.app_version;
+  if (cleanVersion(evAppVersion) !== cleanVersion(appVersion)) {
     return { ok: false, reason: 'evidence-app-version-mismatch' };
   }
-  const evRuntime = cleanVersion(evidence.runtimeVersion);
+  const evRuntime = cleanVersion(evidence.runtimeVersion ?? evidence.samanthaRuntimeVersion ?? evidence.runtime_version);
   const targetRuntime = cleanVersion(runtimeVersion);
   if (evRuntime && targetRuntime && evRuntime !== targetRuntime) {
     return { ok: false, reason: 'evidence-runtime-mismatch' };
@@ -220,9 +222,9 @@ export function validateEvidence(evidence, { surface, appVersion, runtimeVersion
     evidence: {
       ok: true,
       surface: cleanText(evidence.surface, 40) || cleanText(surface, 40),
-      appVersion: cleanVersion(evidence.appVersion) || cleanVersion(appVersion),
+      appVersion: cleanVersion(evAppVersion) || cleanVersion(appVersion),
       runtimeVersion: evRuntime || targetRuntime,
-      chromiumVersion: cleanVersion(evidence.chromiumVersion),
+      chromiumVersion: cleanVersion(evidence.chromiumVersion ?? evidence.chromium),
       source: cleanText(evidence.source, 60) || 'live',
       note: cleanText(evidence.note, 200),
       verifiedAt: cleanText(evidence.verifiedAt, 40) || new Date().toISOString(),

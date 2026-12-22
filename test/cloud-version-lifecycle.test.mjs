@@ -121,6 +121,20 @@ test('verify：缺证据 / ok=false / 端不一致 / 版本不一致 / runtime �
     assert.equal(check.reason, c.reason);
     assert.throws(() => verifyVersion({ surface: 'mac-client', appVersion: '2.41.17', runtimeVersion: '3.50.8', evidence: c.evidence, env }), /verify rejected/);
   }
+  // 真机实发验收结果 JSON 的字段别名（pcVersion / samanthaRuntimeVersion）同样被接受
+  const aliasOk = validateEvidence(
+    { ok: true, surface: 'mac-client', pcVersion: '2.41.17', samanthaRuntimeVersion: '3.50.8' },
+    { surface: 'mac-client', appVersion: '2.41.17', runtimeVersion: '3.50.8' },
+  );
+  assert.equal(aliasOk.ok, true);
+  assert.equal(aliasOk.evidence.appVersion, '2.41.17');
+  assert.equal(aliasOk.evidence.runtimeVersion, '3.50.8');
+  const aliasMismatch = validateEvidence(
+    { ok: true, surface: 'mac-client', pcVersion: '2.41.18', samanthaRuntimeVersion: '3.50.8' },
+    { surface: 'mac-client', appVersion: '2.41.17', runtimeVersion: '3.50.8' },
+  );
+  assert.equal(aliasMismatch.ok, false);
+  assert.equal(aliasMismatch.reason, 'evidence-app-version-mismatch');
   const rec = getRecord({ surface: 'mac-client', appVersion: '2.41.17', env });
   assert.equal(rec.state, RESOURCE_INSPECTED);
   assert.equal(rec.evidence, null);

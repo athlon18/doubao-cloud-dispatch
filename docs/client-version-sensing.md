@@ -258,7 +258,7 @@ npm run versions:upgrade -- rollback --surface mac-client --app-version 2.41.17
 }
 ```
 
-校验规则（任一不满足即拒绝、非零退出，绝不冒充 `live-verified`）：`ok === true`；`surface` 一致；`appVersion` 一致；证据 `runtimeVersion` 与目标版本一致（两者都非空时）。缺文件 / 损坏 / `ok=false` / 端或版本 / runtime 不一致分别对应 `evidence-missing`、`evidence-ok-false`、`evidence-surface-mismatch`、`evidence-app-version-mismatch`、`evidence-runtime-mismatch`。
+校验规则（任一不满足即拒绝、非零退出，绝不冒充 `live-verified`）：`ok === true`；`surface` 一致；`appVersion` 一致；证据 `runtimeVersion` 与目标版本一致（两者都非空时）。也接受真机实发验收结果 JSON 的字段别名：`pcVersion` / `app_version` 视同 `appVersion`，`samanthaRuntimeVersion` / `runtime_version` 视同 `runtimeVersion`，`chromium` 视同 `chromiumVersion`（2026-12-22 Mac 2.41.16 的真实结果 JSON 已走通 `detect → inspect → verify`）。缺文件 / 损坏 / `ok=false` / 端或版本 / runtime 不一致分别对应 `evidence-missing`、`evidence-ok-false`、`evidence-surface-mismatch`、`evidence-app-version-mismatch`、`evidence-runtime-mismatch`。
 
 ### 7.5 网关准入规则
 
