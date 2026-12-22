@@ -58,6 +58,8 @@ src/cloud/
   ├─ desktop-adapters.mjs  Windows / macOS 官方客户端适配器注册表与后台公开版本矩阵
   ├─ version-drift.mjs     账号身份/UA/版本漂移检测（按 surface）+ 四端 client 级漂移
   ├─ client-versions.mjs   四端统一版本画像（dcd.client-version/v1）、总览与版本差异比较
+  ├─ client-version-protocol.mjs  协议/参数级 diff（endpoint/query/body/headers/signing 锚点与影响等级）
+  ├─ client-version-history.mjs  版本态势时间线持久化（当前/待验证版本、账号数、适配耗时、最近事件）
   ├─ desktop-install-info.mjs 本机客户端安装元数据读取（Mac manifest/Info.plist、Windows manifest）
   └─ mobile-*.mjs          iOS / Android 离线协议（含 ios-grace.mjs / ios-grace-tables.mjs）
         ▼
@@ -498,6 +500,8 @@ npm run test:live                         # 真实网络（默认跳过，需 DC
 npm run check:version                     # 核对账号身份/UA/channel/runtime 与 samantha-hotupdate*.json 是否漂移
 npm run check:version -- --client-only    # 无账号配置时仅检查四端客户端版本画像
 npm run versions:status                   # 四端版本态势（macOS/Windows/Android/iOS）
+npm run versions:history                  # 版本时间线：当前/待验证版本、账号数、适配耗时、最近事件
+npm run versions:diff                     # 基线 vs 当前快照的字段级 + 协议级差异与影响等级
 npm run check:legacy                      # 扫描活跃模块是否重新混入假设备/旧版本/旧轮询代号
 ```
 
