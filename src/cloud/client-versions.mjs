@@ -16,6 +16,7 @@ import {
 } from './samantha-runtime.mjs';
 import { readMacInstallInfo, readWindowsInstallInfo } from './desktop-install-info.mjs';
 import { IOS_GRACE_VERSION } from './ios-grace.mjs';
+import { diffClientVersionProtocols } from './client-version-protocol.mjs';
 
 export const CLIENT_VERSION_SCHEMA = 'dcd.client-version/v1';
 export const CLIENT_VERSION_OVERVIEW_SCHEMA = 'dcd.client-versions/v1';
@@ -464,7 +465,11 @@ export function getClientVersionOverview({ env = process.env, nowMs = Date.now()
   };
 }
 
-/** 比较两份版本画像（当前/后续用于版本差异分析与态势面板）。 */
+/**
+ * 比较两份版本画像（当前/后续用于版本差异分析与态势面板）。
+ * 字段级结果保持向后兼容：`{ changed, impact, changes }` 结构不变；
+ * 新增 `protocol` 为协议/参数级 diff（endpoint/query/body/headers/signing 锚点增删改 + 影响等级）。
+ */
 export function diffClientVersions(previous, current) {
   const fields = [
     ['appVersion', 'high'],
@@ -489,5 +494,6 @@ export function diffClientVersions(previous, current) {
     changes.push({ field, from, to, severity });
     if (SEVERITY_RANK[severity] > SEVERITY_RANK[impact]) impact = severity;
   }
-  return { changed: changes.length > 0, impact, changes };
+  const protocol = diffClientVersionProtocols(previous, current);
+  return { changed: changes.length > 0, impact, changes, protocol };
 }

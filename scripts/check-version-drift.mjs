@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { detectVersionDrift } from '../src/cloud/version-drift.mjs';
 import { clearSamanthaRuntimeCache } from '../src/cloud/samantha-runtime.mjs';
+import { recordOverviewEvents } from '../src/cloud/client-version-history.mjs';
 
 const args = process.argv.slice(2);
 const jsonMode = args.includes('--json');
@@ -29,6 +30,8 @@ if (!clientOnly) {
 }
 clearSamanthaRuntimeCache();
 const result = detectVersionDrift({ accounts, env: process.env });
+// 采集后把四端版本事件并入本地时间线（幂等），供后台态势面板/history 查询。
+recordOverviewEvents(result.clientVersions, { env: process.env });
 if (jsonMode) {
   console.log(JSON.stringify(result, null, 2));
 } else {
