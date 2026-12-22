@@ -127,6 +127,35 @@ test('版本采集 macOS：无 gecko/hot_fix 热更新时回退安装包内置 r
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('版本态势：移动端本机版本与已验证基线一致时 compatibility 为 verified（verified-live 也视为已验证）', () => {
+  const dir = tempDir();
+  const { env } = makeMacFixture(dir, {});
+  const androidManifest = path.join(dir, 'private', 'android-profile.json');
+  writeFile(androidManifest, JSON.stringify({
+    schema: 'dcd.android-dynamic-profile/v1',
+    app: { package: 'com.larus.nova', versionName: '16.2.0', versionCode: 16020040, abi: 'armeabi-v7a' },
+    library: { path: 'private/libmetasec_ml.so', sha256: 'b'.repeat(64) },
+  }));
+  const iosProfile = path.join(dir, 'private', 'mobile-ios.json');
+  writeFile(iosProfile, JSON.stringify({
+    version: 1,
+    profile: 'ios',
+    url: 'https://api-normal.doubao.com/chat/completion?version_name=16.2.1&version_code=16.2.1&build_number=16020101',
+    headers: {},
+  }));
+  const envAll = { ...env, DCD_ANDROID_DYNAMIC_MANIFEST: androidManifest, DCD_IOS_OFFLINE_PROFILE: iosProfile };
+  clearSamanthaRuntimeCache();
+  const android = getClientVersion('android', { env: envAll, nowMs: Date.parse('2026-12-22T07:00:00Z') });
+  const ios = getClientVersion('ios', { env: envAll, nowMs: Date.parse('2026-12-22T07:00:00Z') });
+  assert.equal(android.detected, true);
+  assert.equal(android.drift.isDrifted, false);
+  assert.equal(android.compatibility, 'verified');
+  assert.equal(ios.detected, true);
+  assert.equal(ios.drift.isDrifted, false);
+  assert.equal(ios.compatibility, 'verified');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('版本态势：四端统一 schema，Android manifest / iOS 会话包版本可采集且不泄露凭据或路径', () => {
   const dir = tempDir();
   const { env } = makeMacFixture(dir, {});
