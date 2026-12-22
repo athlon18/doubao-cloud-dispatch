@@ -1,6 +1,6 @@
 # 跨端客户端版本态势（iOS / Android / Windows / macOS）
 
-> 状态：P0（统一采集器）+ P1（统一版本对象、漂移检测、管理后台概览）+ P2（版本差异影响分析 / 完整态势时间线面板）已实现，2026-12-22。P3（自动升级验证闭环：版本准入 / 自动升级收口）待后续迭代。
+> 状态：P0（统一采集器）+ P1（统一版本对象、漂移检测、管理后台概览）+ P2（版本差异影响分析 / 完整态势时间线面板）+ P3（升级流程自动化 / 升级验证闭环）已实现，2026-12-22。
 
 ## 1. 目标
 
@@ -151,12 +151,134 @@ node scripts/client-versions.mjs diff --surface mac-client --json
 - `GET /api/admin/overview`：`clientVersionTimeline` 携带上述时间线汇总；
 - `GET /api/admin/client-versions/history?surface=&limit=`：只读事件列表（默认 50 条）。
 
-## 7. 升级闭环（约定，P3 落地）
+## 7. 升级验证闭环（P3，已实现）
 
-1. 新版本被本机采集器探测到，或人工登记新基线但未实发验收 → `candidate_unverified` + 漂移字段；
-2. 静态资源核对（manifest、runtime、协议锚点）→ `resource-inspected`；
-3. 真机线上验收通过 → 更新基线 `verification: 'live-verified'`、`verifiedAt`，并同步账号身份/同步清单；
-4. 保留旧同步清单备份用于回滚；未验证版本不自动标为已验证。
+### 7.1 状态机
+
+每个 `surface` 的每个客户端版本在生命周期账本中独立流转：
+
+```
+candidate_unverified ──inspect──▶ resource-inspected ──verify(证据)──▶ live-verified
+        ▲                            │                                  │
+        └───────────── retry ────────┴────────────── rollback ────────┘
+                                                                rolled_back
+```
+
+- `candidate_unverified`：采集器探测到与基线不一致 / 未知版本，自动登记并留事件；
+- `resource-inspected`：静态资源核对完成（manifest、runtime、协议锚点）；
+- `live-verified`：真机线上验收通过，附带验收证据；
+- `rolled_back`：已回滚到旧清单；重新验收后可重新登记为 `candidate_unverified`。
+
+未达 `live-verified` 的版本不允许自动路由（见 7.5）。
+
+### 7.2 账本结构
+
+账本文件：配置目录下 `client-version-lifecycle.json`（目录解析：`XDG_CONFIG_HOME/doubao-cloud-dispatch` → `DCD_CONFIG_DIR` → `~/.config/doubao-cloud-dispatch`）。原子写入（临时文件 + rename，`0600`）；文件缺失 / JSON 损坏时按空账本容错处理，不阻断采集与请求。
+
+单条记录只存公开版本元数据，不含 Cookie、`device_id`、`iid`、`fp`、本机绝对路径：
+
+```json
+{
+  "schema": "dcd.client-version-lifecycle/v1",
+  "updatedAt": "2026-12-22T08:00:00.000Z",
+  "records": {
+    "mac-client:2.41.17": {
+      "surface": "mac-client",
+      "appVersion": "2.41.17",
+      "runtimeVersion": "3.50.8",
+      "chromiumVersion": "147.0.7727.150",
+      "signerProfile": "samantha",
+      "state": "live-verified",
+      "registeredAt": "2026-12-22T07:00:00.000Z",
+      "lastSeenAt": "2026-12-22T08:00:00.000Z",
+      "verifiedAt": "2026-12-22T08:00:00.000Z",
+      "promotedAt": "2026-12-22T08:05:00.000Z",
+      "rolledBackAt": "",
+      "evidence": {
+        "ok": true,
+        "surface": "mac-client",
+        "appVersion": "2.41.17",
+        "runtimeVersion": "3.50.8",
+        "source": "live",
+        "note": "真机线上验收通过",
+        "verifiedAt": "2026-12-22T08:00:00.000Z"
+      },
+      "events": [
+        { "at": "2026-12-22T07:00:00.000Z", "type": "registered", "detail": "source=overview" },
+        { "at": "2026-12-22T07:30:00.000Z", "type": "transition:resource-inspected", "detail": "resource-inspected" },
+        { "at": "2026-12-22T08:00:00.000Z", "type": "transition:live-verified", "detail": "evidence=live" }
+      ]
+    }
+  }
+}
+```
+
+采集器（`getClientVersionOverview`）探测到漂移 / 未验收新版本时自动登记 `candidate_unverified` 并写入 `registered` 事件；账本不可写不阻断态势采集。
+
+### 7.3 CLI（`npm run versions:upgrade`）
+
+脚本：[`scripts/version-upgrade.mjs`](../scripts/version-upgrade.mjs)，所有子命令支持 `--json`；退出码 `0` 成功、`1` 前置条件 / 证据拒绝、`2` 参数错误。
+
+| 命令 | 作用 | 前置条件 |
+| --- | --- | --- |
+| `status` | 各端当前版本 / runtime / 账本状态 / 可否路由 | — |
+| `detect` | 读取本机画像，把探测到的新版本登记为候选 | — |
+| `inspect` | 资源核对后 `candidate_unverified → resource-inspected` | 记录为 `candidate_unverified` |
+| `verify --surface S --app-version V [--runtime-version R] --evidence FILE` | 证据驱动验收，切 `live-verified` | 记录为 `resource-inspected`；证据校验通过 |
+| `promote --surface S --app-version V [--runtime-version R] [--write]` | 已验收版本切基线 / 同步清单（复用 `desktop:sync` 逻辑；缺省 dry-run） | 记录为 `live-verified` |
+| `rollback --surface S --app-version V [--backup FILE]` | 恢复旧同步清单备份并标记 `rolled_back` | 存在可用备份 |
+| `backups` | 列出桌面端可回滚的同步清单备份 | — |
+
+示例：
+
+```bash
+npm run versions:upgrade -- status --json
+npm run versions:upgrade -- detect --surface mac-client
+npm run versions:upgrade -- inspect --surface mac-client --app-version 2.41.17
+npm run versions:upgrade -- verify --surface mac-client --app-version 2.41.17 \
+  --runtime-version 3.50.8 --evidence ./verify-mac-2.41.17.json
+npm run versions:upgrade -- promote --surface mac-client --app-version 2.41.17 --write
+npm run versions:upgrade -- rollback --surface mac-client --app-version 2.41.17
+```
+
+### 7.4 验收证据（verify 必须证据驱动）
+
+`--evidence` 指向真机线上验收结果 JSON，约定字段：
+
+```json
+{
+  "ok": true,
+  "surface": "mac-client",
+  "appVersion": "2.41.17",
+  "runtimeVersion": "3.50.8",
+  "chromiumVersion": "147.0.7727.150",
+  "source": "live",
+  "note": "线上聊天返回 ok=true",
+  "verifiedAt": "2026-12-22T08:00:00.000Z"
+}
+```
+
+校验规则（任一不满足即拒绝、非零退出，绝不冒充 `live-verified`）：`ok === true`；`surface` 一致；`appVersion` 一致；证据 `runtimeVersion` 与目标版本一致（两者都非空时）。缺文件 / 损坏 / `ok=false` / 端或版本 / runtime 不一致分别对应 `evidence-missing`、`evidence-ok-false`、`evidence-surface-mismatch`、`evidence-app-version-mismatch`、`evidence-runtime-mismatch`。
+
+### 7.5 网关准入规则
+
+请求派单路径（`dispatch`）在版本解析附近做保守准入判断（`src/cloud/version-lifecycle.mjs` 的 `checkVersionAdmission`）：
+
+| 情形 | 结论 |
+| --- | --- |
+| 账本缺失 / 损坏 | 放行（`ledger-missing`，向后兼容） |
+| 账本存在但无该端 + 版本记录 | 放行（`record-unknown`，历史版本不破坏现有行为） |
+| 记录 `live-verified` | 放行 |
+| 记录 `candidate_unverified` / `resource-inspected` / `rolled_back` | 拒绝，错误码 `version_not_verified` |
+| 记录 runtime 与请求 runtime 不一致 | 拒绝，`runtime-mismatch` |
+
+开关：`DCD_VERSION_ADMISSION=off`（`0/false/no/disabled`）关闭准入判断，全部放行；默认开启。现有生产 `live-verified` 基线（如 Windows `2.40.20`、真机验收过的 Mac `2.41.14`）在账本无记录时按 `record-unknown` 放行，不受影响。
+
+### 7.6 回滚
+
+- 同步清单备份由 `desktop:sync --write` 在覆盖旧清单时自动保留：`samantha-hotupdate-<mac|windows>.json.bak-<UTC时间戳>`（`0600`）。
+- `rollback` 缺省取最新备份恢复到当前清单；`--backup FILE` 指定备份。恢复后账本记录标记 `rolled_back`，该版本不再自动路由。
+- 回滚后若要重新上线，需重新 `detect → inspect → verify` 走完闭环。
 
 ## 8. 本轮 Mac 2.41.16 实测结论
 

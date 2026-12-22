@@ -30,7 +30,8 @@
     "desktop:sync": "node scripts/desktop-sync-manifest.mjs",
     "versions:status": "node scripts/client-versions.mjs",
     "versions:history": "node scripts/client-versions.mjs history",
-    "versions:diff": "node scripts/client-versions.mjs diff"
+    "versions:diff": "node scripts/client-versions.mjs diff",
+    "versions:upgrade": "node scripts/version-upgrade.mjs"
   },
   "engines": {
     "node": ">=22"

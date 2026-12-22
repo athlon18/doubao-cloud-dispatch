@@ -19,7 +19,7 @@
 | [INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md](INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md) | 共享 `710022004` 风控通道事件复盘 | 理解风控熔断与通道级冷却 |
 | [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
 | [desktop-client-adapters.md](desktop-client-adapters.md) | **桌面客户端适配器（Windows / macOS）**：版本矩阵、surface/通道/接口映射、动态画像与同步清单、升级 Runbook、验证状态与未验证项 | 维护 Windows/Mac 官方客户端适配、升级客户端版本或排查桌面 Samantha 通道 |
-| [client-version-sensing.md](client-version-sensing.md) | **跨端客户端版本态势（iOS / Android / Windows / macOS）**：统一 version schema、四端采集口径、基线、漂移检测、`versions:status` / `check:version` 与管理后台概览 | 新客户端版本发布、版本漂移排查、更新基线或核对四端版本状态 |
+| [client-version-sensing.md](client-version-sensing.md) | **跨端客户端版本态势（iOS / Android / Windows / macOS）**：统一 version schema、四端采集口径、基线、漂移检测、`versions:status` / `check:version` 与管理后台概览；P3 升级验证闭环（生命周期账本、证据验收、准入与回滚，`versions:upgrade`） | 新客户端版本发布、版本漂移排查、更新基线、验收晋升或回滚版本 |
 
 ## 移动端文档的权威来源
 

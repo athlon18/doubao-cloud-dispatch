@@ -19,6 +19,8 @@
 - Android 升级预检工具：[`scripts/android-dynamic-upgrade.py`](scripts/android-dynamic-upgrade.py)，对比新 APK 元数据、`libmetasec_ml.so` 哈希与 dex 类闭包，按显式 offset/bootstrap 生成 `candidate_unverified` 私有 manifest 与报告（自动忽略过期 `native.entry`）；新增 `test/cloud-android-dynamic-upgrade.test.mjs`。
 - **桌面客户端适配器**：[`src/cloud/desktop-adapters.mjs`](src/cloud/desktop-adapters.mjs) 统一 Windows / macOS 官方客户端的 surface、channel、endpoint、transport 与版本画像；新增 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md)、[`scripts/desktop-client-inventory.mjs`](scripts/desktop-client-inventory.mjs)（`npm run desktop:inventory`）与 `test/cloud-desktop-adapters.test.mjs`。
 - 管理后台概览新增「桌面客户端适配器」面板（`src/admin/desktop-adapters-ui.js`，由 `/admin` 注入并调用概览接口）；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
+- **升级验证闭环（P3）**：新增 [`src/cloud/version-lifecycle.mjs`](src/cloud/version-lifecycle.mjs)（状态机 `candidate_unverified → resource-inspected → live-verified`（+ `rolled_back`），账本持久化到配置目录 `client-version-lifecycle.json`，原子写、损坏容错，只存公开元数据）；新增 [`scripts/version-upgrade.mjs`](scripts/version-upgrade.mjs)（`npm run versions:upgrade`：`status / detect / inspect / verify / promote / rollback / backups`，`--json` 与非零退出码）。`verify` 必须携带真机验收证据（`ok=true` 且端 / 版本 / runtime 一致），缺证据或不匹配一律拒绝；`promote` 仅 `live-verified` 可切同步清单（复用 `desktop:sync`）；`rollback` 恢复旧清单备份并标记 `rolled_back`。
+- 新增 [`test/cloud-version-lifecycle.test.mjs`](test/cloud-version-lifecycle.test.mjs)：覆盖状态机流转、无证据 / 版本不匹配拒绝、promote 前置条件、备份回滚、准入放行与拒绝、账本损坏容错、自动登记与敏感字段隔离。
 
 ### Changed
 
@@ -34,10 +36,15 @@
 - `channels.mjs` 将 `windows-client` 映射到 `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`）；未绑定身份的传统 `desktop` profile 仍走 `desktop:work`。
 - Mac 静态兜底基线更新为 `3.50.7`（2026-12-21 晚些时候 hot_fix/gecko 热更新实测版本）；Windows 静态基线保持 `2.40.20 / 3.50.3`。
 - `detectVersionDrift` 改为按端计算期望 runtime / 画像，避免 Windows 账号被 Mac 清单误判。
+- 派单路径（`dispatch.mjs`）接入版本生命周期准入：账本中未达 `live-verified` 的版本拒绝自动路由（错误码 `version_not_verified`）；无账本 / 未知历史版本 / 开关关闭（`DCD_VERSION_ADMISSION=off`）时保持现有行为，生产已验收基线不受影响。
+- 版本采集总览（`getClientVersionOverview`）探测到漂移 / 未验收新版本时自动登记 `candidate_unverified` 并留事件。
 - 两端桌面适配器验证等级更新为 `live-verified`：Windows 2.40.20 / runtime 3.50.3 用 Windows 3080 官方客户端真实 Profile Cookie 与设备标识完成 `/samantha/chat/completion` 线上验收（`ok=true`、文本“正常”、来源 `hot-update`）；Mac 2.41.14 / runtime 3.50.7 用 MacBook Pro 官方客户端真实 Cookie 与设备标识完成线上验收（`hot-update` 自动解析成功）。管理后台徽标显示“实机验证通过”；文档补充真机验收记录与“未做官方抓包逐字节比对 / Windows 账号未导入生产网关账号池”的诚实边界。
 
 ### Verification
 
+- `node --test test/cloud-version-lifecycle.test.mjs`（13 项全过：状态机 / 证据拒绝 / 晋升前置 / 回滚 / 准入 / 容错 / CLI 全链路）
+- `npm test`（全量 283 项，含新增生命周期 13 项与既有 270 项；本机若 gecko 热更新到未登记 runtime，`cloud-samantha` 协议解析用例可能出现环境性偏差，该偏差在基线提交 `e7588a5` 上同样复现，非 P3 回归）
+- `npm run check:legacy`（clean）
 - `node --test test/cloud-client-versions.test.mjs`
 - `npm test`（本轮 Mac 2.41.16 版本态势迭代后全量 **270/270 通过**，含新增 `cloud-client-versions` 7 项与既有 263 项）
 - `npm run versions:status`（本机 2026-12-22：mac-client 探测到 2.41.16 / runtime 3.50.7 `hot-update` / 0 drift / `candidate_unverified`（resource-inspected）；其余三端 baseline）

@@ -17,6 +17,7 @@ import {
 import { readMacInstallInfo, readWindowsInstallInfo } from './desktop-install-info.mjs';
 import { IOS_GRACE_VERSION } from './ios-grace.mjs';
 import { diffClientVersionProtocols } from './client-version-protocol.mjs';
+import { registerCandidate, CANDIDATE_UNVERIFIED } from './version-lifecycle.mjs';
 
 export const CLIENT_VERSION_SCHEMA = 'dcd.client-version/v1';
 export const CLIENT_VERSION_OVERVIEW_SCHEMA = 'dcd.client-versions/v1';
@@ -432,6 +433,13 @@ export function getClientVersionOverview({ env = process.env, nowMs = Date.now()
     .filter(Boolean);
   const list = [...new Set(requested.length ? requested : CLIENT_VERSION_SURFACES)];
   const snapshots = list.map((surface) => getClientVersion(surface, { env, nowMs })).filter(Boolean);
+  // P3：采集器探测到新版本（漂移 / 基线未验收）时自动登记为 candidate_unverified 并留事件；
+  // 账本不可写不阻断态势采集。
+  for (const s of snapshots) {
+    if (s.detected && s.compatibility === CANDIDATE_UNVERIFIED) {
+      try { registerCandidate(s, { env, nowMs, source: 'overview' }); } catch { /* 账本不可写时忽略 */ }
+    }
+  }
   const drifts = [];
   for (const s of snapshots) {
     for (const f of s.drift?.fields || []) {

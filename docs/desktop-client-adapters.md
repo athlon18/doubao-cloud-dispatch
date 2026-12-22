@@ -145,6 +145,22 @@ npm run desktop:sync -- --surface windows-client \
 - `--write` 仅在版本画像实际变化时落盘；已有目标文件会先备份为 `samantha-hotupdate-<surface>.json.bak-<UTC时间戳>`（`0600`），再原子替换目标文件（`0600`）。
 - 写入后按第 6 节第 4–6 步重启网关、回填账号身份、跑 `npm run check:version` 与线上验收。
 
+### 4.4 升级验证闭环（P3）
+
+桌面端新版本上线走 `candidate_unverified → resource-inspected → live-verified` 闭环，未验收版本不自动路由：
+
+```bash
+npm run versions:upgrade -- detect --surface mac-client      # 登记候选
+npm run versions:upgrade -- inspect --surface mac-client --app-version <新版本>
+npm run versions:upgrade -- verify --surface mac-client --app-version <新版本> \
+  --runtime-version <runtime> --evidence ./verify-<版本>.json   # 真机证据验收
+npm run versions:upgrade -- promote --surface mac-client --app-version <新版本> --write
+npm run versions:upgrade -- rollback --surface mac-client --app-version <新版本>  # 回滚旧清单
+```
+
+- `verify` 必须携带真机验收证据（`ok=true` 且端 / 版本 / runtime 一致），缺证据或不匹配拒绝晋升；`promote` 仅 `live-verified` 可写同步清单；`rollback` 恢复 4.3 保留的 `.bak-<时间戳>` 备份。
+- 准入细节、账本结构与开关（`DCD_VERSION_ADMISSION`）见 [`client-version-sensing.md`](client-version-sensing.md) 第 7 节。
+
 ## 5. 兼容边界与未验证项（诚实清单）
 
 1. **未做官方客户端抓包逐字节比对**：当前两端都已用真实客户端登录态 + 真实设备标识完成线上请求验收，但没有对官方客户端发出的请求做 MITM 抓包；Header 顺序、Cookie 顺序、未显式列出的可选字段等字节级细节不宣称完全一致。若上游后续收紧校验，应以真实抓包补齐差异。
