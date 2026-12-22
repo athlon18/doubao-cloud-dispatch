@@ -36,6 +36,7 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: '',
     legacyEndpoint: '',
     legacySigning: '',
+    // Mac 2.41.16 于 2026-12-22 用真实客户端登录态完成线上实发验收（runtime 3.50.7 与热更新 3.51.0 均通过）。
     verification: 'live-verified',
   }),
 });
@@ -64,8 +65,11 @@ function adapterView(surface, { env = process.env, nowMs = Date.now() } = {}) {
   const localBuild = (local?.pcVersion || local?.bundledRuntimeVersion || local?.hotUpdateRuntimeVersion)
     ? {
         pcVersion: local.pcVersion || '',
+        build: local.build || '',
         bundledRuntimeVersion: local.bundledRuntimeVersion || '',
         hotUpdateRuntimeVersion: local.hotUpdateRuntimeVersion || '',
+        chromiumVersion: local.chromiumVersion || '',
+        versionSource: local.versionSource || '',
       }
     : null;
   return {

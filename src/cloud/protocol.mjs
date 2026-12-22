@@ -29,7 +29,7 @@ export const DEFAULTS = {
   pcVersion: '2.40.20',
   chromiumVersion: '147.0.7727.149',
   runtimeVersion: '3.50.3',
-  desktopMacRuntimeVersion: '3.50.7',
+  desktopMacRuntimeVersion: '3.51.0',
   desktopMacChannel: 'mac_official',
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
@@ -356,7 +356,7 @@ export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };
 //   - 不追加 a_bogus：按实机抓包请求复现当前 Mac 2.41.14 的普通聊天形态。
 // ---------------------------------------------------------------------------
 export const SAMANTHA_DEFAULTS = {
-  runtimeVersion: '3.50.7',
+  runtimeVersion: '3.51.0',
   contentText: 2001,
   messageFrom: 5,
   launchStage: 1,

@@ -1,6 +1,8 @@
 # 桌面客户端适配器（Windows / macOS）
 
-> 状态：实现、线上部署与真机验收已更新（2026-12-21，桌面端适配器迭代轮）。Windows 2.40.20 / runtime 3.50.3 与 macOS 2.41.14 / runtime 3.50.7 均已完成**真实官方客户端登录态 + 真实设备标识**的 Samantha 线上聊天验收（HTTP 200、`ok=true`、输出“正常”）。
+> 状态：实现、线上部署与真机验收已更新（2026-12-21，桌面端适配器迭代轮）。Windows 2.40.20 / runtime 3.50.3 已完成**真实官方客户端登录态 + 真实设备标识**的 Samantha 线上聊天验收（HTTP 200、`ok=true`、输出“正常”）。
+>
+> 2026-12-22 更新：macOS 客户端已升级到 **2.41.16**（manifest=2.41.16、Chromium 147.0.7727.149、内置 runtime 3.50.7）；同一会话内 gecko 热更新把 runtime 推到 **3.51.0**（`hot_fix/2.41.16/.../1.0.13.352` 同为 3.51.0）。2.41.16 的 **3.50.7 与 3.51.0 均已用真实客户端登录态完成线上实发验收**（`ok=true`、`正常`、`transport=samantha`），Mac 验证等级更新为 `live-verified`（2026-12-22）。跨端版本对象、四端采集口径与漂移检测见 [`client-version-sensing.md`](client-version-sensing.md)。
 
 本文档说明 `doubao-cloud-dispatch` 如何把 **Windows 官方客户端** 与 **macOS 官方客户端** 统一抽象为可版本迭代、可热更新元数据驱动的桌面适配器，并记录当前版本证据、升级流程、兼容边界与未验证项。
 
@@ -9,27 +11,27 @@
 - **目标**：同一个账号池网关在不改业务代码的前提下，按账号绑定的登录端（`surface`）选择正确的客户端身份、通道、普通聊天协议接口与版本画像；新客户端发布或热更新 `<runtime>` 变化时，优先通过版本元数据与同步清单完成迁移。
 - **覆盖对象**：
   - `windows-client`：豆包 Windows 官方客户端（当前主机核对版本 `2.40.20`）。
-  - `mac-client`：豆包 macOS 官方客户端（`Doubao 2.app`，当前核对版本 `2.41.14`）。
-- **不在范围**：网页版（`web-*`）、旧 `desktop` legacy 工作模式（无独立账号身份时仍保留现有 `/chat/completion` + `a_bogus` 路径）、移动端 iOS/Android（见 [`mobile-offline-overview.md`](mobile-offline-overview.md)）。
+  - `mac-client`：豆包 macOS 官方客户端（`Doubao 2.app`，当前核对版本 `2.41.16`，2026-12-22 更新）。
+- **不在范围**：网页版（`web-*`）、旧 `desktop` legacy 工作模式（无独立账号身份时仍保留现有 `/chat/completion` + `a_bogus` 路径）、移动端 iOS/Android（见 [`mobile-offline-overview.md`](mobile-offline-overview.md)；跨端版本态势见 [`client-version-sensing.md`](client-version-sensing.md)）。
 
-## 2. 当前版本矩阵（2026-12-21 核对）
+## 2. 当前版本矩阵（2026-12-22 核对）
 
 | 项目 | Windows 官方客户端 | macOS 官方客户端 |
 | --- | --- | --- |
 | 登录端 `surface` | `windows-client` | `mac-client` |
 | 账号 profile | `desktop` | `mac` |
-| 安装版本 `pc_version` | `2.40.20` | `2.41.14`（`/Applications/Doubao 2.app`；另有旧 `Doubao.app 2.38.30` 不作为主来源） |
+| 安装版本 `pc_version` | `2.40.20` | `2.41.16`（`/Applications/Doubao 2.app`；另有旧 `Doubao.app 2.38.30` 不作为主来源） |
 | 内核 `chromium_version` | `147.0.7727.149` | `147.0.7727.149` |
-| 安装包内置 entry-main runtime | `3.49.14` | `3.50.6` |
-| 热更新 entry-main runtime（核对时） | `3.50.3` | `3.50.7` |
-| 热更新包 manifest version（核对时） | `1.0.12.5243` | `1.0.12.9127`（hot_fix 与 gecko 同版本） |
+| 安装包内置 entry-main runtime | `3.49.14` | `3.50.7` |
+| 热更新 entry-main runtime（核对时） | `3.50.3` | `3.51.0`（2026-12-22 15:17 gecko 热更新；内置仍为 `3.50.7`） |
+| 热更新包 manifest version（核对时） | `1.0.12.5243` | `1.0.13.352`（`hot_fix/2.41.16/desktop2_web_resource`，runtime `3.51.0`） |
 | 默认 `channel` 基线 | `win`（已被真机身份线上请求接受；官方客户端逐字节抓包待补） | `mac_official` |
-| 客户端 UA 基线 | `... Windows NT 10.0 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.40.20` | `... Macintosh; Intel Mac OS X 10_15_7 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14` |
+| 客户端 UA 基线 | `... Windows NT 10.0 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.40.20` | `... Macintosh; Intel Mac OS X 10_15_7 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.16` |
 | 普通聊天通道 / transport | `win:samantha` / `samantha` | `mac:samantha` / `samantha` |
 | 普通聊天接口 | `POST /samantha/chat/completion` | `POST /samantha/chat/completion` |
 | 普通聊天签名 | 不追加 `a_bogus`（与 Samantha 页面请求一致） | 不追加 `a_bogus`（实机抓包请求） |
 | 传统 legacy 路径（未绑定身份的 `profile=desktop`） | `desktop:work` → `POST /chat/completion` + `a_bogus` | 不适用 |
-| 当前验证等级 | `live-verified`（2026-12-21 真实客户端登录态 + 设备标识线上验收） | `live-verified`（2026-12-21 真实客户端登录态 + 设备标识线上验收，runtime 由 hot_fix 资源自动解析） |
+| 当前验证等级 | `live-verified`（2026-12-21 真实客户端登录态 + 设备标识线上验收） | `live-verified`（2026-12-22 真实客户端登录态线上验收：`2.41.16 / 3.50.7` 与 `2.41.16 / 3.51.0` 均通过） |
 
 ### 2.1 资源证据（只读）
 
@@ -40,8 +42,9 @@
   - `User Data\\gecko_cache\\...\\desktop2_web_resource\\..._unzip\\cn\\apps\\entry-main\\main.js`：`web_package_version:"3.50.3"`、`runtime_version:()=>"3.50.3"`；同目录 `manifest.json` 的更新包 version 为 `1.0.12.5243`。
   - 客户端资源中存在 `/samantha/chat/completion`（`local_webcontents\\extensions\\ai-views\\static\\js\\*.js`、`local_webcontents\\biz\\ahalets\\doubao\\worklet\\doubao_omni_sdk_main.js` 等）与 `/chat/completion` 路由表；entry-main 中构造 `samantha_web:1`、`use-olympus-account:1`、`client_platform:pc_client`、`pc_version/doubao_pc_version`、`runtime_version`、`chromium_version`、`channel`、`fp=verify_<device_id>` 等公共参数。
 - **macOS（`/Applications/Doubao 2.app` 与 `~/Library/Application Support/Doubao`）**
-  - App 版本 `2.41.14`；内置 `.../Doubao Browser Framework.framework/Versions/147.0.7727.149/Resources/local_webcontents/apps/entry-main/main.js` 为 `3.50.6`。
-  - `hot_fix/2.41.14/desktop2_web_resource/1.0.12.9127/apps/entry-main/main.js` 与 `gecko_cache/.../desktop2_web_resource/..._unzip/cn/apps/entry-main/main.js` 已更新到 `3.50.7`；对应 `apps/env.json` 的 `ScmProductionVersion=1.0.10.5503`。
+  - App 版本 `2.41.16`（`Contents/Resources/manifest.json`，commitId `e6b3fe72…`）；内置 `.../Doubao Browser Framework.framework/Versions/147.0.7727.149/Resources/local_webcontents/apps/entry-main/main.js` 为 `3.50.7`。
+  - 2026-12-22 15:17 `gecko_cache/.../desktop2_web_resource/7721982768682385417_unzip/cn/apps/entry-main/main.js` 热更新到 `3.51.0`；`hot_fix/2.41.16/desktop2_web_resource/1.0.13.352/apps/entry-main/main.js` 同为 `3.51.0`。
+  - 2.41.14 时期证据（历史）：内置 `3.50.6`，`hot_fix/2.41.14/.../1.0.12.9127` 与 gecko 为 `3.50.7`。
   - 旧 `flow_web_entries` 的 `2.22.3` 仍只作为 legacy 兜底，不承载当前 `chrome://doubao-chat/chat` worklet。
 
 > 以上证据来自只读文件检查；具体绝对路径随安装目录与用户 Profile 变化，代码按候选路径自动发现，不写死本机路径。
@@ -60,7 +63,10 @@
 
 补充说明：
 
-- 上述验收证明：当前两端的安装版本、runtime 3.50.3 / 3.50.7、`channel`、UA 与 `freshClientIdentity` 生成的设备口径能被线上 `/samantha/chat/completion` 接受并返回正常文本；不是仅做静态资源核对。
+- 2026-12-22 Mac 2.41.16 复验（同一方法，真实客户端登录态 + 设备标识）：
+  - `2.41.16 / runtime 3.50.7`（gecko 热更新前）：HTTP 200、`ok=true`、文本 `正常`、`transport=samantha`、约 1640ms；
+  - `2.41.16 / runtime 3.51.0`（15:17 gecko 热更新后）：HTTP 200、`ok=true`、文本 `正常`、`transport=samantha`、约 1413ms，identity 与 query 的 `runtime_version` 均为 `3.51.0`。取证：`../new-chat-22/mac_24116_3507_live_result.json`、`../new-chat-22/mac_24116_35100_live_result.json`。
+- 上述验收证明：当前两端的安装版本、runtime 3.50.3 / 3.50.7 / 3.51.0、`channel`、UA 与 `freshClientIdentity` 生成的设备口径能被线上 `/samantha/chat/completion` 接受并返回正常文本；不是仅做静态资源核对。
 - Windows 与 macOS 的验收均使用**官方客户端本机真实登录态与真实设备标识**，但并非对官方客户端网络流量做 MITM 抓包，因此不宣称 Header 顺序、未显式字段等逐字节完全一致（见第 5 节）。
 - 贾维斯生产网关（`/data/opt/doubao-cloud-dispatch`）已合并桌面适配器分支并部署：Mac/Windows 按端清单分别为 `3.50.7` / `3.50.3`，3 个 Mac 账号身份已回填 `2.41.14 / 3.50.7`，`check:version` 为 `0 drift`，部署目录定向测试 `46/46` 通过；后续含 QR 回归测试 `49/49` 通过。
 - 生产网关 Mac 账号池复测：共享出口下的 Mac 账号曾遇到上游 `710022004`（`rate limited ... semantic_reasoning`），冷却后重试 `acc_2ec16ff390` 成功返回 `ok=true`、文本“正常”、`transport=samantha`、runtime `3.50.7` 来源 `hot-update`、`localConversationId` 存在，约 1.87 秒。说明 `710022004` 属于账号/出口侧临时风控可用性问题，冷却后可恢复，与适配器请求形态无关；Windows 账号尚未导入生产网关账号池，避免跨主机明文搬运 Cookie。
@@ -104,7 +110,7 @@
    - Mac：`gecko_cache/.../desktop2_web_resource` → `hot_fix/<pcVersion>/desktop2_web_resource` → 安装包内置 `local_webcontents`（默认扫描 `/Applications`，可用 `DCD_MAC_APP_DIR` 覆盖）→ 旧 `flow_web_entries`；
    - Windows：`gecko_cache/.../desktop2_web_resource` → 安装包内置 `Application/app/local_webcontents` → 旧 `flow_web_entries`；
 6. 账号身份上记录的 `samanthaRuntimeVersion`；
-7. 按端静态兜底：Mac `3.50.7`，Windows `3.50.3`。
+7. 按端静态兜底：Mac `3.51.0`，Windows `3.50.3`。
 
 ### 4.2 同步清单 schema（占位符示例）
 
@@ -143,13 +149,29 @@ npm run desktop:sync -- --surface windows-client \
 - `--write` 仅在版本画像实际变化时落盘；已有目标文件会先备份为 `samantha-hotupdate-<surface>.json.bak-<UTC时间戳>`（`0600`），再原子替换目标文件（`0600`）。
 - 写入后按第 6 节第 4–6 步重启网关、回填账号身份、跑 `npm run check:version` 与线上验收。
 
+### 4.4 升级验证闭环（P3）
+
+桌面端新版本上线走 `candidate_unverified → resource-inspected → live-verified` 闭环，未验收版本不自动路由：
+
+```bash
+npm run versions:upgrade -- detect --surface mac-client      # 登记候选
+npm run versions:upgrade -- inspect --surface mac-client --app-version <新版本>
+npm run versions:upgrade -- verify --surface mac-client --app-version <新版本> \
+  --runtime-version <runtime> --evidence ./verify-<版本>.json   # 真机证据验收
+npm run versions:upgrade -- promote --surface mac-client --app-version <新版本> --write
+npm run versions:upgrade -- rollback --surface mac-client --app-version <新版本>  # 回滚旧清单
+```
+
+- `verify` 必须携带真机验收证据（`ok=true` 且端 / 版本 / runtime 一致），缺证据或不匹配拒绝晋升；`promote` 仅 `live-verified` 可写同步清单；`rollback` 恢复 4.3 保留的 `.bak-<时间戳>` 备份。
+- 准入细节、账本结构与开关（`DCD_VERSION_ADMISSION`）见 [`client-version-sensing.md`](client-version-sensing.md) 第 7 节。
+
 ## 5. 兼容边界与未验证项（诚实清单）
 
 1. **未做官方客户端抓包逐字节比对**：当前两端都已用真实客户端登录态 + 真实设备标识完成线上请求验收，但没有对官方客户端发出的请求做 MITM 抓包；Header 顺序、Cookie 顺序、未显式列出的可选字段等字节级细节不宣称完全一致。若上游后续收紧校验，应以真实抓包补齐差异。
 2. **Windows `channel` 运行值仍建议抓包复核**：`channel=win` 已随真实 Windows 客户端身份被线上接口接受并成功返回；但尚未从运行中的 Windows 官方客户端页面日志/抓包直接确认宿主 `buildChannel` 的实际取值。
 3. **query 字段残余差异**：当前 Samantha query 复用与 Mac 对齐的公共字段集合（含 `tea_uuid`、`web_tab_id`）；Windows 3.50.3 资源的 `getCommonParams` 片段未显式列出这两个字段，可能由上层 Flow API/请求管线追加。真实 Windows 抓包字节级比对前，不宣称逐字段完全一致。
 4. **签名边界**：Samantha 普通聊天不追加 `a_bogus`；传统 `desktop:work` 仍使用 `bdms` `a_bogus`。Windows 官方身份默认不再进入 legacy 工作模式；若上游需要新的签名/风控头，以实机抓包为准另开适配项。
-5. **动态版本仍以清单与资源为准**：Mac `3.50.7` 与 Windows `3.50.3` 已通过真实线上请求验证；客户端再次热更新后，必须按第 6 节 Runbook 更新按端清单或重启让资源自动发现生效，并重新跑 `check:version` 与线上验收。静态兜底只用于资源缺失时的保守回退，不代表最新线上版本。
+5. **动态版本仍以清单与资源为准**：Mac `2.41.16 / 3.51.0`（及内置 `3.50.7`）与 Windows `2.40.20 / 3.50.3` 已通过真实线上请求验证；客户端再次热更新后，必须按第 6 节 Runbook 更新按端清单或重启让资源自动发现生效，并重新跑 `check:version` 与线上验收。静态兜底只用于资源缺失时的保守回退，不代表最新线上版本。
 6. **多账号/多端共存**：同一网关同时挂 Mac 与 Windows 账号时，必须分别维护按端清单；不要把 Mac 的 `samantha-hotupdate.json` 复制成 Windows 清单，也不要把同一套 Cookie 在不同 `surface` 间复用。
 7. **生产账号池的可用性与导入边界**：真机直连验收通过不等于生产网关账号池随时可用；共享出口下的账号可能被上游临时限流/风控（如 `710022004`），需要冷却、换账号或独立出口（Mac 账号已实测冷却后恢复成功）。Windows 真机账号目前未导入贾维斯账号池；导入前应设计安全导入流程（私有文件 `0600`、不跨公共通道传递），并避免与已有账号重复绑定导致设备冲突。
 

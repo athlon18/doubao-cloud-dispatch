@@ -12,6 +12,8 @@ import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createQrLoginManager } from '../cloud/qr-login.mjs';
 import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
 import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
+import { getClientVersionOverview } from '../cloud/client-versions.mjs';
+import { getVersionTimeline, queryVersionHistory } from '../cloud/client-version-history.mjs';
 import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
 import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 
@@ -565,6 +567,7 @@ export function createAdminHandler({
         const bound = getBoundConfig ? getBoundConfig() : live;
         const availability = summarizeAccountAvailability(store);
         const activeCooldowns = rateLimitEntries(store).filter((x) => x.active).length;
+        const clientVersionsOverview = getClientVersionOverview({ env: process.env });
         return sendJson(res, 200, {
           ok: true,
           version: packageVersion(),
@@ -576,7 +579,20 @@ export function createAdminHandler({
           stats: getStats ? getStats().snapshot() : {},
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),
+          clientVersions: clientVersionsOverview,
+          clientVersionTimeline: getVersionTimeline({
+            env: process.env,
+            configDir: store.configDir,
+            accounts: accountList,
+            snapshots: clientVersionsOverview.surfaces,
+          }),
         }), true;
+      }
+
+      if (req.method === 'GET' && sub === '/client-versions/history') {
+        const surface = url?.searchParams?.get('surface') || '';
+        const limit = Number(url?.searchParams?.get('limit')) || 50;
+        return sendJson(res, 200, { ok: true, events: queryVersionHistory({ env: process.env, configDir: store.configDir, surface, limit }) }), true;
       }
 
       if (req.method === 'GET' && sub === '/config') {

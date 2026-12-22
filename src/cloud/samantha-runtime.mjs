@@ -1,8 +1,10 @@
 // samantha 普通聊天通道的 runtime_version / web_tab_id 解析。
 //
-// 2026-12-21 官方桌面客户端实机资源核对结论：
-//   - Mac 2.41.14：内置 local_webcontents/apps/entry-main/main.js 为 3.50.6；
-//     hot_fix/2.41.14 与 gecko_cache 的 desktop2_web_resource（1.0.12.9127）已热更新到 3.50.7。
+// 2026-12-22 官方桌面客户端实机资源核对结论：
+//   - Mac 2.41.16：`Doubao 2.app/Contents/Resources/manifest.json` 为 2.41.16，内置 local_webcontents
+//     entry-main 为 3.50.7；2026-12-22 15:17 gecko 热更新到 3.51.0，hot_fix/2.41.16 也为 3.51.0；
+//     3.50.7 与 3.51.0 均完成线上实发验收。
+//   - Mac 2.41.14 历史基线：内置 entry-main 3.50.6，hot_fix/gecko 热更新到 3.50.7。
 //   - Windows 2.40.20：内置入口 runtime 3.49.14；gecko_cache 的 desktop2_web_resource
 //     （1.0.12.5243）热更新到 3.50.3。
 //   - 两个平台的普通聊天入口均由 entry-main worklet 承载；版本画像不再只针对 Mac。
@@ -17,15 +19,16 @@
 //   3) 配置目录同步副本：samantha-hotupdate-<surface>.json（通用旧文件只兼容 Mac）
 //   4) 本机官方客户端入口：Mac local_webcontents / hot_fix / gecko，Windows local_webcontents / gecko
 //   5) 账号身份上记录的 samanthaRuntimeVersion
-//   6) 按 surface 的静态兜底基线（Mac 3.50.7，Windows 3.50.3）
+//   6) 按 surface 的静态兜底基线（Mac 3.51.0，Windows 3.50.3）
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readMacInstallInfo, readWindowsInstallInfo } from './desktop-install-info.mjs';
 
-export const SAMANTHA_RUNTIME_FALLBACK = '3.50.7';
+export const SAMANTHA_RUNTIME_FALLBACK = '3.51.0';
 export const SAMANTHA_RUNTIME_FALLBACKS = Object.freeze({
-  'mac-client': '3.50.7',
+  'mac-client': '3.51.0',
   'windows-client': '3.50.3',
 });
 const VERSION_RE = /^\d{1,3}\.\d{1,2}\.\d{1,5}(?:\.\d{1,5})?$/;
@@ -275,39 +278,14 @@ export function readHotUpdateRuntimeVersion(env = process.env, nowMs = Date.now(
   return readHotUpdateRuntimeVersionInfo(env, nowMs, opts).version;
 }
 
-function highestSemver(values) {
-  const clean = values.map(cleanVersion).filter(Boolean);
-  if (!clean.length) return '';
-  const cmp = (a, b) => {
-    const pa = a.split('.').map(Number);
-    const pb = b.split('.').map(Number);
-    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-      const d = (pa[i] || 0) - (pb[i] || 0);
-      if (d) return d;
-    }
-    return 0;
-  };
-  return clean.sort(cmp).pop();
-}
-
 function readLocalDesktopBuildInfo(env = process.env, surface = 'mac-client') {
   const normalized = normalizeSurface(surface);
   const home = env.HOME || env.USERPROFILE || os.homedir();
   const entries = candidateManifests(env, normalized);
-  let pcVersion = '';
-  if (normalized === 'windows-client') {
-    const manifest = path.join(windowsLocalAppData(env, home), 'Doubao', 'Application', 'app', 'manifest.json');
-    try {
-      const payload = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-      pcVersion = cleanVersion(payload?.version);
-    } catch { /* ignore */ }
-  } else {
-    const hotFixRoot = path.join(home, 'Library', 'Application Support', 'Doubao', 'hot_fix');
-    try {
-      const versions = fs.readdirSync(hotFixRoot, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
-      pcVersion = highestSemver(versions);
-    } catch { /* ignore */ }
-  }
+  const install = normalized === 'windows-client'
+    ? readWindowsInstallInfo(env, home)
+    : readMacInstallInfo(env);
+  const pcVersion = cleanVersion(install.appVersion);
   const appEntry = entries.find((e) => e.source === 'app');
   const bundledRuntimeVersion = appEntry
     ? pickHotUpdateVersion(appEntry.file, { surface: normalized, unscopedJsonAllowed: true })
@@ -319,8 +297,15 @@ function readLocalDesktopBuildInfo(env = process.env, surface = 'mac-client') {
   return {
     surface: normalized,
     pcVersion: pcVersion || '',
+    build: cleanVersion(install.build) || '',
+    commitId: install.commitId || '',
+    appChannel: install.appChannel || '',
+    versionSource: install.versionSource || '',
     bundledRuntimeVersion: bundledRuntimeVersion || '',
     hotUpdateRuntimeVersion: hotUpdateRuntimeVersion || '',
+    hotUpdateSource: hotEntry?.source || '',
+    bundledSource: appEntry?.source || '',
+    chromiumVersion: cleanVersion(install.chromiumVersion) || '',
     resourcePath: (hotEntry && hotEntry.file) || (appEntry && appEntry.file) || '',
   };
 }
@@ -363,7 +348,7 @@ export function readSamanthaVersionProfile(env = process.env, nowMs = Date.now()
       profile = {
         runtimeVersion: runtimeVersion || '',
         pcVersion: local.pcVersion || '',
-        chromiumVersion: '',
+        chromiumVersion: local.chromiumVersion || '',
         channel: '',
         userAgent: '',
         path: local.resourcePath || '',
