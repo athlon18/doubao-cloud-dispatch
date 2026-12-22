@@ -8,10 +8,10 @@ import { clearSamanthaRuntimeCache, readSamanthaVersionProfile } from '../src/cl
 import { detectVersionDrift } from '../src/cloud/version-drift.mjs';
 import { buildSamanthaQuery, buildSamanthaHeaders } from '../src/cloud/protocol.mjs';
 
-test('版本漂移检测：对齐的 Mac 2.41.16 身份 + 3.50.7 热更新清单为 0 drift', () => {
+test('版本漂移检测：对齐的 Mac 2.41.16 身份 + 3.51.0 热更新清单为 0 drift', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-drift-clean-'));
   const manifest = path.join(dir, 'samantha-hotupdate.json');
-  fs.writeFileSync(manifest, JSON.stringify({ runtime_version: '3.50.7', pc_version: '2.41.16' }));
+  fs.writeFileSync(manifest, JSON.stringify({ runtime_version: '3.51.0', pc_version: '2.41.16' }));
   const identity = freshClientIdentity('mac-client');
   const env = { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   const res = detectVersionDrift({ accounts: [{ id: 'acc_clean', label: 'Mac', identity }], env });
@@ -19,7 +19,7 @@ test('版本漂移检测：对齐的 Mac 2.41.16 身份 + 3.50.7 热更新清单
   assert.equal(res.ok, true);
   assert.equal(res.accountsChecked, 1);
   assert.equal(res.drifts.length, 0);
-  assert.equal(res.runtime.version, '3.50.7');
+  assert.equal(res.runtime.version, '3.51.0');
   assert.equal(res.runtime.source, 'hot-update');
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -27,7 +27,7 @@ test('版本漂移检测：对齐的 Mac 2.41.16 身份 + 3.50.7 热更新清单
 test('版本漂移检测：旧 2.40.20/3.49.14/channel/tea_uuid=iid 全部标红', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-drift-old-'));
   const manifest = path.join(dir, 'samantha-hotupdate.json');
-  fs.writeFileSync(manifest, JSON.stringify({ runtime_version: '3.50.7' }));
+  fs.writeFileSync(manifest, JSON.stringify({ runtime_version: '3.51.0' }));
   const base = freshClientIdentity('mac-client');
   const legacy = {
     ...base,

@@ -9,9 +9,10 @@ export const WINDOWS_PC_VERSION = '2.40.20';
 export const MAC_PC_VERSION = '2.41.16';
 export const WINDOWS_CHROMIUM_VERSION = '147.0.7727.149';
 export const MAC_CHROMIUM_VERSION = '147.0.7727.149';
-// 2026-12-22 官方 Mac 2.41.16 安装包已核对：manifest.json=2.41.16、内置 worklet=3.50.7、
-// Chromium=147.0.7727.149；UA 仍为 Chrome/147.0.0.0 reduced major 形态 + SamanthaDoubao/2.41.16。
-// 2.41.16 的 Samantha 线上实发验收尚未完成，验证等级见 client-versions.mjs 基线（resource-inspected）。
+// 2026-12-22 官方 Mac 2.41.16 已线上实发验收通过：安装包 manifest.json=2.41.16、内置 worklet=3.50.7，
+// gecko 热更新 runtime=3.51.0（3.50.7 与 3.51.0 均实发通过）；Chromium=147.0.7727.149；
+// UA 仍为 Chrome/147.0.0.0 reduced major 形态 + SamanthaDoubao/2.41.16。
+// 验证等级见 client-versions.mjs 基线（live-verified，2026-12-22）。
 export const DEFAULT_UA =
   `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/${WINDOWS_PC_VERSION}`;
 export const MAC_UA =
@@ -20,7 +21,7 @@ export const CLIENT_VERSION_DEFAULTS = Object.freeze({
   mac: Object.freeze({
     pcVersion: MAC_PC_VERSION,
     chromiumVersion: MAC_CHROMIUM_VERSION,
-    runtimeVersion: '3.50.7',
+    runtimeVersion: '3.51.0',
     channel: 'mac_official',
     userAgent: MAC_UA,
   }),

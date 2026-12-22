@@ -36,9 +36,8 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: '',
     legacyEndpoint: '',
     legacySigning: '',
-    // 2.41.16 仅完成安装包/资源核对（manifest=2.41.16、runtime=3.50.7、Chromium 147.0.7727.149）；
-    // 2.41.16 线上实发验收尚未完成，最近一次真机验收是 2.41.14（2026-12-21）。
-    verification: 'resource-inspected',
+    // Mac 2.41.16 于 2026-12-22 用真实客户端登录态完成线上实发验收（runtime 3.50.7 与热更新 3.51.0 均通过）。
+    verification: 'live-verified',
   }),
 });
 

@@ -228,7 +228,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.match(href, /[?&]fp=verify_\d{16}/);
       assert.match(href, /[?&]samantha_web=1/);
       assert.match(href, /[?&]pc_version=2\.41\.16/);
-      assert.match(href, /[?&]runtime_version=3\.50\.7/);
+      assert.match(href, /[?&]runtime_version=3\.51\.0/);
       return redirectResponse('/chat/', { setCookies: ['ttwid=client-ttwid; Path=/; HttpOnly'] });
     }
     if (href === 'https://www.doubao.com/chat/') return json({ ok: true });

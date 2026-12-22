@@ -24,7 +24,7 @@
 
 ### Changed
 
-- **Mac 客户端基线升级到 2.41.16**：`src/cloud/signer.mjs` 默认 `pcVersion=2.41.16` / UA `SamanthaDoubao/2.41.16`，`desktop-adapters.mjs` 的 Mac 验证等级改为 `resource-inspected`（2.41.16 只完成安装包/资源核对，尚未做线上实发验收；最近一次真机验收仍为 2.41.14 / 2026-12-21）。
+- **Mac 客户端基线升级到 2.41.16 / runtime 3.51.0，验证等级 live-verified（2026-12-22）**：`src/cloud/signer.mjs` 默认 `pcVersion=2.41.16` / UA `SamanthaDoubao/2.41.16` / `runtimeVersion=3.51.0`（内置 3.50.7，gecko 热更新 3.51.0）；`desktop-adapters.mjs`、`client-versions.mjs` 的 Mac 验证等级更新为 `live-verified`，`verifiedAt=2026-12-22`。真机线上实发验收：`2.41.16 / 3.50.7`（HTTP 200、`ok=true`、`正常`、约 1640ms）与 `2.41.16 / 3.51.0`（gecko 热更新后，HTTP 200、`ok=true`、`正常`、约 1413ms）均通过。
 - Mac 本机版本发现改为读取 `Doubao 2.app/Contents/Resources/manifest.json`（Info.plist 兜底），不再依赖 `hot_fix/<version>` 目录；`hot_fix` 被客户端更新清空后仍能探测到真实 PC 版本，并继续叠加 `hot_fix` / `gecko_cache` / 内置 `local_webcontents` 的 runtime。
 - `desktop:sync` / `desktop:inventory` 支持从安装包读取 PC 版本与 Chromium 版本；同步清单若已有旧 `SamanthaDoubao/<old>` UA，会随 `pc_version` 与 Chromium major 自动刷新，修复「`pc_version` 新、UA 旧」撕裂。
 - `detectVersionDrift` 返回的 runtime 元数据不再包含本机绝对路径，仅保留 `version` / `source`。
@@ -34,7 +34,7 @@
 - `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md` 增加总览与版本化文档回链。
 - 桌面 Samantha 版本画像按 `surface` 隔离：`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json` 优先，旧 `samantha-hotupdate.json` 只兼容 Mac；`identity` / `protocol` / `version-drift` 两端统一读取动态画像。
 - `channels.mjs` 将 `windows-client` 映射到 `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`）；未绑定身份的传统 `desktop` profile 仍走 `desktop:work`。
-- Mac 静态兜底基线更新为 `3.50.7`（2026-12-21 晚些时候 hot_fix/gecko 热更新实测版本）；Windows 静态基线保持 `2.40.20 / 3.50.3`。
+- Mac 静态兜底基线更新为 `3.51.0`（2026-12-22 gecko 热更新实测版本；内置 `3.50.7` 亦已实发验收）；Windows 静态基线保持 `2.40.20 / 3.50.3`。
 - `detectVersionDrift` 改为按端计算期望 runtime / 画像，避免 Windows 账号被 Mac 清单误判。
 - 派单路径（`dispatch.mjs`）接入版本生命周期准入：账本中未达 `live-verified` 的版本拒绝自动路由（错误码 `version_not_verified`）；无账本 / 未知历史版本 / 开关关闭（`DCD_VERSION_ADMISSION=off`）时保持现有行为，生产已验收基线不受影响。
 - 版本采集总览（`getClientVersionOverview`）探测到漂移 / 未验收新版本时自动登记 `candidate_unverified` 并留事件。
@@ -42,6 +42,9 @@
 
 ### Verification
 
+- **2026-12-22 合并 P2/P3 + Mac 2.41.16 实发验收后全量**：`npm test` **296/296 通过**（既有 270 + P2 13 + P3 13），`npm run check:legacy` clean。
+- **Mac 2.41.16 线上实发验收（2026-12-22）**：`2.41.16 / runtime 3.50.7` HTTP 200、`ok=true`、`正常`、`samantha`、约 1640ms；gecko 热更新到 `3.51.0` 后 `2.41.16 / runtime 3.51.0` HTTP 200、`ok=true`、`正常`、约 1413ms（identity 与 query `runtime_version` 均为 3.51.0）。取证：`../new-chat-22/mac_24116_3507_live_result.json`、`../new-chat-22/mac_24116_35100_live_result.json`。
+- `npm run versions:status`（本机 2026-12-22 更新后：mac-client 探测到 2.41.16 / runtime 3.51.0 `hot-update` / 0 drift / `verified`（live-verified@2026-12-22）；其余三端 baseline）
 - `node --test test/cloud-version-lifecycle.test.mjs`（13 项全过：状态机 / 证据拒绝 / 晋升前置 / 回滚 / 准入 / 容错 / CLI 全链路）
 - `npm test`（全量 283 项，含新增生命周期 13 项与既有 270 项；本机若 gecko 热更新到未登记 runtime，`cloud-samantha` 协议解析用例可能出现环境性偏差，该偏差在基线提交 `e7588a5` 上同样复现，非 P3 回归）
 - `npm run check:legacy`（clean）

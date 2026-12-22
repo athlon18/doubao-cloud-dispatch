@@ -32,7 +32,7 @@ test('账号身份：新身份每次独立生成，Mac/Windows 元数据成套�
   assert.equal(mac1.fp, 'verify_' + mac1.deviceId);
   assert.equal(mac1.channel, 'mac_official');
   assert.equal(mac1.pcVersion, '2.41.16');
-  assert.equal(mac1.runtimeVersion, '3.50.7');
+  assert.equal(mac1.runtimeVersion, '3.51.0');
   assert.equal(mac1.teaUuid, mac1.deviceId);
   assert.match(mac1.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.16/);
   assert.equal(mac1.osType, 3);
@@ -223,7 +223,7 @@ test('扫码登录：更新已有账号复用其身份，切换登录端则生�
 });
 
 
-test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 且版本同步到 2.41.16/3.50.7', () => {
+test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 且版本同步到 2.41.16/3.51.0', () => {
   const dir = tempDir();
   const accountsPath = path.join(dir, 'accounts.json');
   fs.mkdirSync(dir, { recursive: true });
@@ -246,8 +246,8 @@ test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 
   assert.match(acc.identity.webId, /^\d{19}$/);
   assert.equal(acc.identity.teaUuid, '1234567890123456');
   assert.equal(acc.identity.pcVersion, '2.41.16');
-  assert.equal(acc.identity.runtimeVersion, '3.50.7');
-  assert.equal(acc.identity.samanthaRuntimeVersion, '3.50.7');
+  assert.equal(acc.identity.runtimeVersion, '3.51.0');
+  assert.equal(acc.identity.samanthaRuntimeVersion, '3.51.0');
   assert.equal(acc.identity.channel, 'mac_official');
   assert.match(acc.identity.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.16/);
   assert.match(acc.identity.webTabId, /^[0-9a-f-]{36}$/);

@@ -39,7 +39,7 @@ function makeMacFixture(dir, {
   appVersion = '2.41.16',
   build = '2.41.16',
   bundledRuntime = '3.50.7',
-  geckoRuntime = '3.50.7',
+  geckoRuntime = '3.51.0',
   chromium = '147.0.7727.149',
   withOldApp = true,
 } = {}) {
@@ -81,9 +81,9 @@ function makeMacFixture(dir, {
   };
 }
 
-test('版本采集 macOS：更新清空 hot_fix 后仍从 manifest.json 读到 2.41.16，并叠加 gecko runtime 3.50.7', () => {
+test('版本采集 macOS：更新清空 hot_fix 后仍从 manifest.json 读到 2.41.16，并叠加 gecko runtime 3.51.0', () => {
   const dir = tempDir();
-  const { env } = makeMacFixture(dir, { appVersion: '2.41.16', build: '2.41.16', bundledRuntime: '3.50.7', geckoRuntime: '3.50.7' });
+  const { env } = makeMacFixture(dir, { appVersion: '2.41.16', build: '2.41.16', bundledRuntime: '3.50.7', geckoRuntime: '3.51.0' });
   clearSamanthaRuntimeCache();
   const s = getClientVersion('mac-client', { env, nowMs: Date.parse('2026-12-22T07:00:00Z') });
   assert.equal(s.schema, 'dcd.client-version/v1');
@@ -92,15 +92,15 @@ test('版本采集 macOS：更新清空 hot_fix 后仍从 manifest.json 读到 2
   assert.equal(s.appVersion, '2.41.16');
   assert.equal(s.build, '2.41.16');
   assert.equal(s.bundledRuntimeVersion, '3.50.7');
-  assert.equal(s.hotUpdateRuntimeVersion, '3.50.7');
-  assert.equal(s.runtimeVersion, '3.50.7');
+  assert.equal(s.hotUpdateRuntimeVersion, '3.51.0');
+  assert.equal(s.runtimeVersion, '3.51.0');
   assert.equal(s.runtimeSource, 'hot-update');
   assert.equal(s.chromiumVersion, '147.0.7727.149');
   assert.equal(s.drift.isDrifted, false);
-  // 2.41.16 只做完安装包/资源核对，未做线上实发验收，不能冒充 verified-live。
-  assert.equal(s.verification, 'resource-inspected');
-  assert.equal(s.lastVerifiedVersion, '2.41.14');
-  assert.equal(s.compatibility, 'candidate_unverified');
+  // 2.41.16 已于 2026-12-22 用真实客户端登录态完成线上实发验收（3.50.7 与热更新 3.51.0 均通过）。
+  assert.equal(s.verification, 'live-verified');
+  assert.equal(s.lastVerifiedVersion, '2.41.16');
+  assert.equal(s.compatibility, 'verified');
   assert.ok(!JSON.stringify(s).includes(dir));
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -213,7 +213,7 @@ test('版本采集 Windows：manifest + chromium manifest + gecko runtime 统一
 
 test('版本漂移：本机新版本/旧同步清单都会进入 detectVersionDrift 的 client 级漂移', () => {
   const dir = tempDir();
-  const { env, appDir } = makeMacFixture(dir, { appVersion: '2.41.16', geckoRuntime: '3.50.7' });
+  const { env, appDir } = makeMacFixture(dir, { appVersion: '2.41.16', geckoRuntime: '3.51.0' });
   // 1) 同步清单还是旧版 2.41.14 / 3.50.6
   writeFile(path.join(env.DCD_CONFIG_DIR, 'samantha-hotupdate-mac.json'), JSON.stringify({
     surface: 'mac-client', runtime_version: '3.50.6', pc_version: '2.41.14',
@@ -227,23 +227,23 @@ test('版本漂移：本机新版本/旧同步清单都会进入 detectVersionDr
   assert.equal(drifts.drifts.some((d) => d.scope === 'client' && d.field === 'configuredRuntimeVersion'), true);
   assert.equal(drifts.clientVersions.summary.drifted, 1);
 
-  // 2) 本机客户端升级到 2.41.17 / runtime 3.50.8，但基线仍是 2.41.16 / 3.50.7
+  // 2) 本机客户端升级到 2.41.17 / runtime 3.51.1，但基线仍是 2.41.16 / 3.51.0
   fs.rmSync(env.DCD_CONFIG_DIR, { recursive: true, force: true });
   writeFile(path.join(appDir, 'Contents', 'Resources', 'manifest.json'), JSON.stringify({ version: '2.41.17' }));
   const entryPath = path.join(
     appDir, 'Contents', 'Helpers', 'Doubao Browser.app', 'Contents', 'Frameworks',
     'Doubao Browser Framework.framework', 'Versions', '147.0.7727.149', 'Resources', 'local_webcontents', 'apps', 'entry-main', 'main.js',
   );
-  writeFile(entryPath, 'const x={web_package_version:"3.50.8",runtime_version:()=>"3.50.8"};');
+  writeFile(entryPath, 'const x={web_package_version:"3.51.1",runtime_version:()=>"3.51.1"};');
   const geckoPath = path.join(
     dir, 'Library', 'Application Support', 'Doubao', 'gecko_cache', 'hash1', 'desktop2_web_resource', '1_unzip', 'cn', 'apps', 'entry-main', 'main.js',
   );
-  writeFile(geckoPath, 'const x={web_package_version:"3.50.8",runtime_version:()=>"3.50.8"};');
+  writeFile(geckoPath, 'const x={web_package_version:"3.51.1",runtime_version:()=>"3.51.1"};');
   clearSamanthaRuntimeCache();
   const after = detectVersionDrift({ accounts: [], env });
   assert.equal(after.ok, false);
   assert.equal(after.drifts.some((d) => d.scope === 'client' && d.field === 'appVersion' && d.expected === '2.41.16' && d.actual === '2.41.17'), true);
-  assert.equal(after.drifts.some((d) => d.scope === 'client' && d.field === 'runtimeVersion' && d.expected === '3.50.7' && d.actual === '3.50.8'), true);
+  assert.equal(after.drifts.some((d) => d.scope === 'client' && d.field === 'runtimeVersion' && d.expected === '3.51.0' && d.actual === '3.51.1'), true);
   assert.equal(after.clientVersions.summary.candidateUnverified, 1);
   assert.ok(!JSON.stringify(after).includes(dir));
   fs.rmSync(dir, { recursive: true, force: true });
@@ -268,13 +268,13 @@ test('版本差异比较：字段变更输出影响等级，供后续态势面�
 
 test('desktop:sync 在 Mac 2.41.16 空 hot_fix 场景下自动生成新版本清单且 UA 同步到 2.41.16', () => {
   const dir = tempDir();
-  const { env } = makeMacFixture(dir, { appVersion: '2.41.16', bundledRuntime: '3.50.7', geckoRuntime: '3.50.7' });
+  const { env } = makeMacFixture(dir, { appVersion: '2.41.16', bundledRuntime: '3.50.7', geckoRuntime: '3.51.0' });
   const script = path.join(root, 'scripts', 'desktop-sync-manifest.mjs');
   const res = spawnSync(process.execPath, [script, '--surface', 'mac-client'], { env: { ...process.env, ...env }, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   const out = JSON.parse(res.stdout);
   assert.equal(out.manifest.pc_version, '2.41.16');
-  assert.equal(out.manifest.runtime_version, '3.50.7');
+  assert.equal(out.manifest.runtime_version, '3.51.0');
   assert.equal(out.manifest.chromium_version, '147.0.7727.149');
   assert.match(out.manifest.user_agent, /SamanthaDoubao\/2\.41\.16$/);
   assert.ok(!res.stdout.includes(dir));

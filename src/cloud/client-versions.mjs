@@ -26,9 +26,9 @@ export const CLIENT_VERSION_SURFACES = Object.freeze(['mac-client', 'windows-cli
 const VERSION_RE = /^\d{1,3}\.\d{1,2}\.\d{1,5}(?:\.\d{1,5})?$/;
 
 // 2026-12-22 基线登记：
-//   - Mac 2.41.16：manifest.json=2.41.16、内置/gecko runtime=3.50.7、Chromium=147.0.7727.149；
-//     本轮只完成安装包资源核对，Samantha 线上实发验收尚未完成，所以验证等级为 resource-inspected，
-//     最近一次真机线上验收版本仍为 2.41.14（2026-12-21）。
+//   - Mac 2.41.16：manifest.json=2.41.16、内置 runtime=3.50.7、gecko 热更新 runtime=3.51.0、
+//     Chromium=147.0.7727.149；2026-12-22 用真实客户端登录态完成线上实发验收（3.50.7 与 3.51.0 均通过），
+//     验证等级 live-verified。
 //   - Windows 2.40.20 / runtime 3.50.3：2026-12-21 真机线上验收通过。
 //   - Android 16.2.0 / iOS Grace 16.2.1：按移动端版本矩阵（mobile-offline-overview.md）登记，
 //     状态为 verified-live。
@@ -36,7 +36,7 @@ export const CLIENT_VERSION_BASELINES = Object.freeze({
   'mac-client': Object.freeze({
     appVersion: '2.41.16',
     build: '2.41.16',
-    runtimeVersion: '3.50.7',
+    runtimeVersion: '3.51.0',
     chromiumVersion: '147.0.7727.149',
     channel: 'mac_official',
     signerProfile: 'samantha',
@@ -45,10 +45,10 @@ export const CLIENT_VERSION_BASELINES = Object.freeze({
     endpoint: '/samantha/chat/completion',
     transport: 'samantha',
     signing: 'none (samantha)',
-    verification: 'resource-inspected',
-    verifiedAt: null,
-    lastVerifiedVersion: '2.41.14',
-    lastVerifiedAt: '2026-12-21',
+    verification: 'live-verified',
+    verifiedAt: '2026-12-22',
+    lastVerifiedVersion: '2.41.16',
+    lastVerifiedAt: '2026-12-22',
   }),
   'windows-client': Object.freeze({
     appVersion: '2.40.20',

@@ -47,7 +47,7 @@ DCD 依赖官方客户端的版本画像（App 版本、热更新 runtime、Chro
 
 | 端 | App 版本 | Runtime / 签名 | Chromium | 验证等级 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `mac-client` | `2.41.16` | `3.50.7`（内置 + gecko） | `147.0.7727.149` | `resource-inspected` | 安装包资源已核对；2.41.16 线上实发验收待做，最近真机验收为 `2.41.14`（2026-12-21） |
+| `mac-client` | `2.41.16` | `3.51.0`（gecko 热更新；内置 `3.50.7`） | `147.0.7727.149` | `live-verified` | 2026-12-22 用真实客户端登录态完成实发验收：`3.50.7` 与热更新 `3.51.0` 均返回 `ok=true` / `正常` |
 | `windows-client` | `2.40.20` | `3.50.3`（gecko） | `147.0.7727.149` | `live-verified` | 2026-12-21 线上验收通过 |
 | `android` | `16.2.0`（`16020040`） | `dcd.android-dynamic-profile/v1` @ 16.2.0 | — | `verified-live` | 见 `docs/mobile-offline-overview.md` |
 | `ios` | `16.2.1` | `ios-grace` @ 16.2.1 | — | `verified-live` | 见 `docs/ios-grace-16.2.1.md` |
@@ -272,7 +272,7 @@ npm run versions:upgrade -- rollback --surface mac-client --app-version 2.41.17
 | 记录 `candidate_unverified` / `resource-inspected` / `rolled_back` | 拒绝，错误码 `version_not_verified` |
 | 记录 runtime 与请求 runtime 不一致 | 拒绝，`runtime-mismatch` |
 
-开关：`DCD_VERSION_ADMISSION=off`（`0/false/no/disabled`）关闭准入判断，全部放行；默认开启。现有生产 `live-verified` 基线（如 Windows `2.40.20`、真机验收过的 Mac `2.41.14`）在账本无记录时按 `record-unknown` 放行，不受影响。
+开关：`DCD_VERSION_ADMISSION=off`（`0/false/no/disabled`）关闭准入判断，全部放行；默认开启。现有生产 `live-verified` 基线（如 Windows `2.40.20`、Mac `2.41.16`）在账本无记录时按 `record-unknown` 放行，不受影响。
 
 ### 7.6 回滚
 
@@ -280,11 +280,14 @@ npm run versions:upgrade -- rollback --surface mac-client --app-version 2.41.17
 - `rollback` 缺省取最新备份恢复到当前清单；`--backup FILE` 指定备份。恢复后账本记录标记 `rolled_back`，该版本不再自动路由。
 - 回滚后若要重新上线，需重新 `detect → inspect → verify` 走完闭环。
 
-## 8. 本轮 Mac 2.41.16 实测结论
+## 8. 本轮 Mac 2.41.16 实测结论（2026-12-22）
 
 - `/Applications/Doubao 2.app/Contents/Resources/manifest.json`：`version=2.41.16`、`commitId=e6b3fe72ae0b1e5f8537dcb9085043917e6181ac`；
-- 内置 `entry-main/main.js` 与 `gecko_cache` 均为 `3.50.7`；`hot_fix/` 已被更新清空；
+- 安装包内置 `entry-main/main.js` 为 `3.50.7`；15:17 官方客户端 gecko 热更新到 `3.51.0`（随后落地的 `hot_fix/2.41.16/desktop2_web_resource/1.0.13.352` entry-main 同为 `3.51.0`）；
 - Chromium `147.0.7727.149`；Samantha 端点与公共参数字段仍在本地资源中；
-- `npm run versions:status`：macOS 探测到 `2.41.16`、runtime `3.50.7`（`hot-update`）、0 漂移、`candidate_unverified`（`resource-inspected`，待 2.41.16 线上实发验收）；
+- 真机线上实发验收（MacBook Pro 真实登录态 + 设备标识，`useSamanthaChat: true`，见 `../new-chat-22/mac_24116_3507_live_result.json` 与 `mac_24116_35100_live_result.json`）：
+  - `2.41.16 / runtime 3.50.7`：HTTP 200、`ok=true`、文本 `正常`、`transport=samantha`、约 1640ms；
+  - `2.41.16 / runtime 3.51.0`（gecko 热更新后）：HTTP 200、`ok=true`、文本 `正常`、`transport=samantha`、约 1413ms，identity 与请求 query 的 `runtime_version` 均为 `3.51.0`；
+- `npm run versions:status`：macOS 探测到 `2.41.16`、runtime `3.51.0`（`hot-update`）、0 漂移、`verified`（`live-verified@2026-12-22`）；
 - `npm run check:version -- --client-only`：0 drift，其余三端本机未探测显示 `baseline`；
-- `npm run desktop:sync -- --surface mac-client`：dry-run 生成 `pc_version=2.41.16`、`runtime_version=3.50.7`、UA `... SamanthaDoubao/2.41.16`。
+- `npm run desktop:sync -- --surface mac-client`：dry-run 生成 `pc_version=2.41.16`、`runtime_version=3.51.0`、UA `... SamanthaDoubao/2.41.16`。

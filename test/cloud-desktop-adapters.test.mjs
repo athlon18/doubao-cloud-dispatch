@@ -77,7 +77,7 @@ test('桌面适配器：Windows 本机资源动态发现 runtime 3.51.0 / pc 2.4
     env,
     identity: { surface: 'mac-client', platform: 'macos', profile: 'mac' },
   });
-  assert.equal(macInfo.version, '3.50.7');
+  assert.equal(macInfo.version, '3.51.0');
   assert.equal(macInfo.source, 'fallback');
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -205,7 +205,7 @@ test('桌面适配器：管理后台概览输出公开版本矩阵，版本漂�
   const dir = tempDir('dcd-adapter-overview-');
   const cfg = path.join(dir, 'cfg');
   writeFile(path.join(cfg, 'samantha-hotupdate-mac.json'), JSON.stringify({
-    runtime_version: '3.50.7', pc_version: '2.41.16', chromium_version: '147.0.7727.149', channel: 'mac_official',
+    runtime_version: '3.51.0', pc_version: '2.41.16', chromium_version: '147.0.7727.149', channel: 'mac_official',
   }));
   const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: cfg, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   clearSamanthaRuntimeCache();
@@ -217,8 +217,8 @@ test('桌面适配器：管理后台概览输出公开版本矩阵，版本漂�
   assert.equal(win.endpoint, '/samantha/chat/completion');
   assert.equal(win.verification, 'live-verified');
   assert.equal(win.effective.runtimeVersion, '3.50.3');
-  assert.equal(mac.verification, 'resource-inspected');
-  assert.equal(mac.effective.runtimeVersion, '3.50.7');
+  assert.equal(mac.verification, 'live-verified');
+  assert.equal(mac.effective.runtimeVersion, '3.51.0');
   assert.equal(mac.effective.runtimeSource, 'hot-update');
   assert.ok(!JSON.stringify(overview).includes('deviceId'));
   assert.ok(!JSON.stringify(overview).includes('cookie'));
@@ -230,7 +230,7 @@ test('桌面适配器：管理后台概览输出公开版本矩阵，版本漂�
   const drift = detectVersionDrift({ accounts, env });
   assert.equal(drift.ok, true);
   assert.equal(drift.accountsChecked, 2);
-  assert.equal(drift.runtimes['mac-client'].version, '3.50.7');
+  assert.equal(drift.runtimes['mac-client'].version, '3.51.0');
   assert.equal(drift.runtimes['windows-client'].version, '3.50.3');
   fs.rmSync(dir, { recursive: true, force: true });
 });
