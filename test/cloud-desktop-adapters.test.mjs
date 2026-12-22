@@ -95,7 +95,7 @@ test('桌面适配器：同步画像按 surface 隔离，Windows 画像更新身
     surface: 'windows-client', runtime_version: '3.52.0', pc_version: '2.40.22',
     chromium_version: '147.0.7727.200', channel: 'win_test', user_agent: winUa,
   }));
-  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: cfg };
+  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: cfg, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   clearSamanthaRuntimeCache();
 
   const winBase = freshClientIdentity('windows-client');
@@ -130,7 +130,7 @@ test('桌面适配器：同步画像按 surface 隔离，Windows 画像更新身
     runtime_version: '3.50.7', pc_version: '2.41.14', chromium_version: '147.0.7727.149',
     channel: 'mac_official', user_agent: macUa,
   }));
-  const env2 = { HOME: dir2, USERPROFILE: dir2, LOCALAPPDATA: path.join(dir2, 'no-local'), DCD_CONFIG_DIR: cfg2 };
+  const env2 = { HOME: dir2, USERPROFILE: dir2, LOCALAPPDATA: path.join(dir2, 'no-local'), DCD_CONFIG_DIR: cfg2, DCD_MAC_APP_DIR: path.join(dir2, 'no-apps') };
   clearSamanthaRuntimeCache();
   const winStatic = freshClientIdentity('windows-client');
   const unchanged = backfillClientIdentity(winStatic, { env: env2 });
@@ -166,7 +166,7 @@ test('桌面适配器：Windows 官方身份走 win:samantha，传统 desktop pr
   assert.equal(accountMetadataProfile(mac), 'mac');
 
   const dir = tempDir('dcd-win-dispatch-');
-  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: path.join(dir, 'cfg') };
+  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: path.join(dir, 'cfg'), DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   clearSamanthaRuntimeCache();
   const calls = [];
   const raw = [
@@ -205,9 +205,9 @@ test('桌面适配器：管理后台概览输出公开版本矩阵，版本漂�
   const dir = tempDir('dcd-adapter-overview-');
   const cfg = path.join(dir, 'cfg');
   writeFile(path.join(cfg, 'samantha-hotupdate-mac.json'), JSON.stringify({
-    runtime_version: '3.50.7', pc_version: '2.41.14', chromium_version: '147.0.7727.149', channel: 'mac_official',
+    runtime_version: '3.50.7', pc_version: '2.41.16', chromium_version: '147.0.7727.149', channel: 'mac_official',
   }));
-  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: cfg };
+  const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: path.join(dir, 'no-local'), DCD_CONFIG_DIR: cfg, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   clearSamanthaRuntimeCache();
   const overview = getDesktopAdapterOverview({ env });
   assert.deepEqual(overview.adapters.map((a) => a.surface), ['windows-client', 'mac-client']);
@@ -217,7 +217,7 @@ test('桌面适配器：管理后台概览输出公开版本矩阵，版本漂�
   assert.equal(win.endpoint, '/samantha/chat/completion');
   assert.equal(win.verification, 'live-verified');
   assert.equal(win.effective.runtimeVersion, '3.50.3');
-  assert.equal(mac.verification, 'live-verified');
+  assert.equal(mac.verification, 'resource-inspected');
   assert.equal(mac.effective.runtimeVersion, '3.50.7');
   assert.equal(mac.effective.runtimeSource, 'hot-update');
   assert.ok(!JSON.stringify(overview).includes('deviceId'));

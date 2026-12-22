@@ -54,8 +54,8 @@ test('samantha 协议：普通聊天 payload 与页面 query 参数', () => {
   assert.equal(q.channel, 'mac_official');
   assert.equal(q.os, 'macOS');
   assert.equal(q.client_platform, 'pc_client');
-  assert.equal(q.pc_version, '2.41.14');
-  assert.equal(q.doubao_pc_version, '2.41.14');
+  assert.equal(q.pc_version, '2.41.16');
+  assert.equal(q.doubao_pc_version, '2.41.16');
   assert.equal('web_id' in q, false);
   assert.equal('iid' in q, false);
   assert.equal('app_channel' in q, false);
@@ -131,8 +131,8 @@ test('dispatch samantha：走 /samantha/chat/completion，不签 a_bogus，不�
   assert.equal(url.searchParams.has('platform'), false);
   assert.equal(url.searchParams.has('web_id'), false);
   assert.equal(url.searchParams.get('channel'), 'mac_official');
-  assert.equal(url.searchParams.get('pc_version'), '2.41.14');
-  assert.equal(url.searchParams.get('doubao_pc_version'), '2.41.14');
+  assert.equal(url.searchParams.get('pc_version'), '2.41.16');
+  assert.equal(url.searchParams.get('doubao_pc_version'), '2.41.16');
   assert.match(url.searchParams.get('web_tab_id') || '', /^[0-9a-f-]{36}$/);
   assert.equal(url.searchParams.has('x-flow-trace'), false);
   assert.equal(url.searchParams.has('a_bogus'), false);

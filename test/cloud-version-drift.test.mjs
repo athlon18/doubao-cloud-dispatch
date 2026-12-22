@@ -8,12 +8,13 @@ import { clearSamanthaRuntimeCache, readSamanthaVersionProfile } from '../src/cl
 import { detectVersionDrift } from '../src/cloud/version-drift.mjs';
 import { buildSamanthaQuery, buildSamanthaHeaders } from '../src/cloud/protocol.mjs';
 
-test('版本漂移检测：对齐的 Mac 2.41.14 身份 + 3.50.7 热更新清单为 0 drift', () => {
+test('版本漂移检测：对齐的 Mac 2.41.16 身份 + 3.50.7 热更新清单为 0 drift', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-drift-clean-'));
   const manifest = path.join(dir, 'samantha-hotupdate.json');
-  fs.writeFileSync(manifest, JSON.stringify({ runtime_version: '3.50.7', pc_version: '2.41.14' }));
+  fs.writeFileSync(manifest, JSON.stringify({ runtime_version: '3.50.7', pc_version: '2.41.16' }));
   const identity = freshClientIdentity('mac-client');
-  const res = detectVersionDrift({ accounts: [{ id: 'acc_clean', label: 'Mac', identity }], env: { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest } });
+  const env = { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
+  const res = detectVersionDrift({ accounts: [{ id: 'acc_clean', label: 'Mac', identity }], env });
   clearSamanthaRuntimeCache();
   assert.equal(res.ok, true);
   assert.equal(res.accountsChecked, 1);
@@ -35,7 +36,7 @@ test('版本漂移检测：旧 2.40.20/3.49.14/channel/tea_uuid=iid 全部标红
     teaUuid: base.iid,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.7727.149 Safari/537.36 SamanthaDoubao/2.40.20',
   };
-  const res = detectVersionDrift({ accounts: [{ id: 'acc_old', label: '旧 Mac', identity: legacy }], env: { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest } });
+  const res = detectVersionDrift({ accounts: [{ id: 'acc_old', label: '旧 Mac', identity: legacy }], env: { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') } });
   clearSamanthaRuntimeCache();
   assert.equal(res.ok, false);
   const fields = new Set(res.drifts.map((d) => d.field));
@@ -55,7 +56,7 @@ test('版本画像动态推导：只更新同步清单即可让账号身份、�
     runtime_version: '3.50.9', pc_version: '2.41.15', chromium_version: '147.0.7727.200',
     channel: 'mac_official', user_agent: futureUa,
   }));
-  const env = { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest };
+  const env = { HOME: dir, DCD_SAMANTHA_HOTUPDATE_MANIFEST: manifest, DCD_MAC_APP_DIR: path.join(dir, 'no-apps') };
   clearSamanthaRuntimeCache();
   const profile = readSamanthaVersionProfile(env);
   assert.equal(profile.pcVersion, '2.41.15');

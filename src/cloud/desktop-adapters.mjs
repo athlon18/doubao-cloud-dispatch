@@ -36,7 +36,9 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: '',
     legacyEndpoint: '',
     legacySigning: '',
-    verification: 'live-verified',
+    // 2.41.16 仅完成安装包/资源核对（manifest=2.41.16、runtime=3.50.7、Chromium 147.0.7727.149）；
+    // 2.41.16 线上实发验收尚未完成，最近一次真机验收是 2.41.14（2026-12-21）。
+    verification: 'resource-inspected',
   }),
 });
 
@@ -64,8 +66,11 @@ function adapterView(surface, { env = process.env, nowMs = Date.now() } = {}) {
   const localBuild = (local?.pcVersion || local?.bundledRuntimeVersion || local?.hotUpdateRuntimeVersion)
     ? {
         pcVersion: local.pcVersion || '',
+        build: local.build || '',
         bundledRuntimeVersion: local.bundledRuntimeVersion || '',
         hotUpdateRuntimeVersion: local.hotUpdateRuntimeVersion || '',
+        chromiumVersion: local.chromiumVersion || '',
+        versionSource: local.versionSource || '',
       }
     : null;
   return {

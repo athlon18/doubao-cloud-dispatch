@@ -12,6 +12,7 @@ import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createQrLoginManager } from '../cloud/qr-login.mjs';
 import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
 import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
+import { getClientVersionOverview } from '../cloud/client-versions.mjs';
 import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
 import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 
@@ -348,6 +349,7 @@ export function createAdminHandler({
           stats: getStats ? getStats().snapshot() : {},
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),
+          clientVersions: getClientVersionOverview({ env: process.env }),
         }), true;
       }
 

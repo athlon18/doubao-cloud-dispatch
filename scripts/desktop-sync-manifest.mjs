@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CLIENT_SURFACES } from '../src/cloud/identity.mjs';
+import { samanthaUserAgentFor } from '../src/cloud/signer.mjs';
 import { clearSamanthaRuntimeCache, discoverDesktopBuildInfo } from '../src/cloud/samantha-runtime.mjs';
 
 const VERSION_RE = /^\d{1,3}\.\d{1,2}\.\d{1,5}(?:\.\d{1,5})?$/;
@@ -86,11 +87,21 @@ const runtimeVersion = validateVersion(
 );
 const pcVersion = validateVersion(args.overrides.pc_version || local.pcVersion || '', 'pc_version');
 const chromiumVersion = validateVersion(
-  args.overrides.chromium_version || existing?.chromium_version || meta.chromiumVersion,
+  args.overrides.chromium_version || local.chromiumVersion || existing?.chromium_version || meta.chromiumVersion,
   'chromium_version',
 );
 const channel = String(args.overrides.channel || existing?.channel || meta.channel || '').trim();
-const userAgent = String(args.overrides.user_agent || existing?.user_agent || meta.userAgent || '').trim();
+const existingUa = String(existing?.user_agent || '').trim();
+const chromiumMajor = (chromiumVersion.match(/^(\d+)/) || [])[1] || '147';
+let userAgent = String(args.overrides.user_agent || '').trim();
+if (!userAgent && existingUa && /SamanthaDoubao\//.test(existingUa)) {
+  // 已有同步清单的 UA 可能还是旧 PC 版本；随版本/内核号同步刷新，避免 pc_version 新、UA 旧的撕裂。
+  userAgent = existingUa
+    .replace(/SamanthaDoubao\/[0-9.]+/, `SamanthaDoubao/${pcVersion}`)
+    .replace(/Chrome\/\d+\.0\.0\.0/, `Chrome/${chromiumMajor}.0.0.0`);
+}
+if (!userAgent && existingUa) userAgent = existingUa;
+if (!userAgent) userAgent = samanthaUserAgentFor(args.surface, { pcVersion, chromiumVersion });
 if (!channel) usage('channel is empty');
 if (!userAgent) usage('user_agent is empty');
 

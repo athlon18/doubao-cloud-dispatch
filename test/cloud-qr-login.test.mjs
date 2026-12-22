@@ -227,7 +227,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.match(href, /[?&]channel=mac_official/);
       assert.match(href, /[?&]fp=verify_\d{16}/);
       assert.match(href, /[?&]samantha_web=1/);
-      assert.match(href, /[?&]pc_version=2\.41\.14/);
+      assert.match(href, /[?&]pc_version=2\.41\.16/);
       assert.match(href, /[?&]runtime_version=3\.50\.7/);
       return redirectResponse('/chat/', { setCookies: ['ttwid=client-ttwid; Path=/; HttpOnly'] });
     }
@@ -289,7 +289,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.match(u.searchParams.get('qs') || '', /^[0-9a-f]+$/);
       assert.equal(u.searchParams.get('channel'), null);
       assert.equal(u.searchParams.get('pc_version'), null);
-      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.14/);
+      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.16/);
       assert.equal(init.headers.Accept, 'application/json, text/javascript');
       assert.equal(init.headers['Content-Type'], 'application/x-www-form-urlencoded');
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');
@@ -321,7 +321,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.match(u.searchParams.get('sign') || '', /^[0-9a-f]{64}$/);
       assert.match(u.searchParams.get('qs') || '', /^[0-9a-f]+$/);
       assert.equal(u.searchParams.get('channel'), null);
-      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.14/);
+      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.16/);
       assert.equal(init.headers.Accept, 'application/json, text/javascript');
       assert.equal(init.headers['Content-Type'], 'application/x-www-form-urlencoded');
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');

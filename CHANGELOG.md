@@ -6,6 +6,10 @@
 
 ### Added
 
+- **跨端客户端版本态势（P0/P1）**：新增 [`src/cloud/client-versions.mjs`](src/cloud/client-versions.mjs)（统一 schema `dcd.client-version/v1` / 总览 `dcd.client-versions/v1`，覆盖 macOS / Windows / Android / iOS）与 [`src/cloud/desktop-install-info.mjs`](src/cloud/desktop-install-info.mjs)（Mac `manifest.json` + Info.plist 兜底、Windows `app/manifest.json`、Chromium 内核探测）；新增 [`scripts/client-versions.mjs`](scripts/client-versions.mjs)（`npm run versions:status`）与 [`docs/client-version-sensing.md`](docs/client-version-sensing.md)。
+- `check:version` 新增 `--client-only`（无 `accounts.json` 时只查四端客户端画像），`detectVersionDrift` 增加 client 级漂移（本机新版本 vs 基线、旧同步清单 vs 本机客户端）并汇总 `clientVersions`；`GET /api/admin/overview` 增加 `clientVersions`，管理后台新增「跨端版本态势」卡片。
+- `diffClientVersions(previous, current)` 字段级版本差异比较（带 `none/low/medium/high` 影响等级），作为后续 P2 差异分析/态势面板基础。
+- `test/cloud-client-versions.test.mjs`：覆盖 Mac 更新清空 `hot_fix` 场景、Info.plist 兜底、Windows manifest/gecko、Android manifest、iOS 会话包版本、四端不泄露凭据/路径、client 级漂移、差异比较与 `desktop:sync` 新版清单生成。
 - 文档导航：[`docs/README.md`](docs/README.md)，统一文档地图、权威来源与维护规则。
 - 移动端离线签名总览：[`docs/mobile-offline-overview.md`](docs/mobile-offline-overview.md)，汇总 iOS / Android 版本矩阵、调用面、架构数据流、验证等级与已知边界。
 - 移动端签名版本化 Runbook：[`docs/mobile-versioning.md`](docs/mobile-versioning.md)，定义版本对象、四档状态、Android manifest 兼容规则、iOS 模板/算法适配流程、回滚与发布前检查清单。
@@ -17,6 +21,10 @@
 
 ### Changed
 
+- **Mac 客户端基线升级到 2.41.16**：`src/cloud/signer.mjs` 默认 `pcVersion=2.41.16` / UA `SamanthaDoubao/2.41.16`，`desktop-adapters.mjs` 的 Mac 验证等级改为 `resource-inspected`（2.41.16 只完成安装包/资源核对，尚未做线上实发验收；最近一次真机验收仍为 2.41.14 / 2026-12-21）。
+- Mac 本机版本发现改为读取 `Doubao 2.app/Contents/Resources/manifest.json`（Info.plist 兜底），不再依赖 `hot_fix/<version>` 目录；`hot_fix` 被客户端更新清空后仍能探测到真实 PC 版本，并继续叠加 `hot_fix` / `gecko_cache` / 内置 `local_webcontents` 的 runtime。
+- `desktop:sync` / `desktop:inventory` 支持从安装包读取 PC 版本与 Chromium 版本；同步清单若已有旧 `SamanthaDoubao/<old>` UA，会随 `pc_version` 与 Chromium major 自动刷新，修复「`pc_version` 新、UA 旧」撕裂。
+- `detectVersionDrift` 返回的 runtime 元数据不再包含本机绝对路径，仅保留 `version` / `source`。
 - `README.md` 增加文档索引入口，并在 iOS / Android 离线签名章节链接到总览、版本化 Runbook 与 manifest schema。
 - `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化、总览链接与升级预检工具说明。
 - `docs/ios-grace-16.2.1.md` 增加“版本化与升级”章节，修正 Android 独立动态签名路径说明。
@@ -29,6 +37,11 @@
 
 ### Verification
 
+- `node --test test/cloud-client-versions.test.mjs`
+- `npm test`（本轮 Mac 2.41.16 版本态势迭代后全量 **270/270 通过**，含新增 `cloud-client-versions` 7 项与既有 263 项）
+- `npm run versions:status`（本机 2026-12-22：mac-client 探测到 2.41.16 / runtime 3.50.7 `hot-update` / 0 drift / `candidate_unverified`（resource-inspected）；其余三端 baseline）
+- `npm run check:version -- --client-only`（本机 0 drift；`--client-only` 适配本机无 `accounts.json` 场景）
+- `npm run desktop:sync -- --surface mac-client`（dry-run：pc_version=2.41.16 / runtime_version=3.50.7 / UA `... SamanthaDoubao/2.41.16`）
 - `node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-android-dynamic-upgrade.test.mjs test/cloud-ios-grace.test.mjs`
 - `node --test test/cloud-desktop-adapters.test.mjs test/cloud-samantha.test.mjs test/cloud-version-drift.test.mjs test/cloud-account-identity.test.mjs test/cloud-protocol.test.mjs`
 - `npm test`
