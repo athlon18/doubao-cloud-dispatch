@@ -8,7 +8,6 @@
 | --- | --- | --- |
 | [mobile-offline-overview.md](mobile-offline-overview.md) | **移动端离线签名总览**：iOS / Android 能力边界、当前版本矩阵、数据流、会话包与验证等级 | 第一次接触移动端离线协议，或确认当前支持范围 |
 | [account-routing-and-checkin.md](account-routing-and-checkin.md) | **账号池多线路与自动签到**：每账号 `routes`、独立 iOS 会话包与 `x-Tt-Token` 约束、线路级冷却、`balanced` 分流、自动签到状态机与纯本地签到签名 | 排查账号池流量分布、修改线路/签到策略或确认签到是否自动执行 |
-| [checkin-client-runner.md](checkin-client-runner.md) | **签到客户端 runner（macOS）**：`tututashu/doubao-auto-checkin` 活动页 aid/device_platform 补丁、Mac launchd runner 与 DCD `client-checkin.mjs` 驱动接线、脱敏签到抓包摘要与验证记录 | 排查「页面暂时不可用 / campaign not found」、维护签到 runner 或确认 DCD 用的是页面点击链路时 |
 | [mobile-versioning.md](mobile-versioning.md) | **移动端签名版本化与升级 Runbook**：版本对象、状态定义、Android manifest schema、iOS 模板兼容规则、适配与回滚流程 | 应用升级、新增版本、调整签名锚点或准备发布 |
 | [android-dynamic-signer.md](android-dynamic-signer.md) | Android 16.2.0 全动态原生签名：Golem/Unicorn 侧车、stdio 契约、私有 manifest 字段、升级预检、构建与真实验收 | 维护 Android 动态签名、升级新版本或排查 `MOBILE_OFFLINE_ANDROID_*` 错误 |
 | [android-chacha20-16.2.0.md](android-chacha20-16.2.0.md) | Android 16.2.0 离线协议：`ee.info` KDF、ChaCha20 载荷/SSE、30 对 header blob 与旧快照侧车说明 | 需要理解载荷加密、KDF 或历史快照路径 |

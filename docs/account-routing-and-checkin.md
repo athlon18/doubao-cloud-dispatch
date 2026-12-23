@@ -2,8 +2,6 @@
 
 > **2026-12-23 最新状态（优先于旧版「只读/原生宿主」口径）**：DCD 已跑通**纯 HTTP 脱机签到**，不请求客户端、不启动浏览器、不抓包。`src/cloud/account-quota.mjs` 的 `claimCheckinOffline()` 用现有 `src/cloud/signer.mjs`（bdms SDK）生成 `a_bogus`，按桌面活动页真实请求体 `{"scene":"pc_incentive_task_mvp_v3"}` 提交 `POST /alice/ug/campaign/landing/checkin`。2026-12-23 实测主账号 `acc_1ffe7103d2` 幂等返回 `checked_in=true, idempotent=true`，`acc_f51968445c`（😏😏😏）真实领取 `+200`。原生客户端宿主、无头浏览器与客户端点击等旧路径已全部删除，签到只保留纯 HTTP 脱机签名一条实现。
 
-> **2026-12-23 09:40 修订（优先）**：未签账号上纯 HTTP 复刻 `POST /alice/ug/campaign/landing/checkin` 仍会被上游 `710010702` 拦（缺客户端 SDK 的 biz_params）。签到正规链路改为 **Mac 上 `tututashu/doubao-auto-checkin` 打补丁的 runner（读客户端 Cookie 库解密 → Playwright 打开活动页点「立即签到」）**，DCD 通过 `src/cloud/client-checkin.mjs` 调用；纯 HTTP 脱机写腿降级为无 runner 账号的兜底。设计、补丁根因与脱敏抓包见 [`checkin-client-runner.md`](checkin-client-runner.md)。
-
 本文记录 2026-12-23 起 DCD 账号池的真实分流规则、iOS 独立会话包约束，以及每日签到的判断与**脱机自动领取**实现。**不要再按旧文档理解成「服务端不能签到」「必须去电脑版手动点」或「签到要开浏览器/抓包」。**
 
 ## 1. 账号池真实分流
@@ -133,6 +131,6 @@ node --test test/cloud-checkin-scheduler.test.mjs test/cloud-account-usage.test.
 ## 3. 维护规则
 
 - 改 `accounts.json` 线路、`account-routes.mjs`、账号池选号或路由权重时，同步更新本文与 README，并真实发请求确认流量确实分到备用账号；不要只改主账号或只看 `/health`。
-- 改签到接口、判断字段、脱机签名、调度退避或后台展示时，同步更新本文、README 和测试；签到写请求优先走客户端凭据页面点击 runner（`docs/checkin-client-runner.md`），纯 HTTP 脱机签名只作无 runner 兜底，不要回退到 18990 原生宿主/CDP 抓包/代理。
+- 改签到接口、判断字段、脱机签名、调度退避或后台展示时，同步更新本文、README 和测试；签到写请求保持纯 HTTP 脱机签名，不回退到客户端 CDP 点击、无头浏览器或代理抓包。
 - 写签到必须保持 `aid=582478`、桌面身份 query、`web_tab_id`、`Agw-Js-Conv: str`、`a_bogus` 签名和 body 仅 `{"scene":"pc_incentive_task_mvp_v3"}`；改动前先用已签账号做幂等验证，再对未签账号执行。
 - 本文涉及的所有真实凭据和账号标识都不入库；示例只使用占位符。
