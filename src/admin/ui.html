@@ -943,7 +943,7 @@ dcd doctor</div>
     const at = auto?.at || o?.fetchedAt || '';
     const reason = auto?.reason || pausedReason || '';
     const error = auto?.error || ck?.error || '';
-    const reasonLabels = { account_cooling: '账号冷却中', checkin_driver_unavailable: '状态未确认', checkin_inflight: '读取中' };
+    const reasonLabels = { account_cooling: '账号冷却中', checkin_driver_unavailable: '脱机签到未启用', checkin_inflight: '读取中' };
     const state = {
       o, ck, auto, pending, pausedReason, nextAttemptAt, rewardAmount, continuousDays,
       totalRewardAmount, at, reason, error, reasonLabel: reason ? (reasonLabels[reason] || reason) : '',
@@ -959,9 +959,24 @@ dcd doctor</div>
       state.status = 'done';
       state.pillText = '今日已签到' + (continuousDays ? ' · 连续' + continuousDays + '天' : '');
     } else if (autoState === 'auth_invalid' || ck?.authInvalid === true) {
-      state.status = 'error'; state.pillText = '登录态失效'; state.pillTitle = error || '';
+      state.status = 'error'; state.pillText = '登录态失效'; state.pillTitle = error || '请重新扫码续期恢复登录态';
     } else if (autoState === 'driver_unavailable') {
-      state.status = 'todo'; state.pillText = '脱机签到未启用'; state.pillTitle = error || '';
+      state.status = 'error'; state.pillText = '脱机签到未启用';
+      state.pillTitle = error || '纯 HTTP 脱机签到驱动未启用，无法自动领取';
+    } else if (autoState === 'claim_rejected') {
+      state.status = 'error'; state.pillText = '签到提交被拒';
+      state.pillTitle = [error || '上游拒绝了本次签到提交', '今日不再重试，明天自动重试'].join(' · ');
+    } else if (autoState === 'claim_capped') {
+      state.status = 'todo'; state.pillText = '今日提交已达上限';
+      state.pillTitle = [error || '今日签到提交已达 2 次上限，明天自动重试', nextAttemptAt ? '下次自动检查：' + new Date(nextAttemptAt).toLocaleString() : ''].filter(Boolean).join(' · ');
+    } else if (autoState === 'failed') {
+      state.status = 'error'; state.pillText = '签到失败 · 待重试';
+      state.pillTitle = [error || '签到失败', nextAttemptAt ? '下次重试：' + new Date(nextAttemptAt).toLocaleString() : ''].filter(Boolean).join(' · ');
+    } else if (pending || autoState === 'paused') {
+      state.status = 'todo';
+      const reasonMap = { account_cooling: '账号冷却中 · 稍后重试', checkin_driver_unavailable: '脱机签到未启用', checkin_inflight: '读取中' };
+      state.pillText = reasonMap[reason] || '状态未确认 · 稍后重试';
+      state.pillTitle = [reason, nextAttemptAt ? '下次重试：' + new Date(nextAttemptAt).toLocaleString() : ''].filter(Boolean).join(' · ');
     } else if (claimableKnown && state.claimable === true) {
       state.status = 'claimable';
       state.pillText = '今日可签 · 待自动领取';
@@ -969,20 +984,9 @@ dcd doctor</div>
     } else if (claimableKnown && (state.claimable === false || autoState === 'unavailable')) {
       state.status = 'none'; state.pillText = '今日暂不可领';
       state.pillTitle = '接口返回今天没有「立即签到」按钮（活动未开放或暂不可领）';
-    } else if (pending || autoState === 'paused') {
-      state.status = 'todo';
-      const reasonMap = { account_cooling: '账号冷却中 · 稍后查询', checkin_driver_unavailable: '状态未确认 · 稍后查询', checkin_inflight: '读取中' };
-      state.pillText = reasonMap[reason] || '状态未确认 · 稍后查询';
-      state.pillTitle = [reason, nextAttemptAt ? '下次重试：' + new Date(nextAttemptAt).toLocaleString() : ''].filter(Boolean).join(' · ');
-    } else if (autoState === 'claim_rejected') {
-      state.status = 'claimable'; state.pillText = '今日可签 · 待重试';
-      state.pillTitle = '上游拒绝了本次签到提交，调度器会按退避重试';
-    } else if (autoState === 'claim_capped') {
-      state.status = 'todo'; state.pillText = '今日暂不可领';
-      state.pillTitle = nextAttemptAt ? '下次检查：' + new Date(nextAttemptAt).toLocaleString() : '';
-    } else if (autoState === 'failed') {
+    } else if (ck && ck.ok !== true) {
       state.status = 'error'; state.pillText = '签到状态读取失败';
-      state.pillTitle = [error, nextAttemptAt ? '下次重试：' + new Date(nextAttemptAt).toLocaleString() : ''].filter(Boolean).join(' · ');
+      state.pillTitle = [error || '暂时无法读取签到状态', nextAttemptAt ? '下次重试：' + new Date(nextAttemptAt).toLocaleString() : ''].filter(Boolean).join(' · ');
     } else if (ck?.ok === true) {
       state.status = 'none'; state.pillText = '今日未签到 · 暂不可领';
       state.pillTitle = '详情里今天没有可领取的签到按钮';
@@ -1183,6 +1187,9 @@ dcd doctor</div>
                 </div>
                 <div class="acc-quota-side">
                   <span class="checkin-pill ${qp.status}" title="${esc(qp.pillTitle)}">${esc(qp.pillText)}</span>
+                  ${qp.status === 'claimable' || qp.auto?.state === 'failed' || qp.auto?.state === 'claim_rejected'
+                    ? `<button class="btn sm ${qp.status === 'claimable' ? 'primary' : ''}" type="button" data-action="checkin-now" data-id="${esc(a.id)}">${qp.status === 'claimable' ? '立即签到' : '重试签到'}</button>`
+                    : ''}
                 </div>
               </div>
               ${detailHtml}
@@ -1271,6 +1278,7 @@ dcd doctor</div>
       if (action === 'qr-update') { openQrDialog({ accountId: id, label: btn.dataset.label || '', surface: btn.dataset.surface || '', profile: btn.dataset.profile || '' }); return; }
       if (action === 'clear-filters') { state.accQuery = ''; state.accFilter = 'all'; state.accSelected.clear(); repaint(c); const s = $('#accSearch', c); if (s) s.value = ''; return; }
       if (action === 'usage') { const acc = state.accounts.find((a) => a.id === id); if (acc) openAccountUsageDialog(acc); return; }
+      if (action === 'checkin-now') { await triggerCheckinNow(id, btn); return; }
       if (action === 'refresh-account') {
         btn.disabled = true; const oldHtml = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span>';
         try {
@@ -2306,7 +2314,7 @@ dcd doctor</div>
     if (auto.at) rows.push([auto.status === 'done' ? '完成时间' : '最近检查', fmtTime(auto.at)]);
     if (auto.reasonLabel && auto.status === 'todo') rows.push(['暂停原因', auto.reasonLabel]);
     if (auto.error && auto.status === 'error') rows.push(['失败原因', auto.error]);
-    if (auto.nextAttemptAt && (auto.status === 'done' || auto.status === 'none' || auto.status === 'todo' || auto.status === 'unknown')) {
+    if (auto.nextAttemptAt && ['done', 'none', 'todo', 'error', 'unknown'].includes(auto.status)) {
       rows.push([(auto.status === 'done' || auto.status === 'none' || auto.noTask) ? '下次自动检查' : '下次重试', fmtTime(auto.nextAttemptAt)]);
     }
     if (!rows.length) return '';
@@ -2326,7 +2334,7 @@ dcd doctor</div>
       }
       return `<div class="usage-section checkin-card">
         <div class="usage-section-head"><div><h3>每日签到</h3><div class="sub">每日签到赠送活动额度 · 后台自动脱机签到</div></div><div class="row" style="gap:6px"><span class="badge ${auto.status === 'error' ? 'danger' : 'warn'}">${esc(auto.pillText)}</span></div></div>
-        <div class="alert warn">${esc(ck.error || '暂时无法读取签到状态')}</div>
+        <div class="alert warn">${esc(auto.error || ck.error || '暂时无法读取签到状态')}</div>
         ${autoInfoHtml(auto)}
       </div>`;
     }
@@ -2336,17 +2344,24 @@ dcd doctor</div>
     const totalRewardAmount = ck?.totalRewardAmount ?? null;
     const claimable = auto.status === 'claimable';
     const unavailable = auto.status === 'none';
-    const badgeCls = done ? 'ok' : (claimable ? 'brand' : (auto.status === 'error' ? 'danger' : 'warn'));
+    const autoState = auto.auto?.state || '';
+    const isError = auto.status === 'error';
+    const badgeCls = done ? 'ok' : (claimable ? 'brand' : (isError ? 'danger' : 'warn'));
     const badgeText = done ? '今日已签到' : (claimable ? '今日可签 · 待自动领取' : (auto.noTask ? '无签到活动' : (unavailable ? '今日暂不可领' : auto.pillText)));
+    const accId = account?.id || '';
     let actionHtml = '';
     if (done) {
       actionHtml = '<button class="btn sm" type="button" disabled>今日已签到</button>';
+    } else if (auto.authInvalid || autoState === 'auth_invalid') {
+      actionHtml = '<span class="muted small">请先扫码续期恢复登录态</span>';
     } else if (claimable) {
-      actionHtml = '<span class="badge brand">等待后台自动签到</span>';
+      actionHtml = `<button class="btn sm primary" type="button" data-action="checkin-now" data-id="${esc(accId)}">立即签到</button>`;
+    } else if (autoState === 'claim_rejected' || autoState === 'failed') {
+      actionHtml = `<button class="btn sm" type="button" data-action="checkin-now" data-id="${esc(accId)}">重试签到</button>`;
     } else if (unavailable) {
-      actionHtml = `<span class="muted small">${auto.noTask ? '该账号当前没有签到活动' : '接口返回今日没有「立即签到」按钮（活动未开放或暂不可领）'}</span>`;
+      actionHtml = `<button class="btn sm" type="button" data-action="checkin-now" data-id="${esc(accId)}">立即检查</button>`;
     } else {
-      actionHtml = '<span class="muted small">状态未确认，点右上角刷新重新查询</span>';
+      actionHtml = `<button class="btn sm" type="button" data-action="checkin-now" data-id="${esc(accId)}">立即检查</button>`;
     }
     return `<div class="usage-section checkin-card">
       <div class="usage-section-head">
@@ -2360,7 +2375,8 @@ dcd doctor</div>
         <div class="usage-kpi"><div class="k">累计签到奖励</div><div class="v">${fmtInt(totalRewardAmount)}</div></div>
       </div>
       ${autoInfoHtml(auto)}
-      ${claimable ? '<div class="alert" style="margin-top:12px">这个账号今天可签，后台会自动用纯 HTTP 脱机签名完成签到，无需打开客户端或手动点击。</div>' : ''}
+      ${claimable ? '<div class="alert" style="margin-top:12px">这个账号今天可签，后台会自动用纯 HTTP 脱机签名完成签到；也可以点下方「立即签到」马上触发一次。</div>' : ''}
+      ${isError && auto.error ? `<div class="alert warn" style="margin-top:12px">${esc(auto.error)}</div>` : ''}
       <div class="checkin-actions">
         <span class="muted small">${ck?.lastCheckinDate ? '上次签到：' + esc(ck.lastCheckinDate) : '暂无签到记录'}</span>
         ${actionHtml}
@@ -2414,19 +2430,65 @@ dcd doctor</div>
     }
   }
 
+  // 手动触发一次签到状态读取 + 可签时脱机领取：账号卡片与「立即签到/重试签到」按钮共用。
+  async function triggerCheckinNow(id, btn) {
+    if (!id) return null;
+    const oldHtml = btn ? btn.innerHTML : '';
+    const oldDisabled = btn ? btn.disabled : false;
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 处理中'; }
+    try {
+      const r = await api('/accounts/' + encodeURIComponent(id) + '/checkin', { method: 'POST', body: {} });
+      const st = r?.state || r?.result?.state || '';
+      const errText = r?.error || r?.result?.error || '';
+      const reward = r?.rewardAmount ?? r?.auto?.rewardAmount ?? r?.result?.rewardAmount;
+      if (r?.ok === true) {
+        toast((st === 'already' ? '今日已签到' : '签到成功') + (reward != null ? '（+' + fmtInt(reward) + ' 额度）' : ''));
+      } else if (st === 'unavailable') {
+        toast('今日暂不可领，已更新签到状态');
+      } else if (st === 'no_activity') {
+        toast('该账号当前没有签到活动');
+      } else if (st === 'claim_capped') {
+        toast('今日签到提交已达 2 次上限，明天自动重试', true);
+      } else if (st === 'paused' && r?.reason === 'account_cooling') {
+        toast('账号冷却中，稍后自动重试', true);
+      } else if (st === 'auth_invalid') {
+        toast('登录态已失效：' + (errText || '请重新扫码续期'), true);
+      } else if (st === 'inflight') {
+        toast('签到处理中，请稍候', true);
+      } else {
+        toast('签到未成功：' + (errText || st || '未知错误'), true);
+      }
+      if (usageDialogState.accountId === id) {
+        await loadAccountUsage(id);
+      }
+      if (state.tab === 'accounts') {
+        try { await loadTab('accounts'); } catch { /* 列表局部刷新失败不影响手动签到结果 */ }
+      }
+      return r;
+    } catch (err) {
+      showToastError(err);
+      return null;
+    } finally {
+      if (btn && document.body.contains(btn)) { btn.disabled = oldDisabled; btn.innerHTML = oldHtml; }
+    }
+  }
+
   function openAccountUsageDialog(account) {
     usageDialogState.accountId = account.id;
     usageDialogState.data = null;
     $('#accountUsageTitle').textContent = '账号用量 · ' + account.label + (account.nickname && account.nickname !== account.label ? '（' + account.nickname + '）' : '');
-    $('#accountUsageFoot').textContent = 'Token 为网关按文本长度估算；签到由后台通过纯 HTTP 脱机签名自动完成（不启动浏览器、不依赖客户端），已签到/无活动/暂不可领账号不会重复请求上游';
+    $('#accountUsageFoot').textContent = 'Token 为网关按文本长度估算；签到由后台通过纯 HTTP 脱机签名自动完成（不启动浏览器、不依赖客户端），定时调度不会重复请求已出结论账号；「立即签到/立即检查」会马上触发一次';
     if (!accountUsageDialog.open) accountUsageDialog.showModal();
     loadAccountUsage(account.id);
   }
   $('#accountUsageCloseBtn').addEventListener('click', () => accountUsageDialog.close());
   $('#accountUsageDoneBtn').addEventListener('click', () => accountUsageDialog.close());
   $('#accountUsageRefreshBtn').addEventListener('click', () => { if (usageDialogState.accountId) loadAccountUsage(usageDialogState.accountId, { refresh: true }); });
+  $('#accountUsageBody').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action="checkin-now"]'); if (!btn) return;
+    await triggerCheckinNow(btn.dataset.id || usageDialogState.accountId, btn);
+  });
   accountUsageDialog.addEventListener('close', () => { usageDialogState.accountId = ''; usageDialogState.data = null; });
-  // 签到由后台脱机签名自动提交，页面只展示状态与自动领取结果。
 
   // ---- QR login dialog ----
   const qrState = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', timer: null, active: false };

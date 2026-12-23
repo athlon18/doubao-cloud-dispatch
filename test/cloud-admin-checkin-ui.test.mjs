@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const uiPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'admin', 'ui.html');
+const html = fs.readFileSync(uiPath, 'utf8');
+
+function extractFn(name, nextMarker) {
+  const start = html.indexOf(`function ${name}(`);
+  assert.ok(start > -1, `${name} not found in ui.html`);
+  const end = html.indexOf(nextMarker, start);
+  assert.ok(end > start, `${name} end marker not found`);
+  return html.slice(start, end);
+}
+
+const deriveCheckin = new Function('return ' + extractFn('deriveCheckin', 'function quotaOverviewParts').trim())();
+const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—');
+const esc = (v) => String(v ?? '');
+const autoInfoHtml = new Function('esc', 'fmtTime', 'return ' + extractFn('autoInfoHtml', 'function usageCheckinHtml').trim())(esc, fmtTime);
+
+const overview = (patch = {}) => ({
+  quotaOverview: {
+    fetchedAt: '2026-12-23T01:00:00.000Z',
+    checkin: { ok: true, checkedInToday: false, claimable: null, ...(patch.checkin || {}) },
+    checkinAuto: patch.auto === undefined ? null : patch.auto,
+    checkinPending: patch.pending === true,
+    checkinPausedReason: patch.pausedReason || '',
+    ...(patch.extra || {}),
+  },
+});
+
+test('后台自动签到 UI：状态推导覆盖可签/已签/无活动/暂不可领/失败重试/提交被拒/上限/脱机未启用', () => {
+  const claimable = deriveCheckin(overview({ checkin: { claimable: true } }));
+  assert.equal(claimable.status, 'claimable');
+  assert.equal(claimable.pillText, '今日可签 · 待自动领取');
+
+  const done = deriveCheckin(overview({ checkin: { checkedInToday: true, continuousDays: 3, rewardAmount: 200 }, auto: { state: 'already', ok: true, rewardAmount: 200, at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T16:05:00.000Z' } }));
+  assert.equal(done.status, 'done');
+  assert.equal(done.pillText, '今日已签到 · 连续3天');
+  assert.equal(done.rewardAmount, 200);
+
+  const noTask = deriveCheckin(overview({ checkin: { ok: false, noTask: true, error: '该账号当前没有「每日签到」活动' } }));
+  assert.equal(noTask.status, 'none');
+  assert.equal(noTask.pillText, '无签到活动');
+
+  const unavailable = deriveCheckin(overview({ checkin: { claimable: false }, auto: { state: 'unavailable', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T16:05:00.000Z' } }));
+  assert.equal(unavailable.status, 'none');
+  assert.equal(unavailable.pillText, '今日暂不可领');
+
+  const failed = deriveCheckin(overview({ checkin: { claimable: true }, pending: true, auto: { state: 'failed', error: '脱机签到异常: timeout', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T01:05:00.000Z' } }));
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.pillText, '签到失败 · 待重试');
+  assert.ok(failed.pillTitle.includes('下次重试'));
+
+  const rejected = deriveCheckin(overview({ checkin: { claimable: true }, auto: { state: 'claim_rejected', error: '签到提交被上游拒绝（710010702）', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T16:05:00.000Z' } }));
+  assert.equal(rejected.status, 'error');
+  assert.equal(rejected.pillText, '签到提交被拒');
+  assert.equal(rejected.error, '签到提交被上游拒绝（710010702）');
+
+  const capped = deriveCheckin(overview({ checkin: { claimable: true }, auto: { state: 'claim_capped', error: '今日签到提交已达 2 次上限，明天自动重试', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T16:05:00.000Z' } }));
+  assert.equal(capped.status, 'todo');
+  assert.equal(capped.pillText, '今日提交已达上限');
+
+  const noDriver = deriveCheckin(overview({ checkin: { claimable: true }, auto: { state: 'driver_unavailable', error: '脱机签到驱动未启用', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T16:05:00.000Z' } }));
+  assert.equal(noDriver.status, 'error');
+  assert.equal(noDriver.pillText, '脱机签到未启用');
+
+  const paused = deriveCheckin(overview({ checkin: { claimable: true }, pending: true, pausedReason: 'account_cooling', auto: { state: 'paused', reason: 'account_cooling', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T01:02:00.000Z' } }));
+  assert.equal(paused.status, 'todo');
+  assert.ok(paused.pillText.includes('账号冷却中'));
+
+  const authInvalid = deriveCheckin(overview({ checkin: { ok: false, authInvalid: true, error: '登录态失效' } }));
+  assert.equal(authInvalid.status, 'error');
+  assert.equal(authInvalid.pillText, '登录态失效');
+
+  const readFailed = deriveCheckin(overview({ checkin: { ok: false, error: 'overview timeout' } }));
+  assert.equal(readFailed.status, 'error');
+  assert.equal(readFailed.pillText, '签到状态读取失败');
+  assert.equal(readFailed.pillTitle, 'overview timeout');
+});
+
+test('后台自动签到 UI：失败状态在积分·Token 弹窗里展示失败原因与下次重试时间', () => {
+  const failed = deriveCheckin(overview({ checkin: { claimable: true }, pending: true, auto: { state: 'failed', error: '脱机签到异常: timeout', at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T01:05:00.000Z' } }));
+  const out = autoInfoHtml(failed);
+  assert.ok(out.includes('失败原因'));
+  assert.ok(out.includes('脱机签到异常: timeout'));
+  assert.ok(out.includes('下次重试'));
+  assert.ok(out.includes('最近检查'));
+  const done = deriveCheckin(overview({ checkin: { checkedInToday: true }, auto: { state: 'already', ok: true, at: '2026-12-23T01:00:00.000Z', nextAttemptAt: '2026-12-23T16:05:00.000Z' } }));
+  const doneHtml = autoInfoHtml(done);
+  assert.ok(doneHtml.includes('下次自动检查'));
+  assert.ok(!doneHtml.includes('下次重试'));
+});
+
+test('后台自动签到 UI：账号卡片与弹窗都接入手动触发/刷新入口', () => {
+  assert.ok(html.includes('data-action="checkin-now"'));
+  assert.ok(html.includes('async function triggerCheckinNow(id, btn)'));
+  assert.ok(html.includes("api('/accounts/' + encodeURIComponent(id) + '/checkin'"));
+  assert.ok(html.includes("$('#accountUsageBody').addEventListener('click'"));
+  assert.ok(html.includes('立即签到') && html.includes('重试签到') && html.includes('立即检查'));
+  assert.ok(html.includes('data-action="refresh-account"'));
+  assert.ok(html.includes("loadAccountUsage(state.accountId, { refresh: true })") || html.includes("loadAccountUsage(usageDialogState.accountId, { refresh: true })"));
+});

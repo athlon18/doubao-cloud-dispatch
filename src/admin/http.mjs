@@ -1212,23 +1212,28 @@ export function createAdminHandler({
         if (action === 'checkin' && req.method === 'POST') {
           const account = store.getAccount(id);
           if (!account) return sendJson(res, 404, { error: { message: 'account not found' } }), true;
-          let result;
-          try { result = await runAccountCheckin({ account }); }
-          catch (err) { result = { ok: false, error: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 240) }; }
-          let checkin = null;
-          try { checkin = await getAccountCheckin({ account }); } catch { /* keep claim result */ }
-          logger?.info?.(`[admin] POST /accounts/:id/checkin ok=${result?.ok === true} state=${result?.state || '-'}`);
-          if (checkin) quotaOverview.set(id, { checkin });
-          else quotaOverview.clear(id);
-          if (result?.ok === true) {
-            try {
-              const synced = await quotaOverview.syncCheckin(account, { force: true, allowClaim: false, nowMs: Date.now() });
-              const latest = quotaOverview.peekRaw(id)?.checkin || null;
-              if (latest) checkin = latest;
-              logger?.info?.(`[admin] POST /accounts/:id/checkin synced state=${synced?.state || '-'} checked=${checkin?.checkedInToday === true}`);
-            } catch { /* keep claim result */ }
-          }
-          return sendJson(res, 200, { ok: result?.ok === true, result, checkin }), true;
+          // 手动触发：按调度器同一条状态机强制读取一次，可签时用纯 HTTP 脱机签名提交；冷却/次数上限/失败退避全部落快照，页面立即展示。
+          let synced;
+          try { synced = await quotaOverview.syncCheckin(account, { force: true, allowClaim: true, nowMs: Date.now() }); }
+          catch (err) { synced = { ok: false, state: 'failed', error: safeErrorSnippet(redactSensitiveText(String(err?.message || err)), 240) }; }
+          const raw = quotaOverview.peekRaw(id) || {};
+          const overview = quotaOverview.peek(id);
+          logger?.info?.(`[admin] POST /accounts/:id/checkin ok=${synced?.ok === true} state=${synced?.state || '-'}${synced?.reason ? ` reason=${synced.reason}` : ''}`);
+          const result = {
+            ok: synced?.ok === true,
+            state: synced?.state || '',
+            reason: synced?.reason || '',
+            error: synced?.error || '',
+            rewardAmount: synced?.rewardAmount ?? synced?.auto?.rewardAmount ?? null,
+            nextAttemptAt: synced?.nextAttemptAt || '',
+          };
+          return sendJson(res, 200, {
+            ...result,
+            result,
+            auto: overview?.checkinAuto || null,
+            checkin: raw.checkin || null,
+            quotaOverview: overview || null,
+          }), true;
         }
         if (action === 'test' && req.method === 'POST') {
           const account = store.getAccount(id);

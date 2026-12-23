@@ -392,13 +392,25 @@ test('管理后台：/accounts 带 Token 摘要，/accounts/:id/usage 返回额�
     assert.equal(profileCalls, 3);
     assert.ok(!oneRefresh.text.includes('usage-secret-cookie'));
     assert.equal((await api('/api/admin/accounts/not-found/usage')).res.status, 404);
+    // 手动触发：先只读判断今日可签，再走纯 HTTP 脱机签到并落盘 signed；响应含 state/auto/checkin 供页面立即刷新
+    claimCalled = 0;
     const claim = await api(`/api/admin/accounts/${acc.id}/checkin`, { method: 'POST', body: {} });
     assert.equal(claim.res.status, 200);
     assert.equal(claim.data.ok, true);
+    assert.equal(claim.data.state, 'signed');
     assert.equal(claim.data.result.state, 'signed');
+    assert.equal(claim.data.auto.state, 'signed');
     assert.equal(claim.data.checkin.checkedInToday, true);
-    assert.equal(claimCalled, 2);
+    assert.equal(claimCalled, 1);
     assert.ok(!claim.text.includes('usage-secret-cookie'));
+    // 同一天手动重试受 2 次提交上限保护：不重复打上游领取接口
+    claimCalled = 0;
+    const capped = await api(`/api/admin/accounts/${acc.id}/checkin`, { method: 'POST', body: {} });
+    assert.equal(capped.res.status, 200);
+    assert.equal(capped.data.ok, false);
+    assert.equal(capped.data.state, 'claim_capped');
+    assert.equal(capped.data.auto.state, 'claim_capped');
+    assert.equal(claimCalled, 0);
     assert.equal((await api('/api/admin/accounts/not-found/checkin', { method: 'POST', body: {} })).res.status, 404);
   } finally {
     server.close();
