@@ -9,18 +9,19 @@
 - **账号池多线路与独立 iOS 会话包（2026-12-23）**：新增 [`src/cloud/account-routes.mjs`](src/cloud/account-routes.mjs)，每个账号可在 `accounts.json` 的 `routes[]` 声明多条「profile × 独立 identity × offlineFile」线路（当前生产四账号均为 `ios` 离线包优先 → `mac` 兜底）；`710022004` 按 `accountId:profile` 线路冷却，单线路被限不再整号/整池熔断；`balanced` 在存在备用账号时主账号只作最后兜底，并将路由权重/占比提供给管理后台。备用账号各自生成独立 `mobile-ios-<suffix>.json`，`x-Tt-Token` 取自该账号自己的 Cookie 登录态，四个账号均使用自己的身份与包。
 - **纯 HTTP 脱机自动签到（2026-12-23）**：`src/cloud/account-quota.mjs` 的 `claimCheckinOffline()` 用现有 `src/cloud/signer.mjs`（bdms SDK）生成 `a_bogus`，按桌面活动页真实请求直接 `POST /alice/ug/campaign/landing/checkin`：query 走账号桌面身份（`aid=582478`、`real_aid=582478`、`web_tab_id` 等）、头带 `Agw-Js-Conv: str`、body 仅 `{"scene":"pc_incentive_task_mvp_v3"}`；只读判断走 `v3/detail/` + `landing/get`（`aid=1044603`）识别「已签到 / 今日可签 / 今日暂不可领 / 无活动」。`claimDailyCheckin()` 只保留脱机驱动（`offlineClaimImpl` 仅测试注入）；删除旧无头浏览器 `browser-checkin.mjs`、原生宿主 `native-checkin.mjs`、`local-checkin.mjs` 路径与 `playwright-core` 依赖，不启动浏览器、不请求客户端、不抓包。
 - **自动签到调度器（2026-12-23）**：新增 [`src/gateway/checkin-scheduler.mjs`](src/gateway/checkin-scheduler.mjs) 与 [`src/cloud/checkin-time.mjs`](src/cloud/checkin-time.mjs)，默认开启、每 60s tick、按北京时间换日，当天出结论后不重复请求上游并排到次日 00:05 之后；判断今日可签时自动调用 `claimDailyCheckin()` 脱机领取并落盘 `signed` / `already`；账号冷却只延后、读取/提交失败按退避重试，状态持久化到 `account-overview.json`。
-- **管理后台 Web 自动签到展示**：账号卡片展示签到状态（已签到 / 今日可签·待自动领取 / 今日暂不可领 / 无签到活动 / 登录态失效 / 异常）、本次奖励、连续/累计与最近检查时间，并显示账号线路配置与分流权重；「积分 · Token」弹窗展示签到判断、奖励与下次自动检查时间；`POST /api/admin/accounts/:id/checkin` 显式刷新立即触发一次状态读取与脱机领取；账号页快照落盘 `account-overview.json`，重启直接恢复。
+- **管理后台 Web 自动签到展示与交互**：账号卡片展示签到状态（已签到 / 今日可签·待自动领取 / 今日暂不可领 / 无签到活动 / 登录态失效 / 签到提交被拒 / 签到失败·待重试 / 今日提交已达上限 / 脱机签到未启用 / 签到状态读取失败）、本次奖励、连续/累计、最近检查或完成时间、失败原因与下次重试时间，并显示账号线路配置与分流权重；今日可签或失败态卡片提供「立即签到 / 重试签到」。 「积分 · Token」弹窗展示签到判断、奖励、连续/累计、失败原因、下次自动检查/重试时间、上次签到日期，并按状态提供「立即签到 / 重试签到 / 立即检查」按钮（已签到禁用、登录失效引导扫码续期）；弹窗「刷新」与账号卡片右上角刷新仍显式重读。`POST /api/admin/accounts/:id/checkin` 与调度器共用同一状态机（强制读取 + 可签时纯 HTTP 脱机领取 + 2 次/日上限 + 结果落快照），响应直接带 `state / auto / checkin` 供页面立即更新；账号页快照落盘 `account-overview.json`，重启直接恢复。
 - 文档：[`docs/account-routing-and-checkin.md`](docs/account-routing-and-checkin.md) 记录多账号线路、独立 iOS 会话包、线路级冷却、自动签到状态机与纯 HTTP 脱机签名实现；[`docs/mobile-offline-overview.md`](docs/mobile-offline-overview.md)、[`docs/ios-grace-16.2.1.md`](docs/ios-grace-16.2.1.md)、[`docs/client-version-sensing.md`](docs/client-version-sensing.md) 与 README 同步更新；2026-12-21 审计/事故文档增加后续状态注记。
 
 ### Changed
 
 - iOS 离线响应解析补齐顶层 `content.content_block` 与空 `text` 回退 `brief`（`sse.mjs`、`mobile-offline.mjs`、`gateway/cloud.mjs`、`gateway/account-pool.mjs`），避免「上游 200 但输出为空」。
 - 账号池/身份/风控代码对齐多线路模型：账号队列串行与线路节流独立，线路级冷却与账号级验证挂起分离；管理后台文案与状态按「后台自动脱机签到」口径展示（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）。
-- 新增/更新测试：`test/cloud-checkin-scheduler.test.mjs`、`test/cloud-account-usage.test.mjs`、`test/cloud-scheduler-balanced.test.mjs`、`test/cloud-account-identity.test.mjs`、`test/cloud-admin-routing-view.test.mjs` 等覆盖脱机签到判断与领取、调度退避、主账号兜底与多线路冷却。
+- 新增/更新测试：`test/cloud-checkin-scheduler.test.mjs`、`test/cloud-account-usage.test.mjs`、`test/cloud-scheduler-balanced.test.mjs`、`test/cloud-account-identity.test.mjs`、`test/cloud-admin-routing-view.test.mjs`、`test/cloud-admin-checkin-ui.test.mjs` 等覆盖脱机签到判断与领取、调度退避、主账号兜底、多线路冷却、后台状态推导与手动触发交互。
 
 ### Verification
 
-- 2026-12-23 全量 `npm test` 317 项通过、`npm run check:legacy` 与 `npm run secret:scan` 干净；`docs/account-routing-and-checkin.md` 与实现逐条核对。
+- 2026-12-23 全量 `npm test` 320 项通过、`npm run check:legacy` 与 `npm run secret:scan` 干净；`docs/account-routing-and-checkin.md` 与实现逐条核对。
+- 真实页面验收（无头 Chromium 登录 `/admin`）：账号池 4 张卡片正确显示「今日已签到 / 无签到活动 / 今日暂不可领」及奖励、连续天数、检查时间与线路权重；打开「积分 · Token」弹窗核对签到判断、奖励、下次自动检查/重试与按钮状态；在 `acc_41df2e109e` 弹窗点击「立即检查」→ 命中上游 `already`（+200）并立即落快照刷新为「今日已签到 · 连续1天」，无 JS 异常；主账号弹窗展示完成时间与「今日已签到」禁用态。截图见验收留档。
 - 纯 HTTP 脱机签到线上实测：主账号 `acc_1ffe7103d2` 幂等返回 `checked_in=true, idempotent=true, reward_amount=200`；`acc_f51968445c`（😏😏😏）首次脱机提交 `signed, reward_amount=200, checkin_date=2026-12-23, continuous_days=1`；调度器日志与 `account-overview.json` 中两账号落盘 `already`、`acc_41df2e109e` 为 `unavailable`、`acc_2ec16ff390` 为 `no_activity`。
 - 多账号真实分流：四个账号各自配置独立 iOS 离线包与 `ios > mac` 路由后，网关多轮真实请求返回 200，流量实际分到三个备用账号，`/health` 显示 4 账号可用、冷却 0。
 
