@@ -39,7 +39,7 @@ DCD 依赖官方客户端的版本画像（App 版本、热更新 runtime、Chro
 | macOS `mac-client` | `Doubao 2.app/Contents/Resources/manifest.json`（`version`、`commitId`、`updateChannel`） | `Contents/Info.plist`（`CFBundleShortVersionString` / `CFBundleVersion`）；`Doubao Browser Framework.framework/Versions/<chromium>/Resources/local_webcontents/apps/entry-main/main.js`；`~/Library/Application Support/Doubao/hot_fix` 与 `gecko_cache` |
 | Windows `windows-client` | `%LOCALAPPDATA%/Doubao/Application/app/manifest.json` | `app/*.manifest` 取 Chromium；`local_webcontents/.../entry-main/main.js` 内置；`User Data/gecko_cache/.../entry-main/main.js` 热更新 |
 | Android `android` | `DCD_ANDROID_DYNAMIC_MANIFEST`（或 `DCD_ANDROID_MANIFEST`、配置目录 `android-dynamic-manifest.json`、移动端会话包引用的 manifest） | 移动端会话包 `url` 的 `version_name` / `version_code` / `manifest_version_code` 等参数；无本机来源时回退登记基线 |
-| iOS `ios` | `DCD_IOS_OFFLINE_PROFILE`（或配置目录 `mobile-ios.json`）中会话 `url` 的 `version_name` / `version_code` / `build_number` / `flow_git_commit_id` | 登记基线（Grace `16.2.1`）；`ipados` 归并到 iOS 版本线 |
+| iOS `ios` | 账号线路 `routes[].offlineFile` 指向的独立会话包（主账号为 `mobile-ios.json`，备用账号为 `mobile-ios-<suffix>.json`；单账号可用 `DCD_IOS_OFFLINE_PROFILE` 覆盖）中 `url` 的 `version_name` / `version_code` / `build_number` / `flow_git_commit_id` | 登记基线（Grace `16.2.1`）；`ipados` 归并到 iOS 版本线；多账号读取各自线路包，不能用主账号包代替 |
 
 重要：macOS 2.41.16 更新时 `hot_fix/` 会被更新器清空，旧逻辑靠 `hot_fix/<version>` 目录名推断 PC 版本会得到空值；现在 PC 版本以安装包 `manifest.json` 为权威来源，不再依赖 `hot_fix` 是否残留。
 

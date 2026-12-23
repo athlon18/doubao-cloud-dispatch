@@ -7,6 +7,7 @@
 | 文档 | 内容 | 何时阅读 |
 | --- | --- | --- |
 | [mobile-offline-overview.md](mobile-offline-overview.md) | **移动端离线签名总览**：iOS / Android 能力边界、当前版本矩阵、数据流、会话包与验证等级 | 第一次接触移动端离线协议，或确认当前支持范围 |
+| [account-routing-and-checkin.md](account-routing-and-checkin.md) | **账号池多线路与自动签到**：每账号 `routes`、独立 iOS 会话包与 `x-Tt-Token` 约束、线路级冷却、`balanced` 分流、自动签到状态机与纯本地签到签名 | 排查账号池流量分布、修改线路/签到策略或确认签到是否自动执行 |
 | [mobile-versioning.md](mobile-versioning.md) | **移动端签名版本化与升级 Runbook**：版本对象、状态定义、Android manifest schema、iOS 模板兼容规则、适配与回滚流程 | 应用升级、新增版本、调整签名锚点或准备发布 |
 | [android-dynamic-signer.md](android-dynamic-signer.md) | Android 16.2.0 全动态原生签名：Golem/Unicorn 侧车、stdio 契约、私有 manifest 字段、升级预检、构建与真实验收 | 维护 Android 动态签名、升级新版本或排查 `MOBILE_OFFLINE_ANDROID_*` 错误 |
 | [android-chacha20-16.2.0.md](android-chacha20-16.2.0.md) | Android 16.2.0 离线协议：`ee.info` KDF、ChaCha20 载荷/SSE、30 对 header blob 与旧快照侧车说明 | 需要理解载荷加密、KDF 或历史快照路径 |
@@ -33,6 +34,7 @@
 ## 文档维护规则
 
 - 改签名算法、manifest schema、会话包字段或版本状态时，同步更新对应平台文档、总览矩阵和 [`CHANGELOG.md`](../CHANGELOG.md)。
+- 改账号池线路（`accounts.json` / `account-routes.mjs`）、路由策略/冷却、签到判断/脱机签名或调度退避时，同步更新 [`account-routing-and-checkin.md`](account-routing-and-checkin.md) 与 [`README.md`](../README.md)；必须真实发请求验证分流，并运行 `test/cloud-account-usage.test.mjs`、`test/cloud-checkin-scheduler.test.mjs` 等相关测试。签到保持纯 HTTP 脱机签名，不引入客户端 CDP 点击、无头浏览器或代理抓包。
 - 只写脱敏结论：Cookie、Token、真实 `ee.info`、KDF 密钥、PB 模板、签名输出、真实请求头与设备标识一律不入库；示例值使用 `REPLACE_WITH_*`、`private/...` 或合成测试数据。
 - 新增文档需在本索引登记，并使用相对链接；跨文档引用优先指向权威来源，不复制易过期的完整字段表。
 - 版本状态只能使用 [`mobile-versioning.md`](mobile-versioning.md) 定义的四档：`verified-live`、`verified-offline`、`experimental`、`unadapted`。没有真实服务端验收证据时不得写 `verified-live`。

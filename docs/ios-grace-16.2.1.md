@@ -12,7 +12,9 @@
 | `scripts/import-mobile-offline.mjs` | 从抓包与签名材料生成 `0600` 会话包，支持 `--pb-template` |
 | `test/cloud-ios-grace.test.mjs` | 固定向量、边界条件、PB 重写与本地 HTTP 分发测试 |
 
-> 安全说明：仓库内只包含算法实现、合成测试向量和脱敏说明；不包含真实 Cookie、`x-Tt-Token`、设备 ticket、会话头或 PB 模板。真实会话材料必须保存在 `0600` 权限的 `~/.config/doubao-cloud-dispatch/mobile-ios.json`，不要提交到 Git，也不要打印到日志。
+> 安全说明：仓库内只包含算法实现、合成测试向量和脱敏说明；不包含真实 Cookie、`x-Tt-Token`、设备 ticket、会话头或 PB 模板。真实会话材料必须保存在 `0600` 权限的 `~/.config/doubao-cloud-dispatch/mobile-ios.json`（多账号池使用各自的 `mobile-ios-<suffix>.json`），不要提交到 Git，也不要打印到日志。
+>
+> 多账号线路、独立会话包与 `x-Tt-Token` 约束见 [`account-routing-and-checkin.md`](account-routing-and-checkin.md)。
 >
 > 跨平台总览与版本矩阵见 [`mobile-offline-overview.md`](mobile-offline-overview.md)；版本状态定义、升级与回滚规则见 [`mobile-versioning.md`](mobile-versioning.md)。
 
@@ -53,12 +55,13 @@
   - Unicode + 8KB 大文本载荷签名自洽、预览不改写入参、时钟跨 varint 边界；
   - `pbTemplateB64` 209/463 字节边界放行、208/464 拒绝及 base64 空白容忍。
 - 全量测试：本分支（已合并最新 main）`npm test` 共 246 项通过；iOS 专项 23 项通过。
+- **2026-12-23 多账号池复测**：四个账号各配独立 `mobile-ios*.json`（独立 `uid/device_id/iid/Cookie/x-Tt-Token`）并设置 `ios > mac` 路由后，网关多轮真实请求均 HTTP 200，流量实际分到备用账号，`/health` 4 账号可用、冷却 0；iOS 离线响应解析补齐 `content.content_block` 与空 `text` 回退 `brief`。
 
 ## 快速开始
 
 ### 1. 准备 iOS 会话包
 
-会话包默认位置：`~/.config/doubao-cloud-dispatch/mobile-ios.json`（或通过 `DCD_IOS_OFFLINE_PROFILE` 指定）。文件权限必须为 `0600`。
+会话包默认位置：`~/.config/doubao-cloud-dispatch/mobile-ios.json`（单账号或通过 `DCD_IOS_OFFLINE_PROFILE` 指定）；多账号池在 `accounts.json` 的 `routes[].offlineFile` 指定每个账号独立的 `mobile-ios-<suffix>.json`。文件权限必须为 `0600`。
 
 启用 Grace 离线签名的关键字段：
 
@@ -113,6 +116,17 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 ```
 
 `buildMobileOfflineRequestPreview` 在启用 Grace 签名时额外返回 `iosGrace` 元数据（`kh`、`suffix`、`f13Hex`、`f14Hex`、`pbLength`），便于本地 diff；该对象不包含 Cookie 或完整请求头。
+
+### 4. 多账号池的独立会话包与线路
+
+当同一个网关同时挂多个豆包账号时，每个账号的 iOS 线路是一个独立的「账号 × 线路」组合：
+
+- `accounts.json` 的 `routes[]` 按声明顺序展开；当前生产配置每个账号均为 `ios`（`offlineFile` 指向该账号自己的 `mobile-ios-<suffix>.json`）→ `mac` 兜底。
+- 每个 iOS 会话包内的 `identity.uid`、`device_id`、`iid`、`headers.Cookie` 与 `headers["x-Tt-Token"]` 必须同属该账号；`x-Tt-Token` 取自该账号自己的 Cookie 登录态，不能沿用主账号的 `x-Tt-Token`。网关派发时使用线路自己的身份与离线包，不允许同 Cookie 在账号间串用。
+- `710022004` 等限流按 `accountId:profile` 线路冷却；被限的 iOS 线路跳过，该账号可继续走 Mac 兜底，其它账号不受影响。
+- 修改账号线路或新增备用号时，先备份配置与离线包，写入后核对权限 `0600`，用真实 `/v1` 请求确认响应 200 且备用账号用量增长；不能只检查 `/health` 就宣布完成。
+
+运维细节、状态机与排障步骤见 [`account-routing-and-checkin.md`](account-routing-and-checkin.md)。
 
 ## 签名流程
 

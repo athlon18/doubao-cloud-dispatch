@@ -14,6 +14,7 @@
 - [Android 16.2.0 全动态原生签名](docs/android-dynamic-signer.md) / [Android 离线协议与 ChaCha20](docs/android-chacha20-16.2.0.md)
 - [iOS Grace 16.2.1 离线签名](docs/ios-grace-16.2.1.md)
 - [桌面客户端适配器（Windows / macOS）](docs/desktop-client-adapters.md) — 版本矩阵、动态画像、通道映射与升级 Runbook
+- [账号池多线路与自动签到](docs/account-routing-and-checkin.md) — 每账号独立 iOS 会话包、线路级冷却、balanced 分流、自动签到状态机与纯本地签到签名
 - [更新日志](CHANGELOG.md)
 
 ## 特性
@@ -23,10 +24,10 @@
 - **工具调用桥**：支持 `function`、`custom`（freeform）、`namespace` 工具及对应标准事件/历史消息。
 - **本地快照模型目录**：默认从 `config/codex-models.json` 或配置目录 `model-catalog-cache.json` 读取可用模型及参数；只有显式 `?refresh=1` / 后台刷新才用账号当前身份请求官方目录并更新快照，普通聊天启动不会自动拉目录。
 - **账号级独立身份**：扫码登录时按登录端（`mac-client` / `windows-client`）为每个账号生成独立的 `deviceId / iid / fp / UA / channel / 版本参数`，落盘绑定到账号；后续派发只用该账号自己的身份并锁定对应 profile，**禁止同一套 Cookie 在不同 profile/端之间 fallback 复用**。旧账号未绑定身份时仍兼容原全局身份，但建议逐个重新扫码绑定；后台只展示脱敏摘要。
-- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；未输出文本前失败自动切下一启用账号，并记录每账号统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022004` 默认按**通道**（如 `mac:samantha`、`win:samantha`）熔断，不再把整池账号逐个挂起；`710022002` 默认账号冷却，短时多账号同码失败自动升级为通道熔断并撤销误伤账号冷却。冷却/熔断参数、错误码作用域、通道并发/节流全部存在 SQLite 动态策略中，可在管理后台「风控中心」实时修改。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
+- **多账号池**：多个豆包账号可独立启用、设主账号、轮询 / 优先级 / 额度均衡（`balanced`）分配；每个账号可在 `routes` 配置多条「平台线路」（例如 iOS 离线通道优先、Mac 官方通道兜底），每条线路有自己的设备身份、会话包与线路级冷却，不再要求整账号只绑一个 profile。未输出文本前失败自动切同一账号的下一条线路或下一启用账号，并记录每账号/线路统计。同账号请求强制串行并按 `accountMinIntervalMs`（默认 1200ms）节流；`710022004` 按**账号+线路**（key=`accountId:profile`）冷却，只跳过被限线路，同账号可继续走 iOS/Mac 等其它线路；短时多账号同码失败自动升级为通道熔断并撤销误伤账号冷却。只有上游明确返回人机验证挑战才按账号挂起。`balanced` 路由下存在备用账号时主账号只作最后兜底，备用账号按额度快照 + 闲置 + 临期加权抽签，确保流量真实分到备用账号而非主账号独占。冷却/熔断参数、错误码作用域、通道并发/节流全部存在 SQLite 动态策略中，可在管理后台「风控中心」实时修改。iOS 与 Mac 官方客户端均有无风控的已验证路径，上游错误不应推断为账号失效。
 - **桌面客户端适配器（Mac + Windows 官方客户端）**：`mac-client` 与 `windows-client` 账号均按绑定身份走 `POST /samantha/chat/completion`，统一由 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md) 定义的适配器矩阵管理通道、协议与动态版本画像。Mac 2.41.16 已完成线上实发验收（manifest=2.41.16、内置 worklet 3.50.7、gecko 热更新 3.51.0；`pc_version/doubao_pc_version=2.41.16`、`channel=mac_official`、`chromium_version=147.0.7727.149`、UA `Chrome/147.0.0.0 ... SamanthaDoubao/2.41.16`；`2.41.16 / 3.50.7` 与 `2.41.16 / 3.51.0` 均真机线上通过），Mac 验证等级 `live-verified`（2026-12-22）；Windows 2.40.20 安装包/热更新资源已核对（内置 runtime 3.49.14、gecko runtime 3.50.3、Chromium 147.0.7727.149、资源含 `/samantha/chat/completion` 与公共参数），走 `win:samantha`，**2026-12-21 已用真实客户端登录态 + 设备标识完成线上验收**（`ok=true`、输出正常、runtime 来源 `hot-update`），验证等级 `live-verified`。跨端版本态势（iOS / Android / Windows / macOS）统一 schema `dcd.client-version/v1`，见 [`docs/client-version-sensing.md`](docs/client-version-sensing.md)；`npm run versions:status` 输出四端版本画像，`npm run check:version -- --client-only` 在无账号配置时也能做漂移检测。两端口径：`samantha_web=1`、`use-olympus-account=1`、`client_platform=pc_client`、`fp=verify_<deviceId>`、`tea_uuid=deviceId`、`web_tab_id=<进程级 UUID>`，按页面请求不追加 `a_bogus`；body 保留 `is_ai_playground=false`、`is_old_user=false`、`enable_commerce_credit=false`、`evaluate_option:{web_ab_params:""}`、`event_id="0"`、`need_create_conversation=!!local_conversation_id` 并透传 `attachments/references`。版本画像按端隔离：`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json`（通用 `samantha-hotupdate.json` 只兼容 Mac），也可自动发现本机 `local_webcontents` / `hot_fix` / `gecko_cache`；`npm run check:version` 做漂移检测，`npm run desktop:inventory` 只读盘点本机客户端，`npm run desktop:sync -- --surface <surface> [--write]` 一键生成/原子写入按端同步清单（默认 dry-run，写入前备份旧清单且权限 `0600`）。Samantha 返回的 `conversation_id` 为 `0`（只有 `local_conversation_id`），因此不伪造成可续聊云端会话；会话粘性仍固定账号，每次请求发送完整上下文。未绑定身份的旧 `profile=desktop` 账号仍保留 `desktop:work` → `/chat/completion` + `a_bogus` 兼容路径。
-- **额度快照**：管理后台显式刷新额度时才持久化账号额度快照；后台不再有每日保活/自动签到轮询。`balanced` 路由按余额占比（权重 4）+ 闲置时长（每小时 +1，封顶 5）+ 72 小时内临期额度（+2）加权抽签，1.0 基线保证零额度账号不被永久饿死。
-- **账号健康与挂起保护**：`/health` 与后台状态返回 `availableAccounts / manualVerificationAccounts / coolingDownAccounts / allAccountsUnavailable`，全部账号不可用时 `ok=false`、`status=all_accounts_unavailable`。后台列表、用量弹窗和用量页只读本地缓存；额度/签到/资料只在管理员显式点击刷新或 `?refresh=1` 时用账号当前绑定身份请求上游。旧的自动签到、额度保活调度器已删除。
+- **额度快照与纯 HTTP 脱机自动签到**：额度快照在后台显式刷新后持久化；签到调度器默认开启（每 60s 检查，按北京时间换日，次日 00:05 后安排下一次），先只读判断「今日已签到 / 今日可签 / 今日暂不可领 / 无活动」，可签时用现有 bdms 签名器（`createSigner` 生成 `a_bogus`）直接 POST `/alice/ug/campaign/landing/checkin`，body 为 `{"scene":"pc_incentive_task_mvp_v3"}`，不启动浏览器、不请求客户端、不抓包。2026-12-23 主账号幂等验证通过、`acc_f51968445c` 已实领 +200。`balanced` 路由按余额占比（权重 4）+ 闲置时长（每小时 +1，封顶 5）+ 72 小时内临期额度（+2）加权抽签，1.0 基线保证零额度账号不被永久饿死；主账号在存在备用账号时只作最后兜底。
+- **账号健康与挂起保护**：`/health` 与后台状态返回 `availableAccounts / manualVerificationAccounts / coolingDownAccounts / allAccountsUnavailable`，全部账号不可用时 `ok=false`、`status=all_accounts_unavailable`。后台列表、用量弹窗和用量页默认只读本地缓存；管理员显式点击刷新或 `?refresh=1` 才立即请求上游。签到由独立调度器在后台刷新并自动脱机领取（账号卡片展示签到判断、领取结果与最近检查时间）；不启动浏览器、不请求客户端。旧的额度保活/目录/资料自动轮询不再保留。
 - **多 API 密钥**：可生成、停用、重命名、切换多把网关密钥。
 - **网页管理后台**：`/admin` 管理概览、账号池、API 密钥、网关配置、模型目录、快速测试和运行状态。
 - **CLI 一键初始化**：`dcd setup` 生成配置文件、管理员令牌、默认 API 密钥，并可导入旧 Cookie 文件。
@@ -45,14 +46,17 @@ doubao-cloud-gateway
         ├─ chat.mjs          Chat Completions 协议
         ├─ anthropic.mjs     Anthropic Messages 协议
         ├─ streaming.mjs     标准流式事件与增量解析
-        ├─ account-pool.mjs  多账号选择、故障切换、额度均衡、会话粘性与统计
+        ├─ account-pool.mjs  多账号选择、线路顺序、故障切换、额度均衡、会话粘性与统计
+        ├─ checkin-scheduler.mjs  自动签到调度器（启动/定时/账号间隔）
         ├─ session-affinity.mjs  会话键、暖账号列表、云端会话映射与增量续聊
         └─ /admin + /api/admin/*  内置管理后台
         ▼
 src/cloud/
   ├─ protocol.mjs          桌面端 / 移动端请求构造
   ├─ model-catalog.mjs     本地模型目录快照 + 显式刷新（launch → brief_list）
-  ├─ failover.mjs          profile 回退与 per-account 冷却账本
+  ├─ failover.mjs          profile 回退与 per-account/per-route 冷却账本
+  ├─ account-routes.mjs    每账号多线路（profile × identity × offlineFile）解析与线路 key
+  ├─ checkin-time.mjs      北京时间换日与次日 00:05 检查时间
   ├─ cookies.mjs / sse.mjs（含 ReplyAccumulator + SamanthaAccumulator） / sessions.mjs / signer.mjs
   ├─ samantha-runtime.mjs  按 surface 隔离的热更新/本机 worklet 版本解析、动态画像与 web_tab_id
   ├─ desktop-adapters.mjs  Windows / macOS 官方客户端适配器注册表与后台公开版本矩阵
@@ -115,7 +119,7 @@ Cookie 至少需要包含 `sessionid` 或 `sessionid_ss`。Cookie 文件解析�
 | 页签 | 能力 |
 | --- | --- |
 | 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
-| 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、今日签到状态；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与手动「立即签到」入口；后台不再自动签到，以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
+| 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、自动签到状态（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）与最近检查时间；展示账号池分流策略、主/备角色、日常池权重/占比与每账号线路配置；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与签到判断（可签时后台自动脱机签到，无需手动点）；以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
 | 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照 |
@@ -310,12 +314,14 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | 文件 | 内容 |
 | --- | --- |
 | `config.json` | `gateway`: `host` / `port` / `defaultModel` / `fallbackModels` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `sessionStickyEnabled` / `contextReuseEnabled` / `maxAccountAttempts` / `cooldownSec` / `accountMinIntervalMs` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
-| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `createdAt` / `updatedAt` |
+| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `identity` / `routes[]` / `createdAt` / `updatedAt`；`routes` 每项含 `profile`、`label`、`enabled`、自己的 `identity` 与可选 `offlineFile`（iOS 独立会话包），按声明顺序尝试 |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
 | `risk-ledger.sqlite3` | SQLite 风控台账（`risk_blocks` 冷却/挂起、`risk_events` 延迟与响应字节事件、`risk_policies` 动态策略）：通道条目按 `channel:<profile>:<transport>`，账号条目按 `accountId:*`；启动时一次性迁移旧 `rate-limit.json`，仅保留人工验证挂起、丢弃会误伤整池的旧 710022004 瞬态账号冷却 |
 | `sessions.json` | 云派单续聊状态 |
-| `quota.json` | 各账号最近一次成功的额度快照（`totalRemaining` / `expiringAt` / `fetchedAt`），供 `balanced` 路由与保活使用 |
+| `quota.json` | 各账号最近一次成功的额度快照（`totalRemaining` / `expiringAt` / `fetchedAt`），供 `balanced` 路由使用；快照超过 6 小时不参与余额权重 |
+| `account-overview.json` | 账号页快照：本地缓存的额度/签到/资料与 `checkinAuto`、`checkinPending`、`checkinNextAttemptAt`、快照时间；后台默认读它，显式刷新才更新 |
+| `mobile-ios.json` / `mobile-ios-<accountSuffix>.json` | iOS 离线会话包（`0600`）：主账号与每个备用账号各自独立，绝不能共用同一份 Cookie / `x-Tt-Token`；每账号通过 `routes[].offlineFile` 绑定 |
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
 
 `gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：
@@ -326,7 +332,7 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `nonStreamEnabled` | `true` | 允许非流式输出；关闭后 `stream: false` / 未传 stream 返回 400 `non_streaming_disabled` |
 | `streamKeepaliveMs` | `15000` | SSE `: keepalive` 心跳间隔（0–300000，0 关闭） |
 | `chatStreamIncludeUsage` | `false` | 为 true 时 Chat Completions 流式强制附带 usage 统计块 |
-| `routingStrategy` | `round_robin` | `round_robin` 轮询启用账号；`priority` 按主账号与排序顺位优先；`balanced` 按额度快照加权抽签（余额占比×4 + 闲置小时封顶 5 + 72h 内临期 +2，1.0 基线不饿死低额度号） |
+| `routingStrategy` | `round_robin` | `round_robin` 轮询启用账号；`priority` 按主账号与排序顺位优先；`balanced` 按额度快照加权抽签（余额占比×4 + 闲置小时封顶 5 + 72h 内临期 +2，1.0 基线不饿死低额度号）；有备用账号时主账号仅作最后兜底 |
 | `failoverEnabled` | `true` | 账号在输出前失败时是否切换下一个账号；单请求连续 2 个账号触发人机验证会提前熔断 |
 | `sessionStickyEnabled` | `true` | 同一会话键优先固定同账号；暖账号列表保留最多 3 个最近成功账号，失败时先接力再 promote |
 | `contextReuseEnabled` | `true` | 同账号且历史严格前缀增长时复用云端 `conversationId` 并只发送新增 block；换号、协议变化、历史压缩或续聊失败自动回退全量新会话 |
@@ -353,7 +359,10 @@ env_key = "DOUBAO_GATEWAY_API_KEY"
 | `DCD_DEVICE_ID` / `DCD_APP_ID` | — | 云派单目标设备/应用 ID |
 | `DCD_CLIENT_APP_ID` / `DCD_CLIENT_DEVICE_ID` / `DCD_DEVICE_NAME` / `DCD_BOT_ID` | 通用占位值 | 云派单本地客户端身份 |
 | `DCD_WORKSPACE` / `DCD_AGENT_WORKSPACE` / `DCD_HOME_DIR` / `DCD_SKILL_PATHS` | 通用占位路径 | 云派单/云对话中本机工作区、主目录与技能路径（技能路径用逗号分隔） |
-| `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` | `~/.config/doubao-cloud-dispatch/mobile-<profile>.json` | 移动端离线会话包 |
+| `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` | `~/.config/doubao-cloud-dispatch/mobile-<profile>.json` | 全局移动端离线会话包默认路径；多账号池在 `accounts.json` 的 `routes[].offlineFile` 为每个账号指定独立包，不要用全局环境变量覆盖多账号线路 |
+| `DCD_CHECKIN_SCHEDULER` | 开启 | 自动签到调度器开关（`false` / `0` / `off` 关闭；也可用 `gateway.checkinScheduler.enabled`） |
+| `DCD_CHECKIN_INITIAL_DELAY_MS` / `DCD_CHECKIN_TICK_MS` / `DCD_CHECKIN_JITTER_MS` / `DCD_CHECKIN_ACCOUNT_GAP_MS` | `5000` / `60000` / `20000` / `3000` | 自动签到启动延迟、检查间隔、随机抖动、账号间隔（毫秒） |
+| `DCD_CHECKIN_COOLING_RETRY_MS` / `DCD_CHECKIN_ERROR_RETRY_MS` / `DCD_CHECKIN_NO_TASK_RETRY_MS` / `DCD_CHECKIN_AUTH_RETRY_MS` | `120000` / `300000` / `21600000` / `21600000` | 账号冷却、临时失败、无活动、登录失效后的下轮重试等待（毫秒）；每日领取提交上限 2 次 |
 | `DCD_ANDROID_DYNAMIC_MANIFEST` | 空 | 全动态 Android 签名 manifest 路径（`dcd.android-dynamic-profile/v1`）；也可用 sidecar `--manifest` 传入，manifest 及 bootstrap 材料必须私有 |
 | `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `risk-ledger.sqlite3` / 策略默认值 | 风控 SQLite 台账位置（`.json` 自动映射为 `.json.sqlite3`）；冷却基准优先读取数据库 `risk_policies`，环境变量仅作兼容兜底 |
 | `DCD_ACCOUNT_MIN_INTERVAL_MS` | `1200` | 同账号最小请求间隔兜底值 |
@@ -456,13 +465,14 @@ node scripts/import-mobile-offline.mjs \
 ```js
 import { dispatchMobileOffline } from './src/cloud/mobile-offline.mjs';
 
-// bundle 来自 ~/.config/doubao-cloud-dispatch/mobile-ios.json
+// 单账号脚本：bundle 来自 ~/.config/doubao-cloud-dispatch/mobile-ios.json
+// 多账号池：每个账号的 route.offlineFile 指向各自的 mobile-ios-<suffix>.json，互不复用
 const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 ```
 
-算法细节、会话包字段、固定向量、验证记录与限制见 **[docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)**；跨平台矩阵见 **[docs/mobile-offline-overview.md](docs/mobile-offline-overview.md)**，版本适配与回滚见 **[docs/mobile-versioning.md](docs/mobile-versioning.md)**。
+算法细节、会话包字段、固定向量、验证记录与限制见 **[docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)**；跨平台矩阵见 **[docs/mobile-offline-overview.md](docs/mobile-offline-overview.md)**，版本适配与回滚见 **[docs/mobile-versioning.md](docs/mobile-versioning.md)**；多账号独立 iOS 会话包、线路级冷却与自动签到见 **[docs/account-routing-and-checkin.md](docs/account-routing-and-checkin.md)**。
 
-> `pbTemplateB64`、Cookie、`x-Tt-Token` 与会话头均属于敏感材料；请只保存在 `0600` 会话包中，不要提交到仓库或写入日志。
+> `pbTemplateB64`、Cookie、`x-Tt-Token` 与会话头均属于敏感材料；请只保存在 `0600` 会话包中，不要提交到仓库或写入日志。多账号池中每个账号使用自己的 `mobile-ios-<suffix>.json`，`x-Tt-Token` 必须与该账号自己的 Cookie `sessionid` 一致，禁止复制主账号会话包给备用账号。
 
 ## Android 16.2.0 全动态原生签名
 
@@ -497,6 +507,7 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 ```bash
 npm test                                  # 离线单测（含 iOS Grace 固定向量与本地分发测试）
 node --test test/cloud-ios-grace.test.mjs # iOS Grace 专项测试
+node --test test/cloud-checkin-scheduler.test.mjs test/cloud-account-usage.test.mjs # 自动签到判断/脱机领取与调度器专项测试
 npm run test:live                         # 真实网络（默认跳过，需 DCD_LIVE=1 且已配置账号 Cookie）
 npm run check:version                     # 核对账号身份/UA/channel/runtime 与 samantha-hotupdate*.json 是否漂移
 npm run check:version -- --client-only    # 无账号配置时仅检查四端客户端版本画像
@@ -510,13 +521,14 @@ npm run check:legacy                      # 扫描活跃模块是否重新混入
 ## 已知限制
 
 - **Cookie 过期与限流冷却**：`710022004` 是 `/samantha/chat/completion` 场景/共享出口级风控（线上表现为 HTTP 200 SSE `STREAM_ERROR`、约 395ms 秒拒、响应很小、不消耗生成流量），官方 Mac/iOS 实机在同账号上无弹窗；网关按通道 `mac:samantha` 熔断并将账号保持可用，多账号同窗同码失败会自动升级为通道熔断，通道闸门限制同通道并发/间隔避免再次触发。`710022002` 等按动态映射处理。只有上游显式返回其他验证挑战（非 `710022004`）才写人工验证挂起。策略、事件、冷却均在「风控中心」及 `dcd risk` 动态维护。
-- **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 在 `src/cloud/sdk.mjs` 固定；豆包前端发版后哈希不匹配会报错，需要更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过）。
+- **CDN SDK 更新**：`BDMS_SDK_URL` / `BDMS_SDK_SHA256` 在 `src/cloud/sdk.mjs` 固定；豆包前端发版后若更换 SDK 文件，哈希不匹配会报错，需要先回归聊天与本地签到签名再更新 URL/哈希（或 `DCD_SKIP_SDK_SHA=1` 临时跳过，仅限排障）。目前官方活动页与本地固定 SDK 的签到返回一致，但 SDK 升级属于独立变更，不能静默替换。
+- **纯 HTTP 脱机签到参数**：写请求必须用账号桌面身份 query（`aid=582478`、`web_tab_id`、`Agw-Js-Conv: str`）、`a_bogus` 签名和 `{"scene":"pc_incentive_task_mvp_v3"}` 请求体；`biz_params` / `AgwCommonParam` 在该签到接口未传，序列化后不存在。旧写法用 `aid=1044603` / 空 `biz_params` 才返回 `710010702`。2026-12-23 幂等与首次签到均已实测通过；改动后用已签账号做幂等回归，再对未签账号执行。
 - **设备离线/未授权**：云派单前用 `dcd devices` 查看 `authorized` / `is_online`；目标设备需登录同一账号且豆包工作客户端在线。
 - **能力边界**：网关不代理由服务端执行的 `web_search` / `tool_search`；云端文字对话不接收图片，不支持 reasoning effort/summary 与 verbosity 参数。
 - **流式粒度**：云端按文本块推送，网关逐块实时转发，不保证逐 token；模型输出 `{"tool_calls":[...]}` 时，单个调用对象闭合即转换发出；代码围栏内的工具 JSON 与 `apply_patch` 补丁需收齐后一次发出。
 - **会话退出**：管理后台 `logout` 清除浏览器 Cookie；会话令牌为无状态 HMAC 令牌，不维护服务端黑名单，泄露时可通过 `dcd admin reset-token` 重置管理员令牌与签名密钥使全部旧会话失效。
 - **超时**：默认 600 秒，可在后台配置或 `dcd config set --timeout` 调整；设备执行过久时云端可能转后台。
-- **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支（通过 `_rticket` 搜索命中）；PB 的 `f23.field1` 已按 `2*T-C` 同步，`f3` 可随机化，`f15`/`f16`/`f23` 其他子字段/`f24` 仍复用抓包模板。已验证模板抓取 6,406 秒后仍可用，但进程重启后仍应重新抓取有效会话包；Android 不在该签名路径内。详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md)。
+- **iOS Grace 离线签名**：仅恢复 Grace 16.2.1 的 f13 variant 12 分支（通过 `_rticket` 搜索命中）；PB 的 `f23.field1` 已按 `2*T-C` 同步，`f3` 可随机化，`f15`/`f16`/`f23` 其他子字段/`f24` 仍复用抓包模板。已验证模板抓取 6,406 秒后仍可用，但进程重启后仍应重新抓取有效会话包；Android 不在该签名路径内。多账号池中每个账号使用独立 `mobile-ios-<suffix>.json`、独立 Cookie 与 `x-Tt-Token`，不要共用主账号模板作为登录态替代；详见 [docs/ios-grace-16.2.1.md](docs/ios-grace-16.2.1.md) 与 [docs/account-routing-and-checkin.md](docs/account-routing-and-checkin.md)。
 - **Android 16.2.0 离线协议**：面向协议研究与离线回归，不是官方 SDK；`ee.info`、载荷格式与 30 对 header 顺序绑定 16.2.0（`16020040`，`armeabi-v7a`），默认工作台模式 `conversation_mode: 'office'`，普通聊天需显式传 `payloadOptions: { conversationMode: 'chat' }`。全动态签名已把库哈希、dex、native 方法、signer offset 与 bootstrap 材料外置为私有 manifest，但当前仅在 16.2.0 完成真实服务端验收；升级版本仍需按 `docs/android-dynamic-signer.md` 重新定位并校验锚点。上游结构变化需重新抓包更新材料。
 
 ## License

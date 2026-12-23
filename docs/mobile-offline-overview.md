@@ -33,7 +33,7 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 ```
 
 - `profile`：`ios` 或 `android`。
-- 默认会话包位置：`~/.config/doubao-cloud-dispatch/mobile-ios.json`、`mobile-android.json`，可用 `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` 或 `DCD_MOBILE_OFFLINE_PROFILE` 覆盖。
+- 默认会话包位置：`~/.config/doubao-cloud-dispatch/mobile-ios.json`、`mobile-android.json`，可用 `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` 或 `DCD_MOBILE_OFFLINE_PROFILE` 覆盖。多账号池不要依赖全局环境变量：每个账号在 `accounts.json` 的 `routes[].offlineFile` 指向自己的会话包（如 `mobile-ios-<accountSuffix>.json`），由线路解析器按账号加载。
 - Android 动态签名 manifest 可由会话包 `android.signer.args` 传入，或设 `DCD_ANDROID_DYNAMIC_MANIFEST`。
 - `buildMobileOfflineRequestPreview` 只做本地构造与签名（Android 会调用侧车），不发网络请求；返回值可能含敏感头，禁止直接打印。
 - 结构化错误以 `MOBILE_OFFLINE_*` 前缀返回；缺材料、签名失败或 manifest 不匹配时**失败关闭**，不会悄悄退回旧快照路径。
@@ -43,6 +43,7 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 | 材料 | 归属 | 入库？ | 典型位置 |
 | --- | --- | --- | --- |
 | `mobile-ios.json` / `mobile-android.json` | 登录态、Cookie、会话头、会话包字段 | 否 | `~/.config/doubao-cloud-dispatch/`，`0600` |
+| `mobile-ios-<accountSuffix>.json` | 备用账号独立 iOS 登录态、Cookie、会话头、会话包字段；禁止复用主账号包 | 否 | `~/.config/doubao-cloud-dispatch/`，`0600`，由 `accounts.json` 的 `routes[].offlineFile` 绑定 |
 | iOS `pbTemplateB64` | Grace PB 模板（209–463 B，含 f12/f13/f14/f17） | 否 | 会话包内，`0600` |
 | iOS `ticketGuard.hmacKeyB64` / `tsSignRee` | REE ticket guard 动态材料 | 否 | 会话包内，`0600` |
 | Android `android.eeInfo` / `android.kdf` | `ee.info` 条目与 16B manager 密钥 | 否 | 会话包内，`0600` |
@@ -51,6 +52,16 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 | Golem 可执行文件 / Unicorn 动态库 | 签名执行环境 | 否（仓库不打包第三方二进制） | 部署机私有目录 |
 
 公共仓库里的 `scripts/android-dynamic-manifest.example.json` 只使用 `REPLACE_WITH_*`、`private/...` 与 `0x0` 占位符；真实 manifest 由部署方在本机生成。
+
+### 2.2 多账号池：每账号独立 iOS 会话包
+
+- 一个账号可以有多条线路（`routes`），当前生产配置为 **iOS 离线通道优先 → Mac 官方通道兜底**；每条线路由 `src/cloud/account-routes.mjs` 展开并独立冷却（`accountId:profile`）。
+- 每个账号的 iOS 线路必须有自己独立的 `mobile-ios-<suffix>.json`：`identity.uid`、`device_id` / `iid`、Cookie 与 `x-Tt-Token` 必须属于同一个账号。**禁止把主账号的 `mobile-ios.json` 复制给备用账号，或只替换 Cookie 却沿用主账号的 `x-Tt-Token`。**
+- `x-Tt-Token` 必须与当前账号 Cookie 的登录态匹配；文档、日志和后台不输出真实值。
+- 多账号环境下，`DCD_IOS_OFFLINE_PROFILE` 只适合单账号脚本；生产账号池以 `accounts.json` 的 `routes[].offlineFile` 为准。
+- iOS 离线响应解析兼容顶层 `content.content_block`，并在事件 `text` 为空时回退到 `brief`（`sse.mjs` / `mobile-offline.mjs` / `cloud.mjs` / `account-pool.mjs`）。
+
+完整的线路结构、`balanced` 权重、线路级冷却与排障步骤见 [`account-routing-and-checkin.md`](account-routing-and-checkin.md)。
 
 ## 3. 两条签名链路
 
