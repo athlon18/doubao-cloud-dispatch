@@ -127,6 +127,10 @@ export class ReplyAccumulator {
         if (pv.ext?.finish_reason_chat) st.finishReason = pv.ext.finish_reason_chat;
         if (pv.ext?.finish_time_ms) st.finishTimeMs = pv.ext.finish_time_ms;
       }
+      // 部分 iOS /chat/completion 响应把 content_block 直接放在 content 下（非 patch_op 包裹）。
+      if (Array.isArray(d?.content?.content_block)) {
+        this._ingestBlocks(d.content.content_block, { messageId: d.message_id });
+      }
       return;
     }
 

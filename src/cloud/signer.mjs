@@ -137,7 +137,7 @@ export async function createSigner(options = {}) {
   const factory = w.eval('(function(__webpack_module, __webpack_exports__, __webpack_require__){' + body + '})');
   factory({}, {}, (id) => (id === 'KYu' ? fakeProcess : {}));
   if (!w.bdms || typeof w.bdms.init !== 'function') throw new Error('bdms-sdk: window.bdms.init not found after load');
-  w.bdms.init(BDMS_INIT);
+  w.bdms.init(options.bdmsInit || BDMS_INIT);
 
   async function sign(pathAndQuery, init = {}) {
     const before = calls.length;

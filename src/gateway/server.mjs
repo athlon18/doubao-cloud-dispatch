@@ -12,6 +12,7 @@ import { usageFromResult } from './token-estimate.mjs';
 import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 import { streamGatewayChat } from './streaming.mjs';
 import { createAdminHandler } from '../admin/http.mjs';
+import { checkinSchedulerConfig } from './checkin-scheduler.mjs';
 import { createAccountPoolChat, createAccountStats } from './account-pool.mjs';
 import { summarizeAccountAvailability } from './account-health.mjs';
 import { createSessionAwareChat, createSessionCache, deriveSessionKey } from './session-affinity.mjs';
@@ -550,17 +551,23 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   server.requestTimeout = initialTimeoutSec > 0 ? Math.max(60000, initialTimeoutSec * 1000 + 30000) : 0;
   server.headersTimeout = 30000;
   server.keepAliveTimeout = 65000;
-  return { server, apiKey: legacyApiKey };
+  return { server, apiKey: legacyApiKey, adminHandler };
 }
 
 export async function startGateway({ cfg = gatewayConfig(), logger = console, adminStore = null, chat = cloudChat, catalogClient = null, accountStats = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null } = {}) {
-  const { server, apiKey } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats, getAccountQuota, getAccountCheckin, runAccountCheckin, getAccountProfile });
+  const { server, apiKey, adminHandler } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats, getAccountQuota, getAccountCheckin, runAccountCheckin, getAccountProfile });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
   logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (defaultModel=${cfg.defaultModel || '(catalog first)'}, catalog=local-snapshot/manual-refresh, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, admin=${adminStore ? '/admin' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
-  // 旧版自动签到 (auto-checkin) 与额度保活 (keepalive) 调度器已移除：
-  // 禁止在后台定时用账号 Cookie 打上游；额度/签到/资料只在管理员显式刷新时请求。
+  // 后台签到状态刷新调度器：启动后按北京时间只读检查今日签到状态；
+  // 冷却中延后查询；已签/无活动/暂不可领/今日可签账号当天不再反复打上游；不发送签到写请求。
+  if (adminHandler && checkinSchedulerConfig(cfg).enabled) {
+    adminHandler.checkinScheduler?.start();
+    server.once('close', () => adminHandler.checkinScheduler?.stop());
+  } else {
+    logger.log('[checkin] scheduler disabled (DCD_CHECKIN_SCHEDULER=0)');
+  }
   return server;
 }

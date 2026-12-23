@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createAdminStore } from '../src/admin/store.mjs';
 import { createAccountPoolChat, createAccountStats } from '../src/gateway/account-pool.mjs';
 import { estimateTokens } from '../src/gateway/token-estimate.mjs';
-import { fetchAccountQuota, parseQuotaSummary, parseQuotaBalance, parseCheckinDetail, fetchDailyCheckin, claimDailyCheckin } from '../src/cloud/account-quota.mjs';
+import { fetchAccountQuota, parseQuotaSummary, parseQuotaBalance, parseCheckinDetail, parseLandingCheckinCard, fetchDailyCheckin, claimDailyCheckin } from '../src/cloud/account-quota.mjs';
 import { parseAccountProfile, fetchAccountProfile } from '../src/cloud/account-profile.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
 
@@ -130,35 +130,91 @@ test('额度余额与签到解析：总数为套餐+赠送，签到奖励/连续
   assert.equal(parseCheckinDetail({ code: 0, data: { tasks: [{ task_kind: 'chat_activity' }] } }).noTask, true);
 });
 
-test('签到读写：状态只读，签到先判已签再领取，幂等返回 already', async () => {
+test('签到判断：detail + landing 判断可签；默认纯 HTTP 脱机领取；驱动关闭时返回 driver_unavailable', async () => {
   const calls = [];
   let checked = false;
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
-    if (url.includes('/landing/checkin')) {
-      checked = true;
-      return new Response(JSON.stringify({ code: 0, data: { reward_amount: 400, idempotent: false } }), { status: 200 });
+    if (String(url).includes('/landing/get')) {
+      return new Response(JSON.stringify({ code: 0, data: { landing_cards: [{ card_code: 'daily_signin', buttons: [{ button_id: 'checkin', content: '立即签到' }] }] } }), { status: 200 });
     }
     return new Response(JSON.stringify({ code: 0, data: { progress: { total_amount: 1600 }, tasks: [{ task_kind: 'daily_signin', daily_checkin: { checked_in_today: checked, continuous_days: 1, reward: { reward_amount: 400 }, last_checkin_date: '2026-12-20' } }] } }), { status: 200 });
   };
   const st = await fetchDailyCheckin({ account: { cookieHeader: COOKIE, identity: IDENTITY }, fetchImpl });
   assert.equal(st.ok, true);
   assert.equal(st.checkedInToday, false);
+  assert.equal(st.claimable, true);
+  assert.equal(st.eligibility, 'claimable_desktop');
+  assert.equal(st.buttonLabel, '立即签到');
+  assert.equal(calls.length, 2);
   assert.ok(calls[0].url.includes('/alice/ug/campaign/v3/detail/'));
+  assert.ok(calls[1].url.includes('/alice/ug/campaign/landing/get'));
   assert.match(calls[0].url, /channel=mac/);
+  assert.match(calls[0].url, /aid=1044603/);
+  assert.match(calls[0].url, /real_aid=1044603/);
+  assert.match(calls[0].url, /web_tab_id=/);
+  assert.match(calls[0].url, /web_platform=desktop/);
   assert.equal(calls[0].init.body, JSON.stringify({ campaign_group_code: 'pc_incentive_task_mvp_v3' }));
-  const claimed = await claimDailyCheckin({ account: { cookieHeader: COOKIE, identity: IDENTITY }, fetchImpl });
+  assert.equal(calls[1].init.body, JSON.stringify({ scene: 'pc_incentive_task_mvp_v3', target_card_group_id: '' }));
+
+  // 纯 HTTP 脱机是首选：注入 offlineClaimImpl 验证领取与幂等。
+  let offlineCalls = 0;
+  const offlineClaimImpl = async () => {
+    offlineCalls += 1;
+    checked = true;
+    return { ok: true, state: 'signed', rewardAmount: 400, checkedInToday: true, checkinDate: '2026-12-23', continuousDays: 1 };
+  };
+  const claimed = await claimDailyCheckin({ account: { cookieHeader: COOKIE, identity: IDENTITY }, fetchImpl, offlineClaimImpl });
   assert.equal(claimed.ok, true);
   assert.equal(claimed.state, 'signed');
   assert.equal(claimed.rewardAmount, 400);
-  const claimCall = calls.find((c) => c.url.includes('/landing/checkin'));
-  assert.equal(claimCall.init.body, JSON.stringify({ scene: 'pc_incentive_task_mvp_v3' }));
-  // 今日已签：不再发领取请求
+  assert.equal(claimed.offline, true);
+  assert.equal(offlineCalls, 1);
+  // 今日已签：直接 already，不再调写腿
   const before = calls.length;
-  const again = await claimDailyCheckin({ account: { cookieHeader: COOKIE, identity: IDENTITY }, fetchImpl });
+  const again = await claimDailyCheckin({ account: { cookieHeader: COOKIE, identity: IDENTITY }, fetchImpl, offlineClaimImpl });
   assert.equal(again.ok, true);
   assert.equal(again.state, 'already');
+  assert.equal(offlineCalls, 1);
   assert.equal(calls.length, before + 1);
+
+  // 显式关闭脱机驱动：返回 driver_unavailable，不调用写接口。
+  checked = false;
+  const beforeDefault = calls.length;
+  const noDriver = await claimDailyCheckin({
+    account: { cookieHeader: COOKIE, identity: IDENTITY }, fetchImpl,
+    offlineClaimImpl: null,
+  });
+  assert.equal(noDriver.ok, false);
+  assert.equal(noDriver.state, 'driver_unavailable');
+  assert.ok(!calls.slice(beforeDefault).some((c) => c.url.includes('/landing/checkin')));
+
+  // 710010702 是写接口拒绝，不是「无活动」
+  const rejected = await claimDailyCheckin({
+    account: { cookieHeader: COOKIE, identity: IDENTITY },
+    fetchImpl: async (url) => new Response(JSON.stringify(String(url).includes('/landing/get') ? { code: 0, data: { landing_cards: [{ card_code: 'daily_signin', buttons: [{ button_id: 'checkin', content: '立即签到' }] }] } } : { code: 0, data: { tasks: [{ task_kind: 'daily_signin', daily_checkin: { checked_in_today: false } }] } }), { status: 200 }),
+    offlineClaimImpl: async () => ({ ok: false, state: 'error', code: 710010702, claimRejected: true, error: '签到提交被上游拒绝（710010702）' }),
+  });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.noTask, undefined);
+  assert.equal(rejected.claimRejected, true);
+  assert.equal(rejected.code, 710010702);
+});
+
+test('签到 landing 卡片判断：有卡片+按钮才算今日可领，空卡片=暂不可领', () => {
+  const yes = parseLandingCheckinCard({ code: 0, data: { landing_cards: [{ card_code: 'daily_signin', buttons: [{ button_id: 'checkin', content: '立即签到' }] }] } });
+  assert.deepEqual(yes, { ok: true, hasCard: true, claimable: true, buttonLabel: '立即签到' });
+  const noBtn = parseLandingCheckinCard({ code: 0, data: { landing_cards: [{ card_code: 'daily_signin', buttons: [] }] } });
+  assert.equal(noBtn.ok, true);
+  assert.equal(noBtn.hasCard, true);
+  assert.equal(noBtn.claimable, false);
+  const none = parseLandingCheckinCard({ code: 0, data: { landing_cards: [] } });
+  assert.equal(none.ok, true);
+  assert.equal(none.hasCard, false);
+  assert.equal(none.claimable, false);
+  const bad = parseLandingCheckinCard({ code: 2, message: 'campaign not found' });
+  assert.equal(bad.ok, false);
+  assert.equal(bad.claimable, false);
 });
 
 test('Token 估算与账号账本：按账号隔离累计、0600 落盘、删除账号同步清理', () => {
@@ -287,18 +343,21 @@ test('管理后台：/accounts 带 Token 摘要，/accounts/:id/usage 返回额�
     assert.equal(refreshed.data.accounts[0].quotaOverview.quotaOk, true);
     assert.equal(refreshed.data.accounts[0].quotaOverview.totalRemaining, 3183);
     assert.equal(refreshed.data.accounts[0].quotaOverview.summaries[1].remainingAmount, 1083);
-    assert.equal(refreshed.data.accounts[0].quotaOverview.checkin.checkedInToday, false);
+    assert.equal(refreshed.data.accounts[0].quotaOverview.checkin.checkedInToday, true);
+    assert.equal(refreshed.data.accounts[0].quotaOverview.checkinPending, false);
+    assert.equal(refreshed.data.accounts[0].quotaOverview.checkinAuto.attempted, true);
+    assert.equal(claimCalled, 1);
     assert.equal(refreshed.data.accounts[0].autoCheckin, false);
     assert.equal(refreshed.data.accounts[0].nickname, '测试昵称');
     assert.equal(refreshed.data.accounts[0].label, '测试昵称');
-    assert.equal(quotaCalls, 1);
+    assert.equal(quotaCalls, 2);
     assert.equal(profileCalls, 1);
-    assert.equal(checkinCalled, 1);
+    assert.equal(checkinCalled, 2);
     assert.ok(!refreshed.text.includes('usage-secret-cookie'));
     // 普通列表读取走后端缓存，不请求上游
     const cached = await api('/api/admin/accounts');
     assert.equal(cached.data.accounts[0].quotaOverview.totalRemaining, 3183);
-    assert.equal(quotaCalls, 1);
+    assert.equal(quotaCalls, 2);
     assert.equal(profileCalls, 1);
     // 用量页默认只读缓存，不触发上游
     const detailCached = await api(`/api/admin/accounts/${acc.id}/usage`);
@@ -307,28 +366,29 @@ test('管理后台：/accounts 带 Token 摘要，/accounts/:id/usage 返回额�
     assert.equal(detailCached.data.quota.subscription.shortName, '标准套餐');
     assert.equal(detailCached.data.quota.quotas[0].windows[0].usedPercent, 32);
     assert.equal(detailCached.data.checkin.ok, true);
-    assert.equal(detailCached.data.checkin.checkedInToday, false);
+    assert.equal(detailCached.data.checkin.checkedInToday, true);
     assert.equal(detailCached.data.checkin.rewardAmount, 400);
     assert.equal(detailCached.data.usage.totals.totalTokens, 20);
     assert.equal(quotaCookie, COOKIE);
-    assert.equal(quotaCalls, 1);
-    assert.equal(checkinCalled, 1);
+    assert.equal(quotaCalls, 2);
+    assert.equal(checkinCalled, 2);
     assert.equal(profileCalls, 1);
     assert.ok(!detailCached.text.includes('usage-secret-cookie'));
-    // 显式刷新后读取上游
+    // 显式刷新后读取上游（已签到，不再重复领取）
     const refreshedAgain = await api('/api/admin/accounts?refresh=1');
     assert.equal(refreshedAgain.data.accounts[0].quotaOverview.totalRemaining, 3183);
-    assert.equal(quotaCalls, 2);
+    assert.equal(quotaCalls, 3);
     assert.equal(profileCalls, 2);
-    assert.equal(checkinCalled, 2);
+    assert.equal(checkinCalled, 3);
+    assert.equal(claimCalled, 1);
     // 单账号强制刷新：额度、签到、昵称都重新读取
     const oneRefresh = await api(`/api/admin/accounts/${acc.id}/refresh`, { method: 'POST', body: {} });
     assert.equal(oneRefresh.res.status, 200);
     assert.equal(oneRefresh.data.ok, true);
     assert.equal(oneRefresh.data.account.label, '测试昵称');
     assert.equal(oneRefresh.data.quotaOverview.totalRemaining, 3183);
-    assert.equal(quotaCalls, 3);
-    assert.equal(checkinCalled, 3);
+    assert.equal(quotaCalls, 4);
+    assert.equal(checkinCalled, 4);
     assert.equal(profileCalls, 3);
     assert.ok(!oneRefresh.text.includes('usage-secret-cookie'));
     assert.equal((await api('/api/admin/accounts/not-found/usage')).res.status, 404);
@@ -337,7 +397,7 @@ test('管理后台：/accounts 带 Token 摘要，/accounts/:id/usage 返回额�
     assert.equal(claim.data.ok, true);
     assert.equal(claim.data.result.state, 'signed');
     assert.equal(claim.data.checkin.checkedInToday, true);
-    assert.equal(claimCalled, 1);
+    assert.equal(claimCalled, 2);
     assert.ok(!claim.text.includes('usage-secret-cookie'));
     assert.equal((await api('/api/admin/accounts/not-found/checkin', { method: 'POST', body: {} })).res.status, 404);
   } finally {

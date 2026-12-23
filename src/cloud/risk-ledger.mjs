@@ -1,8 +1,9 @@
-// 风控台账（SQLite）：动态风控策略、账号/通道级冷却、原始事件与延迟/流量遥测。
+// 风控台账（SQLite）：账号+通道线路级冷却、原始事件与延迟/流量遥测。
 // 设计目标：
-//   - 710022004 等共享场景风控按「通道」冷却，绝不把整池账号逐个挂起；
-//   - 单账号异常仍可动态映射为账号冷却；多账号短时间同码失败自动升级为通道熔断；
-//   - 策略、冷却参数、通道并发/节流、事件保留期全部存 DB，可经 Web 管理台动态修改。
+//   - 每个账号 × 通道使用独立设备/会话线路，710022004 等限流默认只冷却「当前账号的当前通道线路」，
+//     不整号熔断、不封整条通道、不全池连坐；
+//   - 默认不做跨账号通道熔断（sharedFailureThreshold=1 关闭自动升级），避免一号异常拖死所有备用；
+//   - 冷却参数、通道并发/节流、事件保留期可在 DB/管理台调整。
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,12 +15,12 @@ export const DEFAULT_RISK_POLICY = Object.freeze({
   version: 1,
   enabled: true,
   codeScopes: Object.freeze({
-    '710022004': 'channel',
+    '710022004': 'profile',
     '710022002': 'account',
     '710012004': 'account',
     '429': 'account',
   }),
-  sharedFailureThreshold: 2,
+  sharedFailureThreshold: 1,
   correlationWindowMs: 15000,
   accountCooldownBaseMs: 120000,
   accountCooldownMaxMs: 900000,
@@ -299,7 +300,7 @@ export function riskMarkBlock(file, {
     const isVerification = info.kind === 'verification' || info.verification === true;
     let scopeName = scope || (isVerification ? (accountId ? 'account' : (profile ? 'profile' : 'channel')) : (accountId ? 'account' : 'profile'));
     if (scopeName === 'channel' && !channel) scopeName = accountId ? 'account' : 'profile';
-    const blockKey = key || (scopeName === 'channel' ? channelBlockKey(channel) : (accountId ? `${accountId}:*` : profile || channel));
+    const blockKey = key || (scopeName === 'channel' ? channelBlockKey(channel) : (accountId ? (scopeName === 'profile' && profile ? `${accountId}:${profile}` : `${accountId}:*`) : profile || channel));
     const prev = rowToBlock(db.prepare('SELECT * FROM risk_blocks WHERE key = ?').get(blockKey));
     if (isVerification) {
       const block = {
@@ -363,8 +364,8 @@ function clearRecentAccountBlocksForCode(db, code, now, windowMs) {
 /**
  * 记录一次失败事件并按策略落冷却：
  *   - channel 作用域：该场景/通道统一冷却，不污染任何账号；
- *   - account 作用域：冷却当前账号；若 correlationWindowMs 内出现 >= sharedFailureThreshold 个不同账号
- *     同码/同 profile/同通道失败，则自动升级为通道熔断并撤销刚写下的账号冷却。
+ *   - account 作用域：默认只冷却当前账号；仅当策略显式把 sharedFailureThreshold 调回 >1 时，
+ *     才可能在 correlationWindowMs 内按多账号同码失败升级通道熔断。
  */
 export function riskRecordFailure(file, {
   now = Date.now(), accountId = '', profile = '', channel = '', cls = {}, env = process.env,
@@ -414,8 +415,9 @@ export function riskRecordFailure(file, {
       }
     }
 
+    const finalScope = verification ? 'account' : (scope === 'profile' ? 'profile' : 'account');
     const block = riskMarkBlockInDb(db, policy, {
-      profile, info: cls, now, accountId, channel: '', scope: 'account', env, cooldownSec, cooldownMs,
+      profile, info: cls, now, accountId, channel: finalScope === 'profile' ? channel : '', scope: finalScope, env, cooldownSec, cooldownMs,
       verified: verification,
     });
     return { eventId, block, scope: block.scope, escalated: false, policy };
@@ -427,7 +429,9 @@ function riskMarkBlockInDb(db, policy, { profile, info, now, accountId, channel,
   const isVerification = info.kind === 'verification' || info.verification === true;
   let scopeName = scope;
   if (scopeName === 'channel' && !channel) scopeName = accountId ? 'account' : 'profile';
-  const blockKey = scopeName === 'channel' ? channelBlockKey(channel) : (accountId ? `${accountId}:*` : profile);
+  const blockKey = scopeName === 'channel'
+    ? channelBlockKey(channel)
+    : (accountId ? (scopeName === 'profile' && profile ? `${accountId}:${profile}` : `${accountId}:*`) : profile);
   const prev = rowToBlock(db.prepare('SELECT * FROM risk_blocks WHERE key = ?').get(blockKey));
   if (isVerification) {
     const block = {

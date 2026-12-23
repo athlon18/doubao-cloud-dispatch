@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createAdminStore } from '../src/admin/store.mjs';
 import {
   freshClientIdentity, normalizeAccountIdentity, publicIdentity, profileForSurface,
-  applyTrustedMacHostIdentity, resolveTrustedMacHostIdentity,
+  backfillClientIdentity,
 } from '../src/cloud/identity.mjs';
 import { buildQuery } from '../src/cloud/protocol.mjs';
 import { dispatchWithFallback } from '../src/cloud/failover.mjs';
@@ -298,22 +298,24 @@ test('账号池 samantha：同一 sessionKey 固定粘住同一账号与身份�
   assert.equal(store.getAccount(c.id).identity.webId, macC.webId);
 });
 
-test('Mac 宿主机设备身份：配置 DCD_MAC_DEVICE_ID/IID 后仅对齐 Mac 账号，账号隔离字段保留', () => {
+test('Mac 账号身份隔离：不再读取宿主机 DCD_MAC_* 覆盖，各账号保留独立 deviceId/iid/fp', () => {
   const env = { DCD_MAC_DEVICE_ID: '2861383456918528', DCD_MAC_IID: '982284124832488' };
-  assert.deepEqual(resolveTrustedMacHostIdentity(env), { deviceId: '2861383456918528', iid: '982284124832488' });
-  assert.equal(resolveTrustedMacHostIdentity({ DCD_MAC_DEVICE_ID: 'bad' }), null);
-  const mac = freshClientIdentity('mac-client');
-  const patched = applyTrustedMacHostIdentity(mac, { env });
-  assert.equal(patched.changed, true);
-  assert.equal(patched.identity.deviceId, env.DCD_MAC_DEVICE_ID);
-  assert.equal(patched.identity.iid, env.DCD_MAC_IID);
-  assert.equal(patched.identity.fp, 'verify_' + env.DCD_MAC_DEVICE_ID);
-  assert.equal(patched.identity.teaUuid, env.DCD_MAC_DEVICE_ID);
-  assert.equal(patched.identity.webId, mac.webId);
-  assert.equal(patched.identity.webTabId, mac.webTabId);
-  const win = freshClientIdentity('windows-client');
-  const untouched = applyTrustedMacHostIdentity(win, { env });
-  assert.equal(untouched.changed, false);
-  assert.equal(untouched.identity.deviceId, win.deviceId);
-  assert.equal(untouched.identity.iid, win.iid);
+  const a = freshClientIdentity('mac-client');
+  const b = freshClientIdentity('mac-client');
+  const patchedA = backfillClientIdentity(a, { env });
+  const patchedB = backfillClientIdentity(b, { env });
+  assert.equal(patchedA.identity.deviceId, a.deviceId);
+  assert.equal(patchedA.identity.iid, a.iid);
+  assert.equal(patchedA.identity.fp, 'verify_' + a.deviceId);
+  assert.equal(patchedA.identity.teaUuid, a.deviceId);
+  assert.notEqual(patchedA.identity.deviceId, env.DCD_MAC_DEVICE_ID);
+  assert.notEqual(patchedA.identity.deviceId, patchedB.identity.deviceId);
+  assert.notEqual(patchedA.identity.iid, patchedB.identity.iid);
+  // 缺设备标识的旧 Mac 身份回填时独立生成，而不是套用同一台宿主机身份。
+  const legacy = backfillClientIdentity({ surface: 'mac-client', profile: 'mac' }, { env });
+  assert.match(legacy.identity.deviceId, /^\d{16}$/);
+  assert.match(legacy.identity.iid, /^\d{16}$/);
+  assert.equal(legacy.identity.fp, 'verify_' + legacy.identity.deviceId);
+  assert.equal(legacy.identity.teaUuid, legacy.identity.deviceId);
+  assert.notEqual(legacy.identity.deviceId, env.DCD_MAC_DEVICE_ID);
 });
