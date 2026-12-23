@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { buildAccountMetadataHeaders, buildAccountMetadataQuery, resolveAccountRequestContext } from './account-request.mjs';
 import { createSigner } from './signer.mjs';
+import { claimCheckinViaClientRunner, hasClientRunnerForAccount } from './client-checkin.mjs';
 // 额度摘要：/alice/commerce/sale/subscription/quota/summary/
 // 额度总数与分项：/alice/commerce/sale/subscription/quota_balance/detail/
 // 每日签到：/alice/ug/campaign/v3/detail/ 与 /alice/ug/campaign/landing/checkin
@@ -491,12 +492,14 @@ export async function fetchDailyCheckin({ account, cookieHeader, identity, env =
 /**
  * 读取每日签到状态并自动领取：
  * - 先只读查询 detail + landing；已签到直接返回 already，暂不可领返回 unavailable；
- * - 可签时只用纯 HTTP 脱机签名提交（DCD bdms SDK 生成 a_bogus，不启动浏览器、不连客户端）；
- * - 可通过 offlineClaimImpl 注入替身（测试）；传 null 可禁用脱机驱动。
+ * - 可签时优先调用客户端签到 runner（Mac dcd_runner.py → Playwright 点「立即签到」，正统链路）；
+ * - 没配 runner 的账号再退回纯 HTTP 脱机签名（DCD bdms SDK 生成 a_bogus；landing/checkin 易被 710010702 拦）；
+ * - 可通过 clientClaimImpl / offlineClaimImpl 注入替身（测试）；传 null 可禁用对应驱动。
  */
 export async function claimDailyCheckin({
   account, cookieHeader, identity, env = process.env,
   fetchImpl = globalThis.fetch, timeoutMs = 15000, baseUrl = 'https://www.doubao.com',
+  clientClaimImpl = null,
   offlineClaimImpl = claimCheckinOffline,
 } = {}) {
   const status = await fetchDailyCheckin({ account, cookieHeader, identity, env, fetchImpl, timeoutMs, baseUrl });
@@ -509,12 +512,20 @@ export async function claimDailyCheckin({
       error: '今日没有可领取的签到按钮（活动未开放或暂不可领）',
     };
   }
-  if (typeof offlineClaimImpl !== 'function') {
-    return { ok: false, state: 'driver_unavailable', error: '脱机签到驱动未启用，无法自动领取；今日状态已保留' };
+  // 驱动选择：显式注入 > 已配置客户端 runner 的账号（正统：Mac 客户端凭据 + 页面点击） > 纯 HTTP 脱机。
+  let claimImpl = typeof clientClaimImpl === 'function' ? clientClaimImpl : null;
+  let driverName = claimImpl ? 'client-runner' : '';
+  if (!claimImpl && hasClientRunnerForAccount(account, env)) {
+    claimImpl = claimCheckinViaClientRunner;
+    driverName = 'client-runner';
+  }
+  if (!claimImpl && typeof offlineClaimImpl === 'function') { claimImpl = offlineClaimImpl; driverName = 'offline-http'; }
+  if (typeof claimImpl !== 'function') {
+    return { ok: false, state: 'driver_unavailable', error: '签到驱动未启用，无法自动领取；今日状态已保留' };
   }
   let offline;
   try {
-    offline = await offlineClaimImpl({ account, cookieHeader, identity, env, fetchImpl, timeoutMs, baseUrl });
+    offline = await claimImpl({ account, cookieHeader, identity, env, fetchImpl, timeoutMs, baseUrl });
   } catch (err) {
     return { ok: false, error: `脱机签到异常: ${String(err?.message || err).slice(0, 160)}` };
   }
