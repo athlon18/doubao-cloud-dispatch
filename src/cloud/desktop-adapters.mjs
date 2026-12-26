@@ -22,7 +22,8 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: 'desktop:work',
     legacyEndpoint: '/chat/completion',
     legacySigning: 'a_bogus',
-    verification: 'live-verified',
+    // Windows 2.41.16 / runtime 3.50.7 已做安装包资源核对（2026-12-26），待真机线上实发验收。
+    verification: 'resource-inspected',
   }),
   'mac-client': Object.freeze({
     surface: 'mac-client',
@@ -36,8 +37,8 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: '',
     legacyEndpoint: '',
     legacySigning: '',
-    // Mac 2.41.16 于 2026-12-22 用真实客户端登录态完成线上实发验收（runtime 3.50.7 与热更新 3.51.0 均通过）。
-    verification: 'live-verified',
+    // Mac 2.42.12 / runtime 3.51.3 已做安装包资源核对（2026-12-26），待真机线上实发验收。
+    verification: 'resource-inspected',
   }),
 });
 

@@ -1,12 +1,10 @@
 // samantha 普通聊天通道的 runtime_version / web_tab_id 解析。
 //
-// 2026-12-22 官方桌面客户端实机资源核对结论：
-//   - Mac 2.41.16：`Doubao 2.app/Contents/Resources/manifest.json` 为 2.41.16，内置 local_webcontents
-//     entry-main 为 3.50.7；2026-12-22 15:17 gecko 热更新到 3.51.0，hot_fix/2.41.16 也为 3.51.0；
-//     3.50.7 与 3.51.0 均完成线上实发验收。
-//   - Mac 2.41.14 历史基线：内置 entry-main 3.50.6，hot_fix/gecko 热更新到 3.50.7。
-//   - Windows 2.40.20：内置入口 runtime 3.49.14；gecko_cache 的 desktop2_web_resource
-//     （1.0.12.5243）热更新到 3.50.3。
+// 2026-12-26 官方桌面客户端实机资源核对结论：
+//   - Mac 2.42.12：`/Applications/Doubao 2.app` manifest=2.42.12，entry-main 与新增 entry-chat-app
+//     的 web_package_version 均为 3.51.3；本机遗留 gecko 缓存仍是旧值 3.51.2，不能反过来覆盖内置 3.51.3。
+//   - Windows 2.41.16：3080 已升级并运行，内置 entry-main=3.50.7。
+//   - 历史：Mac 2.41.16（内置 3.50.7 / gecko 3.51.0）、Windows 2.40.20（内置 3.49.14 / gecko 3.50.3）。
 //   - 两个平台的普通聊天入口均由 entry-main worklet 承载；版本画像不再只针对 Mac。
 //   - gecko flow_web_entries 里的 2.22.3 是旧的 www.doubao.com/main 页面资源，
 //     不再作为主来源；仅在没有任何新来源时作为旧缓存兜底。
@@ -19,17 +17,17 @@
 //   3) 配置目录同步副本：samantha-hotupdate-<surface>.json（通用旧文件只兼容 Mac）
 //   4) 本机官方客户端入口：Mac local_webcontents / hot_fix / gecko，Windows local_webcontents / gecko
 //   5) 账号身份上记录的 samanthaRuntimeVersion
-//   6) 按 surface 的静态兜底基线（Mac 3.51.0，Windows 3.50.3）
+//   6) 按 surface 的静态兜底基线（Mac 3.51.3，Windows 3.50.7）
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readMacInstallInfo, readWindowsInstallInfo } from './desktop-install-info.mjs';
 
-export const SAMANTHA_RUNTIME_FALLBACK = '3.51.0';
+export const SAMANTHA_RUNTIME_FALLBACK = '3.51.3';
 export const SAMANTHA_RUNTIME_FALLBACKS = Object.freeze({
-  'mac-client': '3.51.0',
-  'windows-client': '3.50.3',
+  'mac-client': '3.51.3',
+  'windows-client': '3.50.7',
 });
 const VERSION_RE = /^\d{1,3}\.\d{1,2}\.\d{1,5}(?:\.\d{1,5})?$/;
 const HOTUPDATE_CACHE_MS = 30 * 1000;
@@ -55,6 +53,25 @@ function resolveSurface(explicit, identity = null, env = null) {
 function cleanVersion(value) {
   const s = String(value ?? '').trim();
   return VERSION_RE.test(s) ? s : '';
+}
+
+function versionParts(value) {
+  const v = cleanVersion(value);
+  return v ? v.split('.').map((n) => Number.parseInt(n, 10) || 0) : [];
+}
+
+function isVersionGreater(a, b) {
+  const pa = versionParts(a);
+  const pb = versionParts(b);
+  if (!pa.length) return false;
+  if (!pb.length) return true;
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const x = pa[i] || 0;
+    const y = pb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
 }
 
 function extractVersion(payload) {
@@ -268,6 +285,16 @@ function readHotUpdateRuntimeVersionInfo(env = process.env, nowMs = Date.now(), 
     version = pickHotUpdateVersion(entry.file, { surface, unscopedJsonAllowed: entry.unscopedJsonAllowed });
     if (version) { foundPath = entry.file; foundSource = entry.source; break; }
   }
+  // 本机安装包已升级到更高内置 runtime 时，旧 gecko/hot_fix 缓存不能把版本号往回拉；
+  // 同步配置（config/env）仍保持最高优先级，供服务器/多机统一画像使用。
+  if (version && ['hotfix', 'gecko', 'gecko-legacy', 'local'].includes(foundSource)) {
+    const localBuild = readLocalDesktopBuildInfo(env, surface);
+    if (isVersionGreater(localBuild.bundledRuntimeVersion, version)) {
+      version = localBuild.bundledRuntimeVersion;
+      foundPath = localBuild.bundledPath || localBuild.resourcePath || foundPath;
+      foundSource = 'bundled';
+    }
+  }
   const next = { key, at: nowMs, version, path: foundPath, source: foundSource, surface };
   runtimeCaches.set(surface, next);
   return next;
@@ -291,8 +318,13 @@ function readLocalDesktopBuildInfo(env = process.env, surface = 'mac-client') {
     ? pickHotUpdateVersion(appEntry.file, { surface: normalized, unscopedJsonAllowed: true })
     : '';
   const hotEntry = entries.find((e) => e.source === 'hotfix' || e.source === 'gecko');
-  const hotUpdateRuntimeVersion = hotEntry
+  const rawHotUpdateRuntimeVersion = hotEntry
     ? pickHotUpdateVersion(hotEntry.file, { surface: normalized, unscopedJsonAllowed: true })
+    : '';
+  // 只有比安装包内置 runtime 更高的热更新缓存才视为有效 runtime；旧缓存（例如 Mac 的
+  // gecko 3.51.2 对新包内置 3.51.3）不覆盖新包。
+  const hotUpdateRuntimeVersion = rawHotUpdateRuntimeVersion && (!bundledRuntimeVersion || isVersionGreater(rawHotUpdateRuntimeVersion, bundledRuntimeVersion))
+    ? rawHotUpdateRuntimeVersion
     : '';
   return {
     surface: normalized,
@@ -303,10 +335,11 @@ function readLocalDesktopBuildInfo(env = process.env, surface = 'mac-client') {
     versionSource: install.versionSource || '',
     bundledRuntimeVersion: bundledRuntimeVersion || '',
     hotUpdateRuntimeVersion: hotUpdateRuntimeVersion || '',
-    hotUpdateSource: hotEntry?.source || '',
+    hotUpdateSource: hotUpdateRuntimeVersion ? (hotEntry?.source || '') : '',
     bundledSource: appEntry?.source || '',
+    bundledPath: appEntry?.file || '',
     chromiumVersion: cleanVersion(install.chromiumVersion) || '',
-    resourcePath: (hotEntry && hotEntry.file) || (appEntry && appEntry.file) || '',
+    resourcePath: (hotUpdateRuntimeVersion && hotEntry && hotEntry.file) || (appEntry && appEntry.file) || '',
   };
 }
 
@@ -376,7 +409,15 @@ export function resolveSamanthaRuntimeVersionInfo({ explicit, identity, env = pr
   const fromEnv = cleanVersion(env.DCD_SAMANTHA_RUNTIME_VERSION);
   if (fromEnv) return { version: fromEnv, source: 'env', surface: normalizedSurface };
   const hot = readHotUpdateRuntimeVersionInfo(env, Date.now(), { surface: normalizedSurface });
-  if (hot.version) return { version: hot.version, source: 'hot-update', path: hot.path, resourceSource: hot.source, surface: normalizedSurface };
+  if (hot.version) {
+    return {
+      version: hot.version,
+      source: hot.source === 'bundled' ? 'bundled' : 'hot-update',
+      path: hot.path,
+      resourceSource: hot.source,
+      surface: normalizedSurface,
+    };
+  }
   const pinned = cleanVersion(identity?.samanthaRuntimeVersion);
   if (pinned) return { version: pinned, source: 'identity', surface: normalizedSurface };
   return {

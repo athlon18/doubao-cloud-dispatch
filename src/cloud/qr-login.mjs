@@ -12,10 +12,15 @@ const PASSPORT_HOST = 'https://accounts.doubao.com';
 const AID = '497858';
 // 豆包网页 passport SDK 初始化使用的公开 appKey（来自页面 chat.js 的 sdk 配置）。
 const PASSPORT_APP_KEY = '2094abfcccefaeaffd24c622475fba10';
-const PASSPORT_JSSDK_VERSION = '4.4.6';
+// 2026-12-26 新版客户端实包核对：entry-main/main.js 中 W="4.1.5-beta.0"（passport_jssdk_type=normal）。
+const PASSPORT_JSSDK_VERSION = '4.1.5-beta.0';
 const PASSPORT_JSSDK_TYPE = 'normal';
-const CAPTCHA_BUILD_VERSION = '4.0.26';
-const CAPTCHA_REAL_VERSION = '1.0.0.1105';
+// sec_sdk_build_version 实包值为 4.0.17；p_ca_real 在新版客户端中改为从 vcs setting 的 h5_resources
+// （captcha.zip URL）动态解析。2026-12-27 实测设置接口 https://vcs.zijieapi.com/vc/setting
+// (repoId=579047&aid=582478) 返回 captcha.zip URL 版本 1.0.0.1138；旧值 1.0.0.1105 已过期，
+// 扫码手机确认阶段会触发 error_code=2156（服务繁忙，请重启客户端或重装后重试）。
+const CAPTCHA_BUILD_VERSION = '4.0.17';
+const CAPTCHA_REAL_VERSION = process.env.DCD_CAPTCHA_REAL_VERSION || '1.0.0.1138';
 const REFERER = `${BASE_URL}/`;
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 // 豆包桌面客户端（Mac/Windows App）扫码通道使用的 UA；客户端通道走 www.doubao.com 的 passport 接口，
@@ -32,6 +37,7 @@ const CLIENT_RUNTIME_VERSION = CLIENT_DEFAULTS.runtimeVersion;
 const CLIENT_MAC_CHANNEL = CLIENT_DEFAULTS.channel;
 const POLL_TIMEOUT_MS = 120000;
 const MAX_SESSIONS = 20;
+const MAX_DIAGNOSTICS = 40;
 
 const BASE_HEADERS = {
   'User-Agent': USER_AGENT,
@@ -284,6 +290,27 @@ export function createQrLoginManager({
   if (typeof fetchImpl !== 'function') throw new Error('createQrLoginManager: fetch is unavailable');
   if (channel !== 'client' && channel !== 'web') throw new Error('createQrLoginManager: channel must be client or web');
   const sessions = new Map();
+  const diagnosticEvents = [];
+
+  function recordDiagnostic(session, event, extra = {}) {
+    const entry = {
+      at: new Date(now()).toISOString(),
+      id: session?.id ? shortId(session.id) : '',
+      event,
+      status: session?.status || '',
+      errorCode: extra.errorCode ?? session?.lastError?.code ?? null,
+      description: cleanLogText(extra.description || session?.lastError?.description || '').slice(0, 200),
+      surface: session?.identity?.surface || '',
+      channel: session?.channel || '',
+    };
+    diagnosticEvents.push(entry);
+    if (diagnosticEvents.length > MAX_DIAGNOSTICS) diagnosticEvents.splice(0, diagnosticEvents.length - MAX_DIAGNOSTICS);
+  }
+
+  function diagnostics(limit = 20) {
+    const n = Math.max(1, Math.min(MAX_DIAGNOSTICS, Number(limit) || 20));
+    return diagnosticEvents.slice(-n).reverse();
+  }
   let autoSignerPromise = null;
   let dpopKey = null;
   // 每个扫码会话独立绑定一套客户端身份；仅在更新已有账号时复用该账号已存的身份。
@@ -814,6 +841,8 @@ export function createQrLoginManager({
       id: session.id,
       status: session.status,
       message: session.message,
+      errorCode: session.lastError?.code ?? null,
+      errorDescription: session.lastError?.description || '',
       qrImage: session.qrImage,
       expiresAt: new Date(session.expiresAt).toISOString(),
       accountId: session.accountId || '',
@@ -860,6 +889,7 @@ export function createQrLoginManager({
       browserInfoEncoded: '',
       retryAt: 0,
       rateLimitCount: 0,
+      lastError: null,
       channel,
     };
     sessions.set(session.id, session);
@@ -966,9 +996,11 @@ export function createQrLoginManager({
       session.status = 'waiting_scan';
       session.message = session.channel === 'client' ? '请使用豆包 App 扫码登录' : '请使用豆包或飞书 App 扫码登录';
       logInfo(`start ok id=${shortId(session.id)} channel=${session.channel} expiresIn=${Math.max(0, Math.round((session.expiresAt - now()) / 1000))}s imageBytes=${b64.length}`);
+      recordDiagnostic(session, 'start-ok');
       return publicView(session);
     } catch (err) {
       logWarn(`start failed id=${shortId(session.id)}: ${cleanLogText(err?.message || err)}`);
+      recordDiagnostic(session, 'start-failed', { description: String(err?.message || err || '二维码生成失败') });
       const view = fail(session, String(err?.message || err || '二维码生成失败'));
       view.httpStatus = 502;
       return view;
@@ -985,6 +1017,7 @@ export function createQrLoginManager({
       session.status = 'expired';
       session.message = '二维码已过期，请重新生成';
       logInfo(`poll id=${shortId(session.id)} local_expired`);
+      recordDiagnostic(session, 'local-expired');
       session.cookies = {};
       session.token = '';
       session.csrfToken = '';
@@ -1016,17 +1049,27 @@ export function createQrLoginManager({
           ? ` verifyWays=${cleanLogText(JSON.stringify(data.verify_ways || data.pack_verify_way))} verifyDesc=${cleanLogText(data.verify_scene_desc || data.description || '')}`
           : '';
         logInfo(`poll id=${shortId(session.id)} http=${res.status} error_code=${errorCode ?? 'none'} status=${rawStatus || 'none'} topMessage=${cleanLogText(parsed?.message || '') || 'none'} desc=${cleanLogText(rawDesc) || 'none'} dataKeys=${Object.keys(data || {}).join(',') || 'none'}${scanMeta}${verifyMeta}`);
+        if ((errorCode !== 0 && errorCode !== undefined) || ['scanned', 'confirmed', 'expired'].includes(rawStatus)) {
+          recordDiagnostic(session, 'poll', {
+            errorCode: errorCode === undefined ? null : errorCode,
+            description: rawDesc || rawStatus || parsed?.message || '',
+          });
+        }
         if (errorCode !== 0 || (parsed?.message && parsed.message !== 'success')) {
           const desc = String(rawDesc || parsed?.message || '').toLowerCase();
           if (desc.includes('expired') || desc.includes('过期')) {
+            session.lastError = { code: errorCode ?? parsed?.error_code ?? null, description: rawDesc || parsed?.message || 'expired' };
             session.status = 'expired';
             session.message = '二维码已过期，请重新生成';
+            recordDiagnostic(session, 'expired', { description: session.lastError.description });
             session.cookies = {};
             session.token = '';
             session.csrfToken = '';
             return publicView(session);
           }
           const code = errorCode ?? parsed?.error_code ?? 'unknown';
+          session.lastError = { code: Number.isFinite(Number(code)) ? Number(code) : null, description: rawDesc || parsed?.message || '' };
+          recordDiagnostic(session, 'poll-error', { errorCode: session.lastError.code, description: session.lastError.description });
           if (Number(code) === 7) {
             session.rateLimitCount = Math.min(5, (session.rateLimitCount || 0) + 1);
             const delayMs = Math.min(10000, 3000 * session.rateLimitCount);
@@ -1043,6 +1086,7 @@ export function createQrLoginManager({
 
         session.rateLimitCount = 0;
         session.retryAt = 0;
+        session.lastError = null;
         const status = rawStatus;
         if (status === 'new') {
           session.status = 'waiting_scan';
@@ -1100,6 +1144,8 @@ export function createQrLoginManager({
         return publicView(session);
       } catch (err) {
         logWarn(`poll failed id=${shortId(session.id)}: ${cleanLogText(err?.message || err)}`);
+        recordDiagnostic(session, 'poll-failed', { description: String(err?.message || err || '扫码状态查询失败') });
+        session.lastError = { code: null, description: String(err?.message || err || '扫码状态查询失败') };
         return fail(session, String(err?.message || err || '扫码状态查询失败'));
       } finally {
         session.pollPromise = null;
@@ -1119,5 +1165,5 @@ export function createQrLoginManager({
     return true;
   }
 
-  return { start, poll, cancel, startSms, verifySms };
+  return { start, poll, cancel, startSms, verifySms, diagnostics };
 }

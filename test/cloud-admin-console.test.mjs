@@ -337,6 +337,13 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
     assert.match(store.getAccount(accountId).cookieHeader, /sessionid=qr-secret-cookie-2/);
     assert.equal(store.listAccounts().length, 1);
 
+    const diag = await api('/api/admin/qr/diagnostics');
+    assert.equal(diag.res.status, 200);
+    assert.ok(Array.isArray(diag.data.events));
+    assert.ok(diag.data.events.some((e) => e.event === 'start-ok'));
+    assert.ok(!diag.text.includes('token-qr-1'));
+    assert.ok(!diag.text.includes('qr-secret-cookie'));
+
     const missing = await api('/api/admin/accounts/qr/not-a-session');
     assert.equal(missing.res.status, 404);
 
@@ -356,4 +363,13 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('后台二维码 UI：约 50 秒自动刷新，scanned 确认阶段不换码', () => {
+  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
+  assert.match(html, /QR_AUTO_REFRESH_MS = 50000/);
+  assert.match(html, /function scheduleQrAutoRefresh\(\)/);
+  assert.match(html, /if \(view\.status === 'waiting_scan'\) \{[\s\S]*startQrSession\(payload, \{ autoRefresh: true \}\)/);
+  assert.match(html, /status === 'scanned'[\s\S]*stopQrAutoRefresh\(\)/);
+  assert.match(html, /约 50 秒后自动刷新/);
 });

@@ -43,16 +43,16 @@ DCD 依赖官方客户端的版本画像（App 版本、热更新 runtime、Chro
 
 重要：macOS 2.41.16 更新时 `hot_fix/` 会被更新器清空，旧逻辑靠 `hot_fix/<version>` 目录名推断 PC 版本会得到空值；现在 PC 版本以安装包 `manifest.json` 为权威来源，不再依赖 `hot_fix` 是否残留。
 
-## 4. 当前基线（2026-12-22）
+## 4. 当前基线（2026-12-26）
 
 | 端 | App 版本 | Runtime / 签名 | Chromium | 验证等级 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| `mac-client` | `2.41.16` | `3.51.0`（gecko 热更新；内置 `3.50.7`） | `147.0.7727.149` | `live-verified` | 2026-12-22 用真实客户端登录态完成实发验收：`3.50.7` 与热更新 `3.51.0` 均返回 `ok=true` / `正常` |
-| `windows-client` | `2.40.20` | `3.50.3`（gecko） | `147.0.7727.149` | `live-verified` | 2026-12-21 线上验收通过 |
+| `mac-client` | `2.42.12` | `3.51.3`（安装包内置 `entry-main` / `entry-chat-app`；旧 gecko 缓存 3.51.2 不覆盖） | `147.0.7727.149` | `resource-inspected` | 2026-12-26 安装包资源核对；上次真机线上验收版本为 `2.41.16`（2026-12-22） |
+| `windows-client` | `2.41.16` | `3.50.7`（安装包内置） | `147.0.7727.149` | `resource-inspected` | 2026-12-26 安装包资源核对；上次真机线上验收版本为 `2.40.20`（2026-12-21） |
 | `android` | `16.2.0`（`16020040`） | `dcd.android-dynamic-profile/v1` @ 16.2.0 | — | `verified-live` | 见 `docs/mobile-offline-overview.md` |
 | `ios` | `16.2.1` | `ios-grace` @ 16.2.1 | — | `verified-live` | 见 `docs/ios-grace-16.2.1.md` |
 
-基线常量定义在 `src/cloud/client-versions.mjs` 的 `CLIENT_VERSION_BASELINES`；桌面静态缺省画像在 `src/cloud/signer.mjs` 的 `CLIENT_VERSION_DEFAULTS`。新版本完成真机线上验收后，再更新基线与 `verification: 'live-verified'`、`verifiedAt`。
+基线常量定义在 `src/cloud/client-versions.mjs` 的 `CLIENT_VERSION_BASELINES`；桌面静态缺省画像在 `src/cloud/signer.mjs` 的 `CLIENT_VERSION_DEFAULTS`。新版本完成真机线上验收后，再更新基线与 `verification: 'live-verified'`、`verifiedAt`。注意：安装包内置 runtime 高于本机遗留 `gecko`/`hot_fix` 缓存时，以安装包内置为准。
 
 ## 5. 漂移检测与命令（P1）
 
