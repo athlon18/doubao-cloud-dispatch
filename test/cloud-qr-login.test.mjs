@@ -281,7 +281,7 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.equal(u.searchParams.get('fp'), 'verify_' + u.searchParams.get('device_id'));
       assert.equal(u.searchParams.get('verifyFp'), 'verify_' + u.searchParams.get('device_id'));
       assert.equal(u.searchParams.get('p_ca'), '4.0.17');
-      assert.equal(u.searchParams.get('p_ca_real'), '1.0.0.1105');
+      assert.equal(u.searchParams.get('p_ca_real'), '1.0.0.1138');
       assert.match(u.searchParams.get('account_sdk_source_info') || '', /^[0-9a-f]+$/);
       assert.match(u.searchParams.get('biz_trace_id') || '', /^[0-9a-f]{8}$/);
       assert.match(u.searchParams.get('ts') || '', /^\d{10}$/);
