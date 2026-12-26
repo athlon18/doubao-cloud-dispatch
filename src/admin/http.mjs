@@ -965,6 +965,7 @@ export function createAdminHandler({
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),
           clientVersions: clientVersionsOverview,
+          qrDiagnostics: qrLogin.diagnostics(10),
           clientVersionTimeline: getVersionTimeline({
             env: process.env,
             configDir: store.configDir,
@@ -972,6 +973,11 @@ export function createAdminHandler({
             snapshots: clientVersionsOverview.surfaces,
           }),
         }), true;
+      }
+
+      if (req.method === 'GET' && sub === '/qr/diagnostics') {
+        const limit = Number(url?.searchParams?.get('limit')) || 20;
+        return sendJson(res, 200, { ok: true, events: qrLogin.diagnostics(limit) }), true;
       }
 
       if (req.method === 'GET' && sub === '/client-versions/history') {

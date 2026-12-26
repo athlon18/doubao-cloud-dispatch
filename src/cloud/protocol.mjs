@@ -26,10 +26,10 @@ export const DEFAULTS = {
   os: 'Windows',
   homeDir: 'C:\\Users\\User',
   pwshVersion: '7.6.4',
-  pcVersion: '2.40.20',
+  pcVersion: '2.41.16',
   chromiumVersion: '147.0.7727.149',
-  runtimeVersion: '3.50.3',
-  desktopMacRuntimeVersion: '3.51.0',
+  runtimeVersion: '3.50.7',
+  desktopMacRuntimeVersion: '3.51.3',
   desktopMacChannel: 'mac_official',
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
@@ -347,16 +347,16 @@ export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };
 //     client_platform/chromium_version/channel/fp=verify_<deviceId>/web_tab_id；
 //     无 web_id / iid / tz_name；web_tab_id 在客户端重启后变化，是进程/标签页级。
 //   - 实机 UA：Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ... Chrome/147.0.0.0
-//     ... SamanthaDoubao/2.41.14；chromium_version 参数仍为完整 147.0.7727.149。
+//     ... SamanthaDoubao/2.42.12；chromium_version 参数仍为完整 147.0.7727.149。
 //   - headers 显式传 content-type: application/json 与 Agw-Js-Conv: str，默认
 //     Accept: */*；不向聊天请求注入 x-flow-trace（仅显式 flowTrace 时附带）。
-//   - body 普通文本 content_type=2001、content=JSON.stringify({text})；2.41.14
+//   - body 普通文本 content_type=2001、content=JSON.stringify({text})；2.42.12
 //     ai-views transformer 含 is_ai_playground/is_old_user/enable_commerce_credit，
 //     以及 evaluate_option:{web_ab_params:""}；need_create_conversation=!!local_conversation_id。
 //   - 不追加 a_bogus：按实机抓包请求复现当前 Mac 2.41.14 的普通聊天形态。
 // ---------------------------------------------------------------------------
 export const SAMANTHA_DEFAULTS = {
-  runtimeVersion: '3.51.0',
+  runtimeVersion: '3.51.3',
   contentText: 2001,
   messageFrom: 5,
   launchStage: 1,

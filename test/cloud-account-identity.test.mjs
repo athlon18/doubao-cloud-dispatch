@@ -32,10 +32,10 @@ test('账号身份：新身份每次独立生成，Mac/Windows 元数据成套�
   assert.equal(mac1.profile, 'mac');
   assert.equal(mac1.fp, 'verify_' + mac1.deviceId);
   assert.equal(mac1.channel, 'mac_official');
-  assert.equal(mac1.pcVersion, '2.41.16');
-  assert.equal(mac1.runtimeVersion, '3.51.0');
+  assert.equal(mac1.pcVersion, '2.42.12');
+  assert.equal(mac1.runtimeVersion, '3.51.3');
   assert.equal(mac1.teaUuid, mac1.deviceId);
-  assert.match(mac1.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.16/);
+  assert.match(mac1.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.42\.12/);
   assert.equal(mac1.osType, 3);
   assert.match(mac1.userAgent, /Macintosh/);
   assert.equal(win.profile, 'desktop');
@@ -166,7 +166,7 @@ test('扫码登录：Windows 客户端使用独立 Windows 身份与参数；新
     const loginCalls = calls.filter((c) => c.href.startsWith('https://www.doubao.com/chat/login'));
     assert.equal(loginCalls.length, 2);
     assert.match(loginCalls[0].href, /[?&]channel=win/);
-    assert.match(loginCalls[0].headers['User-Agent'], /Windows NT 10\.0.*SamanthaDoubao\/2\.40\.20/);
+    assert.match(loginCalls[0].headers['User-Agent'], /Windows NT 10\.0.*SamanthaDoubao\/2\.41\.16/);
     const qrCalls = calls.filter((c) => c.href.includes('/get_qrcode/'));
     assert.equal(qrCalls.length, 2);
     const u1 = new URL(qrCalls[0].href); const u2 = new URL(qrCalls[1].href);
@@ -224,7 +224,7 @@ test('扫码登录：更新已有账号复用其身份，切换登录端则生�
 });
 
 
-test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 且版本同步到 2.41.16/3.51.0', () => {
+test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 且版本同步到 2.42.12/3.51.3', () => {
   const dir = tempDir();
   const accountsPath = path.join(dir, 'accounts.json');
   fs.mkdirSync(dir, { recursive: true });
@@ -246,11 +246,11 @@ test('旧账号启动回填：webId/teaUuid 固化持久化，tea_uuid=deviceId 
   const acc = store.getAccount('acc_legacy');
   assert.match(acc.identity.webId, /^\d{19}$/);
   assert.equal(acc.identity.teaUuid, '1234567890123456');
-  assert.equal(acc.identity.pcVersion, '2.41.16');
-  assert.equal(acc.identity.runtimeVersion, '3.51.0');
-  assert.equal(acc.identity.samanthaRuntimeVersion, '3.51.0');
+  assert.equal(acc.identity.pcVersion, '2.42.12');
+  assert.equal(acc.identity.runtimeVersion, '3.51.3');
+  assert.equal(acc.identity.samanthaRuntimeVersion, '3.51.3');
   assert.equal(acc.identity.channel, 'mac_official');
-  assert.match(acc.identity.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.16/);
+  assert.match(acc.identity.userAgent, /Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.42\.12/);
   assert.match(acc.identity.webTabId, /^[0-9a-f-]{36}$/);
   assert.equal(acc.identity.browserLanguage, 'zh-CN');
   const onDisk = JSON.parse(fs.readFileSync(accountsPath, 'utf8')).accounts[0].identity;

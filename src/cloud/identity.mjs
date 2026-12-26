@@ -4,13 +4,13 @@ import crypto from 'node:crypto';
 import { CLIENT_VERSION_DEFAULTS } from './signer.mjs';
 import { readSamanthaVersionProfile } from './samantha-runtime.mjs';
 
-// 桌面客户端版本基线（2026-12-21 实机资源核对）：
-//   Mac 2.41.14：pc_version=2.41.14；内置 entry-main=3.50.6，hot_fix/gecko 已热更新到 3.50.7；
-//     channel=mac_official；UA=... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14；
-//     2026-12-21 已用 Mac 官方客户端真实登录态 + 设备标识完成 3.50.7 Samantha 线上验收。
-//   Windows 2.40.20：pc_version=2.40.20；内置 entry-main=3.49.14，gecko 热更新到 3.50.3；
-//     channel=win（2026-12-21 已用 Windows 官方客户端真实登录态 + 设备标识完成 3.50.3 Samantha 线上验收，逐字节抓包比对仍待补）；UA=... Windows NT 10.0 ... SamanthaDoubao/2.40.20。
-// 旧账号在 store 启动时会通过 backfillClientIdentity 同步到下列默认值或同步清单画像。
+// 桌面客户端版本基线（2026-12-26 安装包资源核对）：
+//   Mac 2.42.12：pc_version=2.42.12；bundle com.bot.pc.doubao；内置 entry-main/entry-chat-app runtime=3.51.3；
+//     channel=mac_official；UA=... Chrome/147.0.0.0 ... SamanthaDoubao/2.42.12。
+//   Windows 2.41.16：pc_version=2.41.16；内置 entry-main=3.50.7；
+//     channel=win；UA=... Windows NT 10.0 ... SamanthaDoubao/2.41.16。
+// 旧账号在 store 启动时会通过 backfillClientIdentity 同步到下列默认值或同步清单画像；
+// 同步清单（samantha-hotupdate-mac/windows.json）如停留在旧版本，需要在部署时重新生成并覆盖。
 export const LEGACY_MAC_CHANNEL = 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos';
 export const LEGACY_MAC_PC_VERSION = '2.40.20';
 export const LEGACY_MAC_RUNTIME_VERSION = '3.49.14';
