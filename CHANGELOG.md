@@ -14,6 +14,7 @@
 
 ### Changed
 
+- **扫码登录修复与 2026-12-26 客户端基线对齐（2026-12-27）**：`signer.mjs` / `identity.mjs` / `protocol.mjs` / `samantha-runtime.mjs` 更新 Mac `2.42.12 / runtime 3.51.3`、Windows `2.41.16 / runtime 3.50.7`，旧 gecko/hot_fix 缓存不再覆盖更高的内置 runtime；`qr-login.mjs` 更新实包 SDK 常量（`passport_jssdk_version=4.1.5-beta.0`、`p_ca=4.0.17`、`p_ca_real=1.0.0.1138`，修复确认阶段 `error_code=2156`），并加入脱敏扫码诊断环形缓冲；`/admin` 仅在 `waiting_scan` 时约 50 秒自动换码，新增 `GET /api/admin/qr/diagnostics` 与 overview `qrDiagnostics`。
 - iOS 离线响应解析补齐顶层 `content.content_block` 与空 `text` 回退 `brief`（`sse.mjs`、`mobile-offline.mjs`、`gateway/cloud.mjs`、`gateway/account-pool.mjs`），避免「上游 200 但输出为空」。
 - 账号池/身份/风控代码对齐多线路模型：账号队列串行与线路节流独立，线路级冷却与账号级验证挂起分离；管理后台文案与状态按「后台自动脱机签到」口径展示（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）。
 - 新增/更新测试：`test/cloud-checkin-scheduler.test.mjs`、`test/cloud-account-usage.test.mjs`、`test/cloud-scheduler-balanced.test.mjs`、`test/cloud-account-identity.test.mjs`、`test/cloud-admin-routing-view.test.mjs`、`test/cloud-admin-checkin-ui.test.mjs` 等覆盖脱机签到判断与领取、调度退避、主账号兜底、多线路冷却、后台状态推导与手动触发交互。
