@@ -16,9 +16,11 @@ const PASSPORT_APP_KEY = '2094abfcccefaeaffd24c622475fba10';
 const PASSPORT_JSSDK_VERSION = '4.1.5-beta.0';
 const PASSPORT_JSSDK_TYPE = 'normal';
 // sec_sdk_build_version 实包值为 4.0.17；p_ca_real 在新版客户端中改为从 vcs setting 的 h5_resources
-// （captcha.zip URL）动态解析，安装包内没有固定值，保留最近一次线上观察值 1.0.0.1105。
+// （captcha.zip URL）动态解析。2026-12-27 实测设置接口 https://vcs.zijieapi.com/vc/setting
+// (repoId=579047&aid=582478) 返回 captcha.zip URL 版本 1.0.0.1138；旧值 1.0.0.1105 已过期，
+// 扫码手机确认阶段会触发 error_code=2156（服务繁忙，请重启客户端或重装后重试）。
 const CAPTCHA_BUILD_VERSION = '4.0.17';
-const CAPTCHA_REAL_VERSION = '1.0.0.1105';
+const CAPTCHA_REAL_VERSION = process.env.DCD_CAPTCHA_REAL_VERSION || '1.0.0.1138';
 const REFERER = `${BASE_URL}/`;
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 // 豆包桌面客户端（Mac/Windows App）扫码通道使用的 UA；客户端通道走 www.doubao.com 的 passport 接口，

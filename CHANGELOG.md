@@ -27,7 +27,7 @@
 - **DCD 扫码登录修复与 2026-12-26 客户端基线更新**：
   - `src/cloud/signer.mjs` / `identity.mjs` / `protocol.mjs` / `samantha-runtime.mjs`：Mac 基线 `2.42.12 / runtime 3.51.3`，Windows 基线 `2.41.16 / runtime 3.50.7`，UA 跟随 `SamanthaDoubao/<pcVersion>`；`desktop-adapters.mjs` / `client-versions.mjs` 同步基线并暂标 `resource-inspected`（2026-12-26 安装包资源核对；上次真机线上验收仍为 Mac 2.41.16 / Windows 2.40.20）。
   - `samantha-runtime.mjs`：本机 `gecko` / `hot_fix` 旧缓存版本低于安装包内置 runtime 时不再覆盖内置版本（修复 Mac 旧 gecko `3.51.2` 覆盖新包内置 `3.51.3`）；`hotUpdateRuntimeVersion` 仅在高于内置 runtime 时保留。
-  - `src/cloud/qr-login.mjs`：`PASSPORT_JSSDK_VERSION` 4.4.6 → **4.1.5-beta.0**，`CAPTCHA_BUILD_VERSION` 4.0.26 → **4.0.17**（`p_ca` 实包值；`p_ca_real` 在新版客户端为 vcs setting 动态下发，保留最近观察值 1.0.0.1105）；增加安全诊断事件环形缓冲（不存 Cookie/token/device_id），`publicView` 暴露 `errorCode` / `errorDescription`。
+  - `src/cloud/qr-login.mjs`：`PASSPORT_JSSDK_VERSION` 4.4.6 → **4.1.5-beta.0**，`CAPTCHA_BUILD_VERSION` 4.0.26 → **4.0.17**（`p_ca` 实包值；`p_ca_real` 在新版客户端为 vcs setting 动态下发，2026-12-27 实测当前 captcha.zip 版本为 **1.0.0.1138**，旧值 1.0.0.1105 会在确认阶段触发 2156，已更新并支持 `DCD_CAPTCHA_REAL_VERSION` 覆盖）；增加安全诊断事件环形缓冲（不存 Cookie/token/device_id），`publicView` 暴露 `errorCode` / `errorDescription`。
   - `src/admin/ui.html`：管理后台二维码约 50 秒自动刷新；仅 `waiting_scan` 时换码，`scanned`/`confirmed` 阶段不打断手机确认；刷新前再查一次状态。
   - `src/admin/http.mjs`：新增 `GET /api/admin/qr/diagnostics`，`GET /api/admin/overview` 增加 `qrDiagnostics`（最近 10 条安全诊断）。
   - 测试同步更新并新增：`test/cloud-qr-login.test.mjs` 断言新 SDK 常量与诊断脱敏；`test/cloud-admin-console.test.mjs` 覆盖诊断接口与 50 秒自动刷新静态约束；`test/cloud-client-versions.test.mjs` 覆盖旧 gecko 3.51.2 不覆盖内置 3.51.3。
