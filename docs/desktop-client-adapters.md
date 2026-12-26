@@ -2,7 +2,7 @@
 
 > 状态：实现、线上部署与真机验收已更新（2026-12-21，桌面端适配器迭代轮）。Windows 2.40.20 / runtime 3.50.3 已完成**真实官方客户端登录态 + 真实设备标识**的 Samantha 线上聊天验收（HTTP 200、`ok=true`、输出“正常”）。
 >
-> 2026-12-22 更新：macOS 客户端已升级到 **2.41.16**（manifest=2.41.16、Chromium 147.0.7727.149、内置 runtime 3.50.7）；同一会话内 gecko 热更新把 runtime 推到 **3.51.0**（`hot_fix/2.41.16/.../1.0.13.352` 同为 3.51.0）。2.41.16 的 **3.50.7 与 3.51.0 均已用真实客户端登录态完成线上实发验收**（`ok=true`、`正常`、`transport=samantha`），Mac 验证等级更新为 `live-verified`（2026-12-22）。跨端版本对象、四端采集口径与漂移检测见 [`client-version-sensing.md`](client-version-sensing.md)。
+> 2026-12-26 更新：客户端再次升级，基线对齐 **Mac 2.42.12**（`Doubao 2.app`，bundle `com.bot.pc.doubao`，内置 `entry-main` / `entry-chat-app` runtime **3.51.3**，Chromium 147.0.7727.149）与 **Windows 2.41.16**（内置 `entry-main` runtime **3.50.7**，Chromium 147.0.7727.149）。新版本当前为安装包资源核对 `resource-inspected`；上次真机线上实发验收版本为 Mac 2.41.16 / Windows 2.40.20。旧 gecko 缓存 3.51.2 不得覆盖 Mac 内置 3.51.3。跨端版本对象、四端采集口径与漂移检测见 [`client-version-sensing.md`](client-version-sensing.md)。
 
 本文档说明 `doubao-cloud-dispatch` 如何把 **Windows 官方客户端** 与 **macOS 官方客户端** 统一抽象为可版本迭代、可热更新元数据驱动的桌面适配器，并记录当前版本证据、升级流程、兼容边界与未验证项。
 
@@ -10,28 +10,28 @@
 
 - **目标**：同一个账号池网关在不改业务代码的前提下，按账号绑定的登录端（`surface`）选择正确的客户端身份、通道、普通聊天协议接口与版本画像；新客户端发布或热更新 `<runtime>` 变化时，优先通过版本元数据与同步清单完成迁移。
 - **覆盖对象**：
-  - `windows-client`：豆包 Windows 官方客户端（当前主机核对版本 `2.40.20`）。
-  - `mac-client`：豆包 macOS 官方客户端（`Doubao 2.app`，当前核对版本 `2.41.16`，2026-12-22 更新）。
+  - `windows-client`：豆包 Windows 官方客户端（当前核对版本 `2.41.16`，2026-12-26 更新）。
+  - `mac-client`：豆包 macOS 官方客户端（`Doubao 2.app`，当前核对版本 `2.42.12`，2026-12-26 更新）。
 - **不在范围**：网页版（`web-*`）、旧 `desktop` legacy 工作模式（无独立账号身份时仍保留现有 `/chat/completion` + `a_bogus` 路径）、移动端 iOS/Android（见 [`mobile-offline-overview.md`](mobile-offline-overview.md)；跨端版本态势见 [`client-version-sensing.md`](client-version-sensing.md)）。
 
-## 2. 当前版本矩阵（2026-12-22 核对）
+## 2. 当前版本矩阵（2026-12-26 核对）
 
 | 项目 | Windows 官方客户端 | macOS 官方客户端 |
 | --- | --- | --- |
 | 登录端 `surface` | `windows-client` | `mac-client` |
 | 账号 profile | `desktop` | `mac` |
-| 安装版本 `pc_version` | `2.40.20` | `2.41.16`（`/Applications/Doubao 2.app`；另有旧 `Doubao.app 2.38.30` 不作为主来源） |
+| 安装版本 `pc_version` | `2.41.16` | `2.42.12`（`/Applications/Doubao 2.app`，bundle `com.bot.pc.doubao`；另有旧 `Doubao.app 2.38.30` 不作为主来源） |
 | 内核 `chromium_version` | `147.0.7727.149` | `147.0.7727.149` |
-| 安装包内置 entry-main runtime | `3.49.14` | `3.50.7` |
-| 热更新 entry-main runtime（核对时） | `3.50.3` | `3.51.0`（2026-12-22 15:17 gecko 热更新；内置仍为 `3.50.7`） |
-| 热更新包 manifest version（核对时） | `1.0.12.5243` | `1.0.13.352`（`hot_fix/2.41.16/desktop2_web_resource`，runtime `3.51.0`） |
+| 安装包内置 entry-main runtime | `3.50.7` | `3.51.3` |
+| 热更新 entry-main runtime（核对时） | `3.50.7`（内置；无更高热更新） | `3.51.3`（内置；旧 gecko 缓存 `3.51.2` 已低于内置，不覆盖） |
+| 热更新包 manifest version（核对时） | — | 旧 gecko 缓存 manifest `1.0.13.2640`（runtime `3.51.2`，不覆盖内置 `3.51.3`） |
 | 默认 `channel` 基线 | `win`（已被真机身份线上请求接受；官方客户端逐字节抓包待补） | `mac_official` |
-| 客户端 UA 基线 | `... Windows NT 10.0 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.40.20` | `... Macintosh; Intel Mac OS X 10_15_7 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.16` |
+| 客户端 UA 基线 | `... Windows NT 10.0 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.16` | `... Macintosh; Intel Mac OS X 10_15_7 ... Chrome/147.0.0.0 ... SamanthaDoubao/2.42.12` |
 | 普通聊天通道 / transport | `win:samantha` / `samantha` | `mac:samantha` / `samantha` |
 | 普通聊天接口 | `POST /samantha/chat/completion` | `POST /samantha/chat/completion` |
 | 普通聊天签名 | 不追加 `a_bogus`（与 Samantha 页面请求一致） | 不追加 `a_bogus`（实机抓包请求） |
 | 传统 legacy 路径（未绑定身份的 `profile=desktop`） | `desktop:work` → `POST /chat/completion` + `a_bogus` | 不适用 |
-| 当前验证等级 | `live-verified`（2026-12-21 真实客户端登录态 + 设备标识线上验收） | `live-verified`（2026-12-22 真实客户端登录态线上验收：`2.41.16 / 3.50.7` 与 `2.41.16 / 3.51.0` 均通过） |
+| 当前验证等级 | `resource-inspected`（2026-12-26 安装包资源核对；上次真机线上验收为 2.40.20 / 2026-12-21） | `resource-inspected`（2026-12-26 安装包资源核对；上次真机线上验收为 2.41.16 / 2026-12-22） |
 
 ### 2.1 资源证据（只读）
 

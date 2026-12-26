@@ -25,18 +25,20 @@ export const CLIENT_VERSION_SURFACES = Object.freeze(['mac-client', 'windows-cli
 
 const VERSION_RE = /^\d{1,3}\.\d{1,2}\.\d{1,5}(?:\.\d{1,5})?$/;
 
-// 2026-12-22 基线登记：
-//   - Mac 2.41.16：manifest.json=2.41.16、内置 runtime=3.50.7、gecko 热更新 runtime=3.51.0、
-//     Chromium=147.0.7727.149；2026-12-22 用真实客户端登录态完成线上实发验收（3.50.7 与 3.51.0 均通过），
-//     验证等级 live-verified。
-//   - Windows 2.40.20 / runtime 3.50.3：2026-12-21 真机线上验收通过。
+// 2026-12-26 基线登记（安装包资源核对，待新版本真机线上实发验收）：
+//   - Mac 2.42.12：/Applications/Doubao 2.app manifest=2.42.12、bundle com.bot.pc.doubao、
+//     lark 8.13.0、内置 entry-main/entry-chat-app web_package_version=3.51.3；Chromium=147.0.7727.149。
+//     注意旧 gecko 缓存仍为 3.51.2，探测时不能覆盖更高的内置 3.51.3。
+//   - Windows 2.41.16：3080 已升级并运行（lark 8.12.0，commit e6b3fe72ae0b1e5f8537dcb9085043917e6181ac），
+//     内置 entry-main=3.50.7；Chromium=147.0.7727.149。
+//   - 上次真机线上验收版本仍是 Mac 2.41.16 / Windows 2.40.20；新版本先登记 resource-inspected。
 //   - Android 16.2.0 / iOS Grace 16.2.1：按移动端版本矩阵（mobile-offline-overview.md）登记，
 //     状态为 verified-live。
 export const CLIENT_VERSION_BASELINES = Object.freeze({
   'mac-client': Object.freeze({
-    appVersion: '2.41.16',
-    build: '2.41.16',
-    runtimeVersion: '3.51.0',
+    appVersion: '2.42.12',
+    build: '2.42.12',
+    runtimeVersion: '3.51.3',
     chromiumVersion: '147.0.7727.149',
     channel: 'mac_official',
     signerProfile: 'samantha',
@@ -45,15 +47,15 @@ export const CLIENT_VERSION_BASELINES = Object.freeze({
     endpoint: '/samantha/chat/completion',
     transport: 'samantha',
     signing: 'none (samantha)',
-    verification: 'live-verified',
-    verifiedAt: '2026-12-22',
+    verification: 'resource-inspected',
+    verifiedAt: '2026-12-26',
     lastVerifiedVersion: '2.41.16',
     lastVerifiedAt: '2026-12-22',
   }),
   'windows-client': Object.freeze({
-    appVersion: '2.40.20',
+    appVersion: '2.41.16',
     build: '',
-    runtimeVersion: '3.50.3',
+    runtimeVersion: '3.50.7',
     chromiumVersion: '147.0.7727.149',
     channel: 'win',
     signerProfile: 'samantha',
@@ -62,8 +64,8 @@ export const CLIENT_VERSION_BASELINES = Object.freeze({
     endpoint: '/samantha/chat/completion',
     transport: 'samantha',
     signing: 'none (samantha)',
-    verification: 'live-verified',
-    verifiedAt: '2026-12-21',
+    verification: 'resource-inspected',
+    verifiedAt: '2026-12-26',
     lastVerifiedVersion: '2.40.20',
     lastVerifiedAt: '2026-12-21',
   }),

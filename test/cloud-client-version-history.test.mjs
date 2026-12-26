@@ -182,7 +182,7 @@ test('后台：overview 带出版本时间线，/client-versions/history 只读�
   const store = createAdminStore({ configDir: path.join(dir, 'cfg'), env });
   const adminToken = store.setAdminToken('test-admin-token-123456');
   store.saveGatewayConfig({ defaultModel: 'model-a', timeoutSec: 5, profile: 'desktop' });
-  recordVersionEvent({ surface: 'mac-client', type: 'first_seen', appVersion: '2.41.16', env, nowMs: Date.parse('2026-12-22T07:00:00Z') });
+  recordVersionEvent({ surface: 'mac-client', type: 'first_seen', appVersion: '2.42.12', env, nowMs: Date.parse('2026-12-22T07:00:00Z') });
 
   const catalog = { async getCatalog() { return { models: [{ id: 'model-a', name: 'Model A', modeId: '3', agentMode: 1, modeName: '工作' }] }; } };
   const chat = async () => ({ text: 'pong', meta: {} });
@@ -198,7 +198,7 @@ test('后台：overview 带出版本时间线，/client-versions/history 只读�
     assert.equal(overview.status, 200);
     assert.ok(ov.clientVersionTimeline, 'overview carries clientVersionTimeline');
     assert.ok(ov.clientVersionTimeline.surfaces['mac-client']);
-    assert.equal(ov.clientVersionTimeline.surfaces['mac-client'].currentVersion, '2.41.16');
+    assert.equal(ov.clientVersionTimeline.surfaces['mac-client'].currentVersion, '2.42.12');
 
     const historyRes = await fetch(`${base}/api/admin/client-versions/history?surface=mac-client`, { headers: { cookie } });
     const hj = await historyRes.json();

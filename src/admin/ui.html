@@ -2070,7 +2070,8 @@ dcd doctor</div>
   });
 
   // ---- QR login dialog ----
-  const qrState = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', timer: null, active: false };
+  const QR_AUTO_REFRESH_MS = 50000;
+  const qrState = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', timer: null, refreshTimer: null, active: false, payload: null };
   const smsState = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', active: false, cooldownTimer: null, cooldownUntil: 0 };
   function getLoginSurface() { return $('#qrSurface')?.value || 'mac-client'; }
   function setLoginSurface(surface) {
@@ -2123,9 +2124,10 @@ dcd doctor</div>
       || (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号');
   }
   function stopQrPolling() { if (qrState.timer) { clearTimeout(qrState.timer); qrState.timer = null; } }
+  function stopQrAutoRefresh() { if (qrState.refreshTimer) { clearTimeout(qrState.refreshTimer); qrState.refreshTimer = null; } }
   function qrReset() {
-    stopQrPolling();
-    qrState.id = ''; qrState.active = false;
+    stopQrPolling(); stopQrAutoRefresh();
+    qrState.id = ''; qrState.active = false; qrState.payload = null;
     const img = $('#qrImage'); img.removeAttribute('src');
     clearQrCanvas();
     $('#qrMask').classList.add('hidden'); $('#qrLoading').classList.add('hidden');
@@ -2186,7 +2188,7 @@ dcd doctor</div>
     logo.classList.remove('hidden');
   }
   async function cancelActiveQr() {
-    const id = qrState.id; const active = qrState.active; stopQrPolling(); qrState.id = ''; qrState.active = false;
+    const id = qrState.id; const active = qrState.active; stopQrPolling(); stopQrAutoRefresh(); qrState.id = ''; qrState.active = false; qrState.payload = null;
     if (id && active) { try { await api('/accounts/qr/' + encodeURIComponent(id), { method: 'DELETE' }); } catch {} }
   }
   function stopSmsCooldown() {
@@ -2312,13 +2314,40 @@ dcd doctor</div>
     if (status === 'waiting_scan') qrSetSteps('scan');
     else if (status === 'scanned') qrSetSteps('confirm');
     else if (status === 'confirmed') qrSetSteps('done');
+    if (status === 'waiting_scan') {
+      // 上游二维码有效期约 63 秒；自动在约 50 秒时换新码，避免用户扫到过期二维码。
+      text.textContent = (view.message || '请使用豆包 App 扫码登录') + ' · 约 50 秒后自动刷新';
+      scheduleQrAutoRefresh();
+    } else if (status === 'scanned' || status === 'confirmed' || status === 'expired' || status === 'error') {
+      // 已扫码进入手机确认阶段时不换码，避免打断确认。
+      stopQrAutoRefresh();
+    }
     if (status === 'confirmed') {
-      stopQrPolling(); qrState.active = false; qrState.id = '';
+      stopQrPolling(); stopQrAutoRefresh(); qrState.active = false; qrState.id = '';
       const label = view.account?.label || qrState.targetLabel || '账号';
       setTimeout(async () => { if (qrDialog.open) qrDialog.close(); toast('登录成功，已保存账号「' + label + '」'); await loadTab('accounts'); }, 700);
     } else if (status === 'waiting_scan' || status === 'scanned') {
       scheduleQrPoll();
     }
+  }
+  function scheduleQrAutoRefresh() {
+    if (qrState.refreshTimer) return;
+    const id = qrState.id; if (!id || !qrState.payload) return;
+    qrState.refreshTimer = setTimeout(async () => {
+      qrState.refreshTimer = null;
+      if (!qrDialog.open || qrState.id !== id || !qrState.active) return;
+      // 定时器触发时再确认一次状态；只有仍处于等待扫码态才自动换码。
+      try {
+        const view = await api('/accounts/qr/' + encodeURIComponent(id));
+        if (!qrDialog.open || qrState.id !== id || !qrState.active) return;
+        if (view.status === 'waiting_scan') {
+          const payload = { ...(qrState.payload || {}), surface: qrState.payload?.surface || qrState.surface || getLoginSurface() };
+          await startQrSession(payload, { autoRefresh: true });
+        } else {
+          qrApply(view);
+        }
+      } catch { /* 轮询本身会重试；这里不打断用户 */ }
+    }, QR_AUTO_REFRESH_MS);
   }
   function scheduleQrPoll(delay = 1500) {
     stopQrPolling();
@@ -2334,22 +2363,25 @@ dcd doctor</div>
       }
     }, delay);
   }
-  async function startQrSession(payload) {
-    stopQrPolling();
+  async function startQrSession(payload, { autoRefresh = false } = {}) {
+    stopQrPolling(); stopQrAutoRefresh();
     cancelActiveSms();
     payload = { ...payload, surface: payload.surface || qrState.surface || getLoginSurface() };
     qrState.surface = payload.surface;
+    qrState.payload = { ...payload };
     if (qrState.id && qrState.active) { const old = qrState.id; qrState.id = ''; api('/accounts/qr/' + encodeURIComponent(old), { method: 'DELETE' }).catch(() => {}); }
     qrState.active = true;
     $('#qrSetup').classList.add('hidden'); $('#smsStage').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
     $('#qrMask').classList.add('hidden'); $('#qrLoading').classList.remove('hidden'); $('#qrRegenerateBtn').style.display = 'none';
-    $('#qrStatusBadge').className = 'status-pill waiting'; $('#qrStatusBadge').textContent = '生成中'; $('#qrStatusText').textContent = '正在获取二维码…';
-    $('#qrImage').removeAttribute('src'); clearQrCanvas(); qrSetSteps('scan');
+    $('#qrStatusBadge').className = 'status-pill waiting'; $('#qrStatusBadge').textContent = autoRefresh ? '刷新中' : '生成中';
+    $('#qrStatusText').textContent = autoRefresh ? '二维码即将过期，正在自动刷新…' : '正在获取二维码…';
+    if (!autoRefresh) { $('#qrImage').removeAttribute('src'); clearQrCanvas(); }
+    qrSetSteps('scan');
     try {
       const view = await api('/accounts/qr', { method: 'POST', body: payload });
       qrApply(view);
     } catch (err) {
-      qrState.active = false;
+      qrState.active = false; stopQrAutoRefresh();
       $('#qrLoading').classList.add('hidden'); $('#qrMask').classList.remove('hidden'); $('#qrMaskText').textContent = '生成二维码失败';
       $('#qrStatusBadge').className = 'status-pill danger'; $('#qrStatusBadge').textContent = '生成失败'; $('#qrStatusText').textContent = String(err?.message || err);
       $('#qrRegenerateBtn').style.display = 'inline';
