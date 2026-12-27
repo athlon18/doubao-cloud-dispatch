@@ -434,3 +434,19 @@ test('后台二维码 UI：约 50 秒自动刷新，scanned 确认阶段不换�
   assert.match(html, /status === 'scanned'[\s\S]*stopQrAutoRefresh\(\)/);
   assert.match(html, /约 50 秒后自动刷新/);
 });
+
+test('后台管理 UI：窄屏响应式、CSP 自包含与配置预览展开', () => {
+  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
+  const vm = fs.readFileSync(new URL('../src/admin/version-monitor-ui.js', import.meta.url), 'utf8');
+  assert.match(html, /\.stack\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(html, /\.card-head\{[^}]*flex-wrap:wrap/);
+  assert.match(html, /\.form-grid\.test-setup-grid\{grid-template-columns:1fr\}/);
+  assert.match(html, /@media \(max-width:560px\)[\s\S]*?\.cb-selected\{flex-direction:column/);
+  assert.ok(!html.includes('lf-flow-web-cdn.doubao.com'), '不应在 CSP 页面里引用外部 logo');
+  assert.ok(!html.includes('qrLogoImg'));
+  assert.match(html, /id="qrLogo"[^>]*>豆包 · 飞书</);
+  assert.match(html, /id="cfgCliToggle"/);
+  assert.match(html, /\.cfg-preview\.expanded\{max-height:none\}/);
+  assert.match(html, /offlineConfigured \? ' <span class="badge">脱机包<\/span>'/);
+  assert.match(vm, /toLocaleString\('zh-CN', \{ hour12: false \}\)/);
+});

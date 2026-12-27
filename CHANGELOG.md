@@ -20,6 +20,7 @@
 
 ### Changed
 
+- **管理后台 UI 响应式与自包含修复（2026-12-27）**：`/admin` 修复窄屏网格/表格横向溢出、快速测试模型 combobox 侵入右侧卡片与名称/ID 截断、风控中心卡片头部换行；二维码弹窗移除被 CSP 拦截的外部 logo 图片改用文本标识；网关配置等效 CLI 预览增加展开/收起；账号池线路 `脱机包` 状态与 `正常` 区分；版本巡检时间统一为 zh-CN 24 小时制。
 - 测试稳定性：`test/cloud-dispatch-early-done.test.mjs` 的“不等上游 EOF”耗时断言从 1000ms 放宽到 5000ms，避免并行全量测试负载下误报；流本身仍保持永不 close 以验证提前返回与取消。
 - iOS 离线会话包 `expiresAt` 过期时网关 fail-closed 报 `MOBILE_OFFLINE_PROFILE_EXPIRED`；确认签名与登录态仍可用后延长本地保护期并恢复 3 个旧账号 iOS 优先线路，`/health` 显示线路级过期状态，自检发现临期/过期会告警。
 - **扫码登录修复与 2026-12-26 客户端基线对齐（2026-12-27）**：`signer.mjs` / `identity.mjs` / `protocol.mjs` / `samantha-runtime.mjs` 更新 Mac `2.42.12 / runtime 3.51.3`、Windows `2.41.16 / runtime 3.50.7`，旧 gecko/hot_fix 缓存不再覆盖更高的内置 runtime；`qr-login.mjs` 更新实包 SDK 常量（`passport_jssdk_version=4.1.5-beta.0`、`p_ca=4.0.17`、`p_ca_real=1.0.0.1138`，修复确认阶段 `error_code=2156`），并加入脱敏扫码诊断环形缓冲；`/admin` 仅在 `waiting_scan` 时约 50 秒自动换码，新增 `GET /api/admin/qr/diagnostics` 与 overview `qrDiagnostics`。
