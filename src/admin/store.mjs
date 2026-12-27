@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { normalizeCookieInput } from '../cloud/cookies.mjs';
 import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
+import { normalizeAccountRouteList, resolveAccountRoutes } from '../cloud/account-routes.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 
 export const APP_CONFIG_DIR_NAME = 'doubao-cloud-dispatch';
@@ -251,6 +252,8 @@ function normalizeAccount(raw, index = 0) {
     priority: Number.isFinite(Number(raw.priority)) ? Math.round(Number(raw.priority)) : index,
     profile: normalizeAccountProfile(raw.profile || raw.identity?.profile || ''),
     identity: normalizeAccountIdentity(raw.identity),
+    offlineFile: cleanString(raw.offlineFile, 512),
+    routes: normalizeAccountRouteList(raw.routes),
     autoCheckin: false,
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
@@ -400,6 +403,17 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
       surface: account.identity?.surface || '',
       identity: publicIdentity(account.identity),
       identityBound: Boolean(account.identity && (account.identity.deviceId || account.identity.fp)),
+      // 一个账号可挂多条平台线路（账号+通道独立隔离）；只返回脱敏摘要，绝不带 Cookie / 设备码明文。
+      routes: resolveAccountRoutes(account).map((route) => ({
+        profile: route.profile,
+        label: route.label,
+        enabled: route.enabled !== false,
+        surface: route.identity?.surface || route.profile,
+        identity: publicIdentity(route.identity),
+        identityBound: Boolean(route.identity && (route.identity.deviceId || route.identity.fp)),
+        hasCookie: Boolean(route.cookieHeader),
+        offlineConfigured: Boolean(route.offlineFile),
+      })),
       autoCheckin: false,
       cookieCount,
       hasSession,
@@ -484,6 +498,8 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     }
     entry.identity = nextIdentity;
     entry.profile = nextProfile;
+    if (patch.offlineFile !== undefined) entry.offlineFile = cleanString(patch.offlineFile, 512);
+    if (patch.routes !== undefined) entry.routes = normalizeAccountRouteList(patch.routes);
     if (patch.autoCheckin !== undefined) entry.autoCheckin = false;
     if (patch.nickname !== undefined) entry.nickname = cleanString(patch.nickname, 80);
     if (patch.primary === true) {

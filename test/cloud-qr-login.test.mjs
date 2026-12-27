@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createQrLoginManager, passportAidSign } from '../src/cloud/qr-login.mjs';
+import { freshClientIdentity } from '../src/cloud/identity.mjs';
 
+
+function registeredIdentity(surface = 'mac-client') {
+  return {
+    ...freshClientIdentity(surface),
+    deviceToken: `test-device-token-${Math.random().toString(16).slice(2)}`,
+    deviceRegistered: true,
+    registrationSource: 'desktop-device-register',
+    registeredAt: new Date().toISOString(),
+    deviceModel: surface === 'windows-client' ? 'PC' : 'MacBookPro17,1',
+  };
+}
+function fakeDeviceRegistrar() {
+  return async (surface) => registeredIdentity(surface);
+}
 
 function fakeSigner() {
   return {
@@ -92,11 +107,12 @@ test('QR 登录管理器：生成二维码、状态流转、提取 cookie 并交
 
   const logs = [];
   const logger = { info: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) };
-  const manager = createQrLoginManager({
+  const manager = createQrLoginManager({ deviceRegistrar: fakeDeviceRegistrar(),
     fetchImpl: fakeFetch,
     timeoutMs: 60000,
     signer: fakeSigner(),
     channel: 'web',
+    minPollIntervalMs: 0,
     logger,
     onConfirmed: (payload) => {
       confirmedPayload = payload;
@@ -157,7 +173,7 @@ test('QR 登录管理器：二维码过期', async () => {
     if (href.includes('/check_qrconnect')) return jsonResponse({ data: { error_code: 0, status: 'expired' }, message: 'success' });
     return new Response('not found', { status: 404 });
   };
-  const manager = createQrLoginManager({ fetchImpl: fakeFetch, signer: fakeSigner(), channel: 'web', onConfirmed: () => { throw new Error('should not confirm'); } });
+  const manager = createQrLoginManager({ deviceRegistrar: fakeDeviceRegistrar(), fetchImpl: fakeFetch, signer: fakeSigner(), channel: 'web', onConfirmed: () => { throw new Error('should not confirm'); } });
   const started = await manager.start({});
   assert.equal(started.status, 'waiting_scan');
   const expired = await manager.poll(started.id);
@@ -172,7 +188,7 @@ test('QR 登录管理器：上游错误返回可读状态', async () => {
     if (href.includes('/csrf_token')) return jsonResponse({ data: {}, message: 'success' });
     return new Response('oops', { status: 500 });
   };
-  const manager = createQrLoginManager({ fetchImpl: fakeFetch, signer: fakeSigner(), channel: 'web', onConfirmed: () => ({}) });
+  const manager = createQrLoginManager({ deviceRegistrar: fakeDeviceRegistrar(), fetchImpl: fakeFetch, signer: fakeSigner(), channel: 'web', onConfirmed: () => ({}) });
   const started = await manager.start({});
   assert.equal(started.status, 'error');
   assert.match(started.message, /csrf|二维码/);
@@ -202,7 +218,7 @@ test('QR 登录管理器：上游返回 2156 时在状态里给出可读错误',
     });
     return new Response('not found', { status: 404 });
   };
-  const manager = createQrLoginManager({ fetchImpl: fakeFetch, signer: fakeSigner(), channel: 'web', onConfirmed: () => { throw new Error('should not confirm'); } });
+  const manager = createQrLoginManager({ deviceRegistrar: fakeDeviceRegistrar(), fetchImpl: fakeFetch, signer: fakeSigner(), channel: 'web', onConfirmed: () => { throw new Error('should not confirm'); } });
   const started = await manager.start({});
   const updated = await manager.poll(started.id);
   assert.match(updated.message, /2156/);
@@ -210,7 +226,7 @@ test('QR 登录管理器：上游返回 2156 时在状态里给出可读错误',
 });
 
 
-test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包 2 passport SDK 补齐签名与设备参数', async () => {
+test('QR 登录管理器：桌面客户端通道按官方内置登录页真实协议（aid=582478）签名与轮询', async () => {
   const calls = [];
   let pollStep = 0;
   let saved = null;
@@ -222,31 +238,50 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       for (const c of setCookies) headers.append('set-cookie', c);
       return new Response(JSON.stringify(obj), { status: 200, headers });
     };
-    if (href.startsWith('https://www.doubao.com/chat/login')) {
+    if (href.startsWith('https://www.doubao.com/client-login-modal')) {
       assert.match(href, /[?&]aid=582478/);
       assert.match(href, /[?&]channel=mac_official/);
       assert.match(href, /[?&]fp=verify_\d{16}/);
       assert.match(href, /[?&]samantha_web=1/);
-      assert.match(href, /[?&]pc_version=2\.41\.14/);
-      assert.match(href, /[?&]runtime_version=3\.50\.7/);
+      assert.match(href, /[?&]pc_version=2\.42\.12/);
+      assert.match(href, /[?&]runtime_version=3\.51\.3/);
       return redirectResponse('/chat/', { setCookies: ['ttwid=client-ttwid; Path=/; HttpOnly'] });
     }
     if (href === 'https://www.doubao.com/chat/') return json({ ok: true });
-    if (href.startsWith('https://www.doubao.com/passport/safe/csrf_token/')) {
+    if (href.startsWith('https://accounts.doubao.com/passport/safe/csrf_token/')) {
       const u = new URL(href);
       assert.equal(u.searchParams.get('aid'), '582478');
-      assert.match(u.searchParams.get('device_id') || '', /^\d{15,16}$/);
-      assert.match(u.searchParams.get('device_platform') || '', /^web$/);
+      assert.equal(u.searchParams.get('device_platform'), 'desktop');
+      assert.equal(u.searchParams.get('web_platform'), 'desktop');
+      assert.equal(u.searchParams.get('samantha_web'), '1');
+      assert.match(href, /a_bogus=fake-bogus/);
       return json({ data: { passport_csrf_token: 'client-csrf' }, message: 'success' }, ['passport_csrf_token=client-csrf; Path=/']);
     }
-    if (href.startsWith('https://accounts.doubao.com/passport/anonymity_user/biz_auth/')) {
+    if (href.startsWith('https://accounts.doubao.com/passport/web/auth/get_oauth_token/')) {
+      const u = new URL(href);
+      assert.equal(init.method, 'POST');
+      assert.equal(u.searchParams.get('aid'), '582478');
+      assert.equal(u.searchParams.get('p_ca'), null);
+      assert.equal(u.searchParams.get('fp'), null);
+      assert.equal(u.searchParams.get('device_platform'), 'desktop');
+      assert.equal(u.searchParams.get('os_type'), '3');
+      assert.equal(u.searchParams.get('terminal_type'), '1');
+      assert.match(u.searchParams.get('sign') || '', /^[0-9a-f]{64}$/);
+      assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');
+      assert.match(init.headers['x-tt-passport-aid-sign'], /^[0-9a-f]{64}$/);
+      assert.equal(new URLSearchParams(String(init.body || '')).get('platform_app_id'), '8949');
+      return json({ data: { access_token: 'client-oauth' }, message: 'success' });
+    }
+    if (href.startsWith('https://www.doubao.com/passport/anonymity_user/biz_auth/')) {
       const u = new URL(href);
       assert.equal(init.method, 'POST');
       assert.equal(u.searchParams.get('aid'), '582478');
       assert.equal(u.searchParams.get('os_type'), '3');
       assert.equal(u.searchParams.get('terminal_type'), '1');
-      assert.equal(u.searchParams.get('device_platform'), 'web');
-      assert.equal(u.searchParams.get('did'), u.searchParams.get('device_id'));
+      assert.equal(u.searchParams.get('device_platform'), 'desktop');
+      assert.equal(u.searchParams.get('p_ca'), null);
+      assert.equal(u.searchParams.get('fp'), null);
+      assert.equal(u.searchParams.get('did'), null);
       assert.match(u.searchParams.get('sign') || '', /^[0-9a-f]{64}$/);
       assert.match(u.searchParams.get('qs') || '', /^[0-9a-f]+$/);
       const body = new URLSearchParams(String(init.body || ''));
@@ -273,25 +308,28 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.equal(u.searchParams.get('is_from_ttaccountsdk'), '1');
       assert.equal(u.searchParams.get('account_sdk_source'), 'web');
       assert.equal(u.searchParams.get('multi_login'), '1');
-      assert.equal(u.searchParams.get('device_platform'), 'web');
+      assert.equal(u.searchParams.get('device_platform'), 'desktop');
       assert.equal(u.searchParams.get('os_type'), '3');
       assert.equal(u.searchParams.get('terminal_type'), '1');
-      assert.equal(u.searchParams.get('did'), u.searchParams.get('device_id'));
-      assert.match(u.searchParams.get('iid') || '', /^\d{15,16}$/);
-      assert.equal(u.searchParams.get('fp'), 'verify_' + u.searchParams.get('device_id'));
-      assert.equal(u.searchParams.get('verifyFp'), 'verify_' + u.searchParams.get('device_id'));
+      assert.equal(u.searchParams.get('doubao_device_platform'), null);
+      assert.equal(u.searchParams.get('channel'), null);
+      assert.equal(u.searchParams.get('pc_version'), null);
+      assert.equal(u.searchParams.get('version_code'), '2.42.12');
+      assert.equal(u.searchParams.get('did'), null);
+      assert.match(u.searchParams.get('device_id') || '', /^\d{16}$/);
+      assert.match(u.searchParams.get('fp') || '', /^verify_/);
+      assert.equal(u.searchParams.get('verifyFp'), u.searchParams.get('fp'));
       assert.equal(u.searchParams.get('p_ca'), '4.0.26');
-      assert.equal(u.searchParams.get('p_ca_real'), '1.0.0.1105');
+      assert.equal(u.searchParams.get('p_ca_real'), '1.0.0.1138');
       assert.match(u.searchParams.get('account_sdk_source_info') || '', /^[0-9a-f]+$/);
       assert.match(u.searchParams.get('biz_trace_id') || '', /^[0-9a-f]{8}$/);
       assert.match(u.searchParams.get('ts') || '', /^\d{10}$/);
       assert.match(u.searchParams.get('sign') || '', /^[0-9a-f]{64}$/);
       assert.match(u.searchParams.get('qs') || '', /^[0-9a-f]+$/);
-      assert.equal(u.searchParams.get('channel'), null);
-      assert.equal(u.searchParams.get('pc_version'), null);
-      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.14/);
-      assert.equal(init.headers.Accept, 'application/json, text/javascript');
+      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.42\.12/);
+      assert.equal(init.headers.Accept, 'application/json, text/plain, */*');
       assert.equal(init.headers['Content-Type'], 'application/x-www-form-urlencoded');
+      assert.equal(init.headers.Referer, 'https://www.doubao.com/');
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');
       assert.match(init.headers['x-tt-passport-aid-sign'], /^[0-9a-f]{64}$/);
       assert.equal(init.headers['x-tt-passport-trace-id'], u.searchParams.get('biz_trace_id'));
@@ -311,24 +349,27 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
       assert.equal(u.searchParams.get('passport_jssdk_type'), 'normal');
       assert.equal(u.searchParams.get('account_sdk_source'), 'web');
       assert.equal(u.searchParams.get('multi_login'), '1');
-      assert.equal(u.searchParams.get('device_platform'), 'web');
+      assert.equal(u.searchParams.get('device_platform'), 'desktop');
       assert.equal(u.searchParams.get('os_type'), '3');
       assert.equal(u.searchParams.get('terminal_type'), '1');
-      assert.equal(u.searchParams.get('did'), u.searchParams.get('device_id'));
-      assert.equal(u.searchParams.get('fp'), 'verify_' + u.searchParams.get('device_id'));
-      assert.equal(u.searchParams.get('verifyFp'), u.searchParams.get('fp'));
+      assert.equal(u.searchParams.get('doubao_device_platform'), null);
+      assert.equal(u.searchParams.get('fp'), u.searchParams.get('verifyFp'));
+      assert.equal(u.searchParams.get('p_ca'), '4.0.26');
+      assert.equal(u.searchParams.get('p_ca_real'), '1.0.0.1138');
       assert.match(u.searchParams.get('biz_trace_id') || '', /^[0-9a-f]{8}$/);
       assert.match(u.searchParams.get('sign') || '', /^[0-9a-f]{64}$/);
       assert.match(u.searchParams.get('qs') || '', /^[0-9a-f]+$/);
       assert.equal(u.searchParams.get('channel'), null);
-      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.41\.14/);
-      assert.equal(init.headers.Accept, 'application/json, text/javascript');
+      assert.equal(u.searchParams.get('pc_version'), null);
+      assert.equal(u.searchParams.get('version_code'), '2.42.12');
+      assert.match(init.headers['User-Agent'], /Macintosh; Intel Mac OS X.*Chrome\/147\.0\.0\.0.*SamanthaDoubao\/2\.42\.12/);
+      assert.equal(init.headers.Accept, 'application/json, text/plain, */*');
       assert.equal(init.headers['Content-Type'], 'application/x-www-form-urlencoded');
       assert.equal(init.headers['x-tt-passport-csrf-token'], 'client-csrf');
       assert.match(init.headers['x-tt-passport-aid-sign'], /^[0-9a-f]{64}$/);
       assert.equal(init.headers['x-tt-passport-trace-id'], u.searchParams.get('biz_trace_id'));
       assert.match(init.headers.Cookie, /odin_tt=client-odin/);
-      assert.ok(!href.includes('a_bogus='));
+      assert.match(href, /[?&]a_bogus=fake-bogus/);
       pollStep += 1;
       if (pollStep === 1) return json({ data: { error_code: 0, status: 'new' }, message: 'success' });
       if (pollStep === 2) return json({ data: { error_code: 0, status: 'scanned' }, message: 'success' });
@@ -341,24 +382,33 @@ test('QR 登录管理器：豆包桌面客户端通道（默认）按 Mac 豆包
   };
   const logs = [];
   const logger = { info: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) };
-  const manager = createQrLoginManager({
+  const manager = createQrLoginManager({ deviceRegistrar: fakeDeviceRegistrar(),
     fetchImpl: fakeFetch,
     signer: fakeSigner(),
     logger,
+    minPollIntervalMs: 0,
     onConfirmed: (payload) => { saved = payload; return { id: 'acc_client', label: payload.label || '豆包号', enabled: true, primary: false, hasSession: true, cookieCount: 2 }; },
   });
   const started = await manager.start({ label: '客户端号' });
-  assert.equal(started.status, 'waiting_scan');
+  assert.equal(started.status, 'waiting_scan', started.message || '');
   assert.match(started.qrImage, /^data:image\/png;base64,/);
-  assert.ok(calls.some((c) => c.href.startsWith('https://accounts.doubao.com/passport/anonymity_user/biz_auth/')));
+  assert.ok(calls.some((c) => c.href.startsWith('https://accounts.doubao.com/passport/web/auth/get_oauth_token/')));
+  assert.ok(calls.some((c) => c.href.startsWith('https://www.doubao.com/passport/anonymity_user/biz_auth/')));
   assert.ok(!calls.some((c) => c.href.includes('/passport/user/biz_auth/')));
-  assert.ok(!calls.some((c) => c.href.includes('a_bogus')));
-  assert.ok(calls.every((c) => !c.href.includes('a_bogus=fake-bogus')));
+  assert.ok(calls.some((c) => c.href.includes('/passport/web/get_qrcode/') && c.href.includes('a_bogus=fake-bogus')));
+  assert.ok(calls.some((c) => c.href.includes('/passport/') && /[?&]aid=582478(?:&|$)/.test(c.href)));
+  assert.ok(!calls.some((c) => c.href.includes('/passport/') && /[?&]aid=497858(?:&|$)/.test(c.href)));
+  assert.equal(started.errorCode, null);
+  assert.equal(manager.diagnostics(5)[0].event, 'start-ok');
+  assert.equal(manager.diagnostics(5)[0].surface, 'mac-client');
   assert.equal((await manager.poll(started.id)).status, 'waiting_scan');
   assert.equal((await manager.poll(started.id)).status, 'scanned');
   const done = await manager.poll(started.id);
   assert.equal(done.status, 'confirmed');
   assert.equal(done.account.id, 'acc_client');
+  assert.ok(manager.diagnostics(10).some((e) => e.event === 'poll' && e.description === 'scanned'));
+  assert.ok(!JSON.stringify(manager.diagnostics(20)).includes('client-session-secret'));
+  assert.ok(!JSON.stringify(manager.diagnostics(20)).includes('client-token'));
   assert.equal(saved.accountId, '');
   assert.match(saved.cookieHeader, /sessionid=client-session-secret/);
   assert.ok(logs.join('\n').includes('channel=client'));
@@ -373,13 +423,16 @@ test('扫码登录管理器：Mac 客户端通道手机号验证码登录（send
   const fakeFetch = async (url, init = {}) => {
     const href = String(url);
     calls.push({ href, method: init.method || 'GET', headers: init.headers || {}, body: init.body });
-    if (href.startsWith('https://www.doubao.com/chat/login')) {
+    if (href.startsWith('https://www.doubao.com/client-login-modal')) {
       return jsonResponse({}, { setCookies: ['ttwid=sms-ttwid; Path=/; HttpOnly'] });
     }
-    if (href.startsWith('https://www.doubao.com/passport/safe/csrf_token/')) {
+    if (href.includes('/passport/safe/csrf_token/')) {
       return jsonResponse({ data: { passport_csrf_token: 'sms-csrf' }, message: 'success' }, { setCookies: ['passport_csrf_token=sms-csrf; Path=/'] });
     }
-    if (href.startsWith('https://accounts.doubao.com/passport/anonymity_user/biz_auth/')) {
+    if (href.startsWith('https://accounts.doubao.com/passport/web/auth/get_oauth_token/')) {
+      return jsonResponse({ data: { access_token: 'sms-oauth' }, message: 'success' });
+    }
+    if (href.startsWith('https://www.doubao.com/passport/anonymity_user/biz_auth/')) {
       assert.equal(init.method, 'POST');
       return jsonResponse({ data: { access_token: 'sms-anon' }, message: 'success' }, { setCookies: [
         'user_token=sms-user-token; Path=/; HttpOnly',
@@ -428,7 +481,7 @@ test('扫码登录管理器：Mac 客户端通道手机号验证码登录（send
   };
   const logs = [];
   const logger = { info: (m) => logs.push(String(m)), warn: (m) => logs.push(String(m)), error: (m) => logs.push(String(m)) };
-  const manager = createQrLoginManager({
+  const manager = createQrLoginManager({ deviceRegistrar: fakeDeviceRegistrar(),
     fetchImpl: fakeFetch,
     signer: fakeSigner(),
     logger,

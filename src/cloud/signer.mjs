@@ -5,13 +5,15 @@ import { JSDOM } from 'jsdom';
 import fs from 'node:fs';
 import { ensureBdmsSdk } from './sdk.mjs';
 
-export const WINDOWS_PC_VERSION = '2.40.20';
-export const MAC_PC_VERSION = '2.41.14';
+export const WINDOWS_PC_VERSION = '2.41.16';
+export const MAC_PC_VERSION = '2.42.12';
 export const WINDOWS_CHROMIUM_VERSION = '147.0.7727.149';
 export const MAC_CHROMIUM_VERSION = '147.0.7727.149';
-// 2026-12-21 官方 Mac 2.41.14 实际页面日志（chrome://doubao-chat/chat）：
-// UA 采用 Chrome/147.0.0.0 的 reduced major 形态，SamanthaDoubao/2.41.14；
-// 协议 query 里的 chromium_version 仍是完整内核版本 147.0.7727.149。
+// 2026-12-26 基线对齐已升级客户端：
+//   - Mac 2.42.12（bundle com.bot.pc.doubao，lark 8.13.0，内置 worklet/entry-main=3.51.3）；
+//   - Windows 2.41.16（lark 8.12.0，内置 entry-main=3.50.7）；Chromium 均仍为 147.0.7727.149；
+// UA 仍为 Chrome/147.0.0.0 reduced major 形态 + SamanthaDoubao/<pcVersion>。
+// 验证等级见 client-versions.mjs 基线（resource-inspected，待真机实发验收后再升 live-verified）。
 export const DEFAULT_UA =
   `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 SamanthaDoubao/${WINDOWS_PC_VERSION}`;
 export const MAC_UA =
@@ -20,18 +22,29 @@ export const CLIENT_VERSION_DEFAULTS = Object.freeze({
   mac: Object.freeze({
     pcVersion: MAC_PC_VERSION,
     chromiumVersion: MAC_CHROMIUM_VERSION,
-    runtimeVersion: '3.50.7',
+    runtimeVersion: '3.51.3',
     channel: 'mac_official',
     userAgent: MAC_UA,
   }),
   windows: Object.freeze({
     pcVersion: WINDOWS_PC_VERSION,
     chromiumVersion: WINDOWS_CHROMIUM_VERSION,
-    runtimeVersion: '3.50.3',
+    runtimeVersion: '3.50.7',
     channel: 'win',
     userAgent: DEFAULT_UA,
   }),
 });
+
+/** 按 surface / 版本号生成 Samantha 桌面客户端 UA（Chrome 使用 reduced major 形态）。 */
+export function samanthaUserAgentFor(surface, { pcVersion, chromiumVersion } = {}) {
+  const isMac = surface === 'mac-client';
+  const defaults = isMac ? CLIENT_VERSION_DEFAULTS.mac : CLIENT_VERSION_DEFAULTS.windows;
+  const pc = String(pcVersion || defaults.pcVersion || '').trim();
+  const chromium = String(chromiumVersion || defaults.chromiumVersion || '').trim();
+  const major = (chromium.match(/^(\d+)/) || [])[1] || '147';
+  const platform = isMac ? 'Macintosh; Intel Mac OS X 10_15_7' : 'Windows NT 10.0; Win64; x64';
+  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36 SamanthaDoubao/${pc}`;
+}
 
 // 和 chat.js 里调用 window.bdms.init 的参数保持一致（pageId/paths/ic/ddrt 是页面里的真实值）
 export const BDMS_INIT = {
@@ -125,7 +138,7 @@ export async function createSigner(options = {}) {
   const factory = w.eval('(function(__webpack_module, __webpack_exports__, __webpack_require__){' + body + '})');
   factory({}, {}, (id) => (id === 'KYu' ? fakeProcess : {}));
   if (!w.bdms || typeof w.bdms.init !== 'function') throw new Error('bdms-sdk: window.bdms.init not found after load');
-  w.bdms.init(BDMS_INIT);
+  w.bdms.init(options.bdmsInit || BDMS_INIT);
 
   async function sign(pathAndQuery, init = {}) {
     const before = calls.length;

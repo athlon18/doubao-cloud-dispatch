@@ -1,16 +1,19 @@
 // 读取豆包账号的订阅、额度与每日签到状态（仅后台显式刷新时调用，不自动轮询）。
 // 请求身份必须来自账号扫码绑定的客户端身份，禁止内置假设备/旧版本号。
+import crypto from 'node:crypto';
 import { buildAccountMetadataHeaders, buildAccountMetadataQuery, resolveAccountRequestContext } from './account-request.mjs';
+import { createSigner } from './signer.mjs';
 // 额度摘要：/alice/commerce/sale/subscription/quota/summary/
 // 额度总数与分项：/alice/commerce/sale/subscription/quota_balance/detail/
 // 每日签到：/alice/ug/campaign/v3/detail/ 与 /alice/ug/campaign/landing/checkin
 const QUOTA_PATH = '/alice/commerce/sale/subscription/quota/summary/';
 const BALANCE_PATH = '/alice/commerce/sale/subscription/quota_balance/detail/';
 const CHECKIN_DETAIL_PATH = '/alice/ug/campaign/v3/detail/';
-const CHECKIN_CLAIM_PATH = '/alice/ug/campaign/landing/checkin';
+const CHECKIN_LANDING_PATH = '/alice/ug/campaign/landing/get';
 const CAMPAIGN_GROUP = 'pc_incentive_task_mvp_v3';
+const CAMPAIGN_AID = '1044603'; // 豆包工作桌面端活动业务线；497858 是另一条产品线，会返回 campaign not found
 const LOGIN_INVALID = 710012001;
-const NO_ACTIVITY = 710010702;
+const CLAIM_SYSTEM_ERROR = 710010702; // 上游系统错误码（风控/签名校验失败等）；不是「无活动」
 
 function num(v, fallback = 0) {
   const n = Number(v);
@@ -210,7 +213,11 @@ export function parseCheckinDetail(payload) {
   }
   const data = payload?.data && typeof payload.data === 'object' ? payload.data : {};
   const tasks = Array.isArray(data.tasks) ? data.tasks : [];
-  const task = tasks.find((t) => t?.task_kind === 'daily_signin');
+  const task = tasks.find((t) => t && (
+    t.task_kind === 'daily_signin'
+    || t.campaign_code === 'daily_signin'
+    || /daily_signin/i.test(String(t.task_kind || ''))
+  ));
   if (!task) {
     const kinds = [...new Set(tasks.map((t) => t?.task_kind).filter(Boolean))];
     return { ok: false, noTask: true, error: '该账号没有「每日签到」任务（工作版/飞书企业账号可能没有）', taskKinds: kinds };
@@ -229,6 +236,103 @@ export function parseCheckinDetail(payload) {
   };
 }
 
+/** 解析 landing/get 里的「立即签到」卡片：只有卡片和签到按钮同时存在才算今日可领。 */
+export function parseLandingCheckinCard(payload) {
+  const code = Number(payload?.code);
+  if (!Number.isFinite(code) || code !== 0) {
+    return { ok: false, code: Number.isFinite(code) ? code : null, hasCard: false, claimable: false, buttonLabel: '' };
+  }
+  const cards = Array.isArray(payload?.data?.landing_cards) ? payload.data.landing_cards : [];
+  const card = cards.find((c) => c && (
+    c.card_code === 'daily_signin' || c.task_code === 'daily_signin' || /daily_signin/i.test(String(c.card_code || c.task_code || ''))
+  ));
+  if (!card) return { ok: true, hasCard: false, claimable: false, buttonLabel: '' };
+  const buttons = Array.isArray(card.buttons) ? card.buttons : [];
+  const button = buttons.find((b) => b && (b.button_id === 'checkin' || /立即签到/.test(String(b.content || ''))));
+  return {
+    ok: true,
+    hasCard: true,
+    claimable: Boolean(button),
+    buttonLabel: button ? String(button.content || '立即签到') : '',
+  };
+}
+
+const CHECKIN_PATH = '/alice/ug/campaign/landing/checkin';
+
+/**
+ * 纯 HTTP 脱机签到：不启动浏览器、不连客户端。用 DCD 现有 bdms 签名器生成 a_bogus，
+ * 按桌面客户端活动页的真实请求体 { scene: campaign_group_code } 提交。
+ * 请求体里的 biz_params / AgwCommonParam 在页面调用 DailyCheckIn 时并未传入，
+ * JSON 序列化后只有 scene；AgwCommonParam 只用于其他活动接口。
+ */
+export async function claimCheckinOffline({ account, cookieHeader, identity, env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 15000, baseUrl = 'https://www.doubao.com' } = {}) {
+  if (typeof fetchImpl !== 'function') return { ok: false, error: 'fetch is not available' };
+  let http;
+  try {
+    http = metadataHttp({
+      account, cookieHeader, identity, env,
+      referer: 'https://www.doubao.com/pc/agent-explore',
+      origin: 'https://www.doubao.com',
+    });
+  } catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 200) }; }
+  if (http.error) return { ok: false, error: http.error };
+  const params = new URLSearchParams(http.query);
+  if (!params.get('web_tab_id')) {
+    params.set('web_tab_id', String(account?.identity?.webTabId || identity?.webTabId || crypto.randomUUID()));
+  }
+  const query = params.toString();
+  const body = JSON.stringify({ scene: CAMPAIGN_GROUP });
+  const platform = String(account?.identity?.platform || identity?.platform || '').toLowerCase().startsWith('mac') ? 'mac' : 'windows';
+  let signer;
+  try {
+    signer = await createSigner({ platform, ua: http.headers['user-agent'] });
+    const signed = await signer.sign(CHECKIN_PATH + '?' + query, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    const target = /^https?:\/\//.test(signed.url)
+      ? signed.url
+      : String(baseUrl).replace(/\/$/, '') + signed.url;
+    const resp = await fetchImpl(target, {
+      method: 'POST',
+      headers: { ...http.headers, ...signed.headers, cookie: http.cookieHeader },
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await resp.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* handled below */ }
+    if (!resp.ok) return { ok: false, error: `checkin upstream HTTP ${resp.status}` };
+    if (!json || typeof json !== 'object') return { ok: false, error: 'invalid checkin response' };
+    const code = Number(json.code ?? json.status_code);
+    if (Number.isFinite(code) && code !== 0) {
+      if (code === LOGIN_INVALID) {
+        return { ok: false, code, authInvalid: true, error: String(json.msg || json.message || '豆包登录态已失效（Cookie 过期）').slice(0, 120) };
+      }
+      if (code === CLAIM_SYSTEM_ERROR) {
+        return { ok: false, code, claimRejected: true, error: '签到提交被上游拒绝（710010702）' };
+      }
+      return { ok: false, code: Number.isFinite(code) ? code : null, error: String(json.msg || json.message || '签到失败').slice(0, 160) };
+    }
+    const data = json.data && typeof json.data === 'object' ? json.data : {};
+    if (data.checked_in !== true) return { ok: false, state: 'failed', error: '签到接口未返回 checked_in' };
+    return {
+      ok: true,
+      state: data.idempotent === true ? 'already' : 'signed',
+      checkedInToday: true,
+      idempotent: data.idempotent === true,
+      rewardAmount: num(data.reward_amount),
+      checkinDate: data.checkin_date ? String(data.checkin_date) : null,
+      continuousDays: num(data.continuous_days) || null,
+    };
+  } catch (err) {
+    return { ok: false, state: 'failed', error: String(err?.name === 'TimeoutError' ? '签到请求超时' : (err?.message || err || '签到失败')).slice(0, 200) };
+  } finally {
+    try { signer?.close(); } catch { /* ignore */ }
+  }
+}
+
 async function postDoubao({ baseUrl, path, query, body, headers, fetchImpl, timeoutMs }) {
   const url = String(baseUrl).replace(/\/$/, '') + path + (query ? `?${query}` : '');
   const resp = await fetchImpl(url, {
@@ -243,11 +347,23 @@ async function postDoubao({ baseUrl, path, query, body, headers, fetchImpl, time
   return { resp, json };
 }
 
-function metadataHttp({ account, cookieHeader, identity, env = process.env, referer, origin } = {}) {
+function metadataHttp({ account, cookieHeader, identity, env = process.env, referer, origin, campaign = false } = {}) {
   const ctx = resolveAccountRequestContext({ account, cookieHeader, identity, env });
   if (!ctx.cookieHeader) return { error: 'missing account cookie' };
   if (!ctx.identity) return { error: 'missing account identity' };
-  const { query } = buildAccountMetadataQuery({ account, cookieHeader, identity, env });
+  const built = buildAccountMetadataQuery({ account, cookieHeader, identity, env });
+  let query = built.query;
+  if (campaign) {
+    // 签到活动属于豆包工作桌面端（aid=1044603）；且活动页请求必须带本次 web_tab_id，
+    // 缺它或缺 device_id 时详情报 campaign not found，会被误判成「无活动」。
+    const params = new URLSearchParams(query);
+    params.set('aid', CAMPAIGN_AID);
+    params.set('real_aid', CAMPAIGN_AID);
+    params.set('doubao_device_platform', 'desktop');
+    params.set('web_platform', 'desktop');
+    if (!params.get('web_tab_id')) params.set('web_tab_id', crypto.randomUUID());
+    query = params.toString();
+  }
   const { headers } = buildAccountMetadataHeaders({
     account, cookieHeader, identity, env,
     accept: 'application/json, text/plain, */*',
@@ -329,7 +445,7 @@ export function summarizeQuotaForRouting(quota, nowMs = Date.now()) {
 export async function fetchDailyCheckin({ account, cookieHeader, identity, env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 15000, baseUrl = 'https://www.doubao.com' } = {}) {
   if (typeof fetchImpl !== 'function') return { ok: false, error: 'fetch is not available' };
   let http;
-  try { http = metadataHttp({ account, cookieHeader, identity, env, referer: 'https://www.doubao.com/chat/' }); }
+  try { http = metadataHttp({ account, cookieHeader, identity, env, referer: 'https://www.doubao.com/pc/agent-explore', campaign: true }); }
   catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 200) }; }
   if (http.error) return { ok: false, error: http.error };
   try {
@@ -340,7 +456,32 @@ export async function fetchDailyCheckin({ account, cookieHeader, identity, env =
     });
     if (!resp.ok) return { ok: false, error: `checkin upstream HTTP ${resp.status}` };
     if (!json || typeof json !== 'object') return { ok: false, error: 'invalid checkin response' };
-    return parseCheckinDetail(json);
+    const status = parseCheckinDetail(json);
+    if (!status.ok) return status;
+    if (status.checkedInToday) {
+      return { ...status, claimable: false, cardPresent: false, buttonLabel: '', eligibility: 'checked' };
+    }
+    // 只读判断今天到底有没有「立即签到」按钮：detail 有任务不等于今天可领。
+    try {
+      const landing = await postDoubao({
+        baseUrl, path: CHECKIN_LANDING_PATH, query: http.query,
+        body: { scene: CAMPAIGN_GROUP, target_card_group_id: '' },
+        headers: http.headers, fetchImpl, timeoutMs,
+      });
+      if (!landing.resp.ok || !landing.json || typeof landing.json !== 'object') {
+        return { ...status, claimable: null, cardPresent: false, buttonLabel: '', eligibility: 'unknown', landingError: `landing HTTP ${landing.resp.status}` };
+      }
+      const card = parseLandingCheckinCard(landing.json);
+      return {
+        ...status,
+        claimable: card.ok ? card.claimable === true : null,
+        cardPresent: card.hasCard === true,
+        buttonLabel: card.buttonLabel || '',
+        eligibility: card.ok ? (card.claimable ? 'claimable_desktop' : 'unavailable') : 'unknown',
+      };
+    } catch (err) {
+      return { ...status, claimable: null, cardPresent: false, buttonLabel: '', eligibility: 'unknown', landingError: String(err?.message || err).slice(0, 120) };
+    }
   } catch (err) {
     const msg = String(err?.name === 'TimeoutError' ? 'checkin request timed out' : (err?.message || err || 'checkin request failed'));
     return { ok: false, error: msg.slice(0, 200) };
@@ -348,37 +489,50 @@ export async function fetchDailyCheckin({ account, cookieHeader, identity, env =
 }
 
 /**
- * 执行每日签到（写操作）。仅在后台用户明确点击「立即签到」并确认后调用。
- * 已签到会直接返回 state:'already'，不会重复领取。
+ * 读取每日签到状态并自动领取：
+ * - 先只读查询 detail + landing；已签到直接返回 already，暂不可领返回 unavailable；
+ * - 可签时只用纯 HTTP 脱机签名提交（DCD bdms SDK 生成 a_bogus，不启动浏览器、不连客户端）；
+ * - 可通过 offlineClaimImpl 注入替身（测试）；传 null 可禁用脱机驱动。
  */
-export async function claimDailyCheckin({ account, cookieHeader, identity, env = process.env, fetchImpl = globalThis.fetch, timeoutMs = 15000, baseUrl = 'https://www.doubao.com' } = {}) {
+export async function claimDailyCheckin({
+  account, cookieHeader, identity, env = process.env,
+  fetchImpl = globalThis.fetch, timeoutMs = 15000, baseUrl = 'https://www.doubao.com',
+  offlineClaimImpl = claimCheckinOffline,
+} = {}) {
   const status = await fetchDailyCheckin({ account, cookieHeader, identity, env, fetchImpl, timeoutMs, baseUrl });
   if (!status.ok) return status;
   if (status.checkedInToday) return { ok: true, state: 'already', ...status };
-  let http;
-  try { http = metadataHttp({ account, cookieHeader, identity, env, referer: 'https://www.doubao.com/chat/' }); }
-  catch (err) { return { ok: false, error: String(err?.message || err).slice(0, 200) }; }
-  if (http.error) return { ok: false, error: http.error };
-  try {
-    const { resp, json } = await postDoubao({
-      baseUrl, path: CHECKIN_CLAIM_PATH, query: http.query,
-      body: { scene: CAMPAIGN_GROUP },
-      headers: http.headers, fetchImpl, timeoutMs,
-    });
-    if (!resp.ok) return { ok: false, error: `checkin claim HTTP ${resp.status}` };
-    if (!json || typeof json !== 'object') return { ok: false, error: 'invalid checkin claim response' };
-    const code = Number(json.code);
-    if (code === LOGIN_INVALID) return { ok: false, code, authInvalid: true, error: '豆包登录态已失效（Cookie 过期）' };
-    if (code === NO_ACTIVITY) return { ok: false, code, noTask: true, error: '该账号当前没有可领取的签到活动' };
-    if (Number.isFinite(code) && code !== 0) {
-      return { ok: false, code, error: `签到返回异常 ${code}: ${String(json.msg || json.message || '').slice(0, 120)}` };
-    }
-    const d = json.data && typeof json.data === 'object' ? json.data : {};
-    if (d.idempotent === true) return { ok: true, state: 'already', ...status };
-    const rewardAmount = num(d.reward_amount) || status.rewardAmount;
-    return { ok: true, state: 'signed', rewardAmount, checkedInToday: true };
-  } catch (err) {
-    const msg = String(err?.name === 'TimeoutError' ? 'checkin claim request timed out' : (err?.message || err || 'checkin claim failed'));
-    return { ok: false, error: msg.slice(0, 200) };
+  if (status.claimable === false) {
+    return {
+      ok: false, state: 'unavailable', checkedInToday: false,
+      claimable: false, eligibility: 'unavailable',
+      error: '今日没有可领取的签到按钮（活动未开放或暂不可领）',
+    };
   }
+  if (typeof offlineClaimImpl !== 'function') {
+    return { ok: false, state: 'driver_unavailable', error: '脱机签到驱动未启用，无法自动领取；今日状态已保留' };
+  }
+  let offline;
+  try {
+    offline = await offlineClaimImpl({ account, cookieHeader, identity, env, fetchImpl, timeoutMs, baseUrl });
+  } catch (err) {
+    return { ok: false, error: `脱机签到异常: ${String(err?.message || err).slice(0, 160)}` };
+  }
+  if (!offline || typeof offline !== 'object') {
+    return { ok: false, state: 'failed', error: '脱机签到返回无效结果' };
+  }
+  if (offline.ok === true) {
+    if (offline.state === 'already') {
+      return { ok: true, state: 'already', ...status, checkedInToday: true, rewardAmount: offline.rewardAmount ?? status.rewardAmount ?? null };
+    }
+    const rewardAmount = num(offline.rewardAmount) || status.rewardAmount;
+    return { ok: true, state: 'signed', rewardAmount, checkedInToday: true, offline: true, checkinDate: offline.checkinDate || null, continuousDays: offline.continuousDays || null };
+  }
+  if (offline.authInvalid === true) {
+    return { ok: false, code: offline.code ?? LOGIN_INVALID, authInvalid: true, error: String(offline.error || '豆包登录态已失效（Cookie 过期）').slice(0, 160) };
+  }
+  if (offline.claimRejected === true) {
+    return { ok: false, code: offline.code ?? CLAIM_SYSTEM_ERROR, claimRejected: true, error: String(offline.error || '签到提交被上游拒绝').slice(0, 160) };
+  }
+  return { ok: false, code: offline.code, state: offline.state || 'failed', error: String(offline.error || '脱机签到失败').slice(0, 160) };
 }

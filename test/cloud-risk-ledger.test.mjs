@@ -8,7 +8,7 @@ import { createGatewayServer } from '../src/gateway/server.mjs';
 import { createAccountPoolChat, createAccountStats } from '../src/gateway/account-pool.mjs';
 import {
   recordRiskFailure, getRiskPolicy, saveRiskPolicy, getRiskOverview,
-  getAccountBlock, getChannelBlock, clearRiskBlocks,
+  getAccountBlock, getChannelBlock, clearRiskBlocks, isProfileBlocked,
 } from '../src/cloud/failover.mjs';
 import { riskImportLegacyJson, riskListBlocks, riskListEvents } from '../src/cloud/risk-ledger.mjs';
 
@@ -18,17 +18,18 @@ function cls(code, extra = {}) {
   return { rateLimited: true, verification: false, kind: 'rate_limit', code, subtype: 'semantic_reasoning', verifyScene: 'doubao_message_web', message: `error ${code}`, ...extra };
 }
 
-test('风控台账：SQLite 持久化动态策略与通道级冷却，策略可在线修改并跨实例生效', () => {
+test('风控台账：SQLite 持久化策略，默认 710022004 只冷却当前账号的当前通道线路、不整号熔断', () => {
   const dir = tmpDir();
   const file = path.join(dir, 'risk.sqlite3');
   const policy = getRiskPolicy(file);
-  assert.equal(policy.codeScopes['710022004'], 'channel');
-  const updated = saveRiskPolicy({ channelCooldownBaseMs: 45678, maxConcurrentPerChannel: 1, channelMinIntervalMs: 250 }, { file });
-  assert.equal(updated.channelCooldownBaseMs, 45678);
+  assert.equal(policy.codeScopes['710022004'], 'profile');
+  assert.equal(policy.sharedFailureThreshold, 1);
+  const updated = saveRiskPolicy({ accountCooldownBaseMs: 45678, maxConcurrentPerChannel: 1, channelMinIntervalMs: 250 }, { file });
+  assert.equal(updated.accountCooldownBaseMs, 45678);
   assert.equal(updated.maxConcurrentPerChannel, 1);
   assert.equal(updated.channelMinIntervalMs, 250);
   // 新连接重新读取仍一致
-  assert.equal(getRiskPolicy(file).channelCooldownBaseMs, 45678);
+  assert.equal(getRiskPolicy(file).accountCooldownBaseMs, 45678);
   assert.throws(() => saveRiskPolicy({ codeScopes: { '710022004': 'bogus' } }, { file }), /invalid code scope/);
   assert.throws(() => saveRiskPolicy({ maxConcurrentPerChannel: 0 }, { file }), /maxConcurrentPerChannel/);
 
@@ -36,12 +37,15 @@ test('风控台账：SQLite 持久化动态策略与通道级冷却，策略可�
     file, now: 500000, accountId: 'acc_a', profile: 'mac', channel: 'mac:samantha', cls: cls(710022004),
     latencyMs: 395, responseBytes: 214, endpoint: '/samantha/chat/completion', transport: 'samantha', message: 'shout secret sessionid=abc 710022004',
   });
-  assert.equal(res.scope, 'channel');
-  assert.equal(res.block.key, 'channel:mac:samantha');
+  assert.equal(res.scope, 'profile');
+  assert.equal(res.block.key, 'acc_a:mac');
   assert.equal(res.block.blockedUntil, 500000 + 45678);
+  // 线路冷却：账号本身不挂起，仍可用其它通道；通道级也没熔断。
   assert.equal(getAccountBlock('acc_a', { file, now: 500001 }), null);
-  assert.equal(getChannelBlock('mac:samantha', { file, now: 500001 }).code, 710022004);
-  assert.equal(getChannelBlock('ios:mobile-offline', { file, now: 500001 }), null);
+  assert.equal(getChannelBlock('mac:samantha', { file, now: 500001 }), null);
+  assert.equal(isProfileBlocked('mac', { file, now: 500001, accountId: 'acc_a' }).code, 710022004);
+  assert.equal(isProfileBlocked('ios', { file, now: 500001, accountId: 'acc_a' }), null);
+  assert.equal(isProfileBlocked('mac', { file, now: 500001, accountId: 'acc_b' }), null);
   const events = riskListEvents(file, { limit: 10 });
   assert.equal(events.length, 1);
   assert.equal(events[0].latencyMs, 395);
@@ -50,15 +54,16 @@ test('风控台账：SQLite 持久化动态策略与通道级冷却，策略可�
   assert.match(events[0].channel, /^mac:samantha$/);
   assert.equal(events[0].message.includes('sessionid=abc'), false);
 
-  // 动态把 710022004 改成账号作用域后，按账号冷却
-  saveRiskPolicy({ codeScopes: { '710022004': 'account' } }, { file });
+  // 显式把策略改成通道作用域时才封通道，默认不会连坐其它账号。
+  saveRiskPolicy({ codeScopes: { '710022004': 'channel' } }, { file });
   const res2 = recordRiskFailure({ file, now: 600000, accountId: 'acc_b', profile: 'mac', channel: 'mac:samantha', cls: cls(710022004) });
-  assert.equal(res2.scope, 'account');
-  assert.equal(res2.block.key, 'acc_b:*');
-  assert.equal(getAccountBlock('acc_b', { file, now: 600001 }).code, 710022004);
+  assert.equal(res2.scope, 'channel');
+  assert.equal(res2.block.key, 'channel:mac:samantha');
+  assert.equal(getChannelBlock('mac:samantha', { file, now: 600001 }).code, 710022004);
+  assert.equal(getAccountBlock('acc_b', { file, now: 600001 }), null);
 });
 
-test('风控台账：account 作用域短时多账号同码失败自动升级通道熔断，并撤销误伤账号冷却', () => {
+test('风控台账：默认关闭跨账号通道升级，多账号同码失败各自只冷却自己的账号', () => {
   const dir = tmpDir();
   const file = path.join(dir, 'risk.sqlite3');
   const now = 2_000_000;
@@ -67,14 +72,11 @@ test('风控台账：account 作用域短时多账号同码失败自动升级通
   assert.equal(first.escalated, false);
   assert.ok(getAccountBlock('acc_1', { file, now: now + 1 }));
   const second = recordRiskFailure({ file, now: now + 800, accountId: 'acc_2', profile: 'mac', channel: 'mac:samantha', cls: cls(710022002) });
-  assert.equal(second.scope, 'channel');
-  assert.equal(second.escalated, true);
-  assert.equal(second.distinctAccounts, 2);
-  assert.equal(getAccountBlock('acc_1', { file, now: now + 1000 }), null);
-  assert.equal(getAccountBlock('acc_2', { file, now: now + 1000 }), null);
-  const ch = getChannelBlock('mac:samantha', { file, now: now + 1000 });
-  assert.equal(ch.code, 710022002);
-  assert.equal(ch.scope, 'channel');
+  assert.equal(second.scope, 'account');
+  assert.equal(second.escalated, false);
+  assert.ok(getAccountBlock('acc_1', { file, now: now + 1000 }));
+  assert.ok(getAccountBlock('acc_2', { file, now: now + 1000 }));
+  assert.equal(getChannelBlock('mac:samantha', { file, now: now + 1000 }), null);
 });
 
 test('风控台账：旧 rate-limit.json 迁移保留人工验证、丢弃旧的 710022004 整号瞬态冷却', () => {
@@ -185,8 +187,10 @@ test('管理后台 HTTP：/risk 读取、动态策略保存与清除熔断', asy
     recordRiskFailure({ file: store.paths.rateLimit, accountId: 'acc_ui', profile: 'mac', channel: 'mac:samantha', cls: cls(710022004), latencyMs: 380, responseBytes: 210 });
     let r = await api('/api/admin/risk');
     assert.equal(r.res.status, 200);
-    assert.equal(r.data.policy.codeScopes['710022004'], 'channel');
-    assert.equal(r.data.summary.activeChannelBlocks, 1);
+    assert.equal(r.data.policy.codeScopes['710022004'], 'profile');
+    assert.equal(r.data.summary.activeChannelBlocks, 0);
+    assert.equal(r.data.summary.activeAccountBlocks, 0);
+    assert.equal(r.data.summary.activeRouteBlocks, 1);
     assert.equal(r.data.channels.some((c) => c.channel === 'mac:samantha' && c.lastResponseBytes === 210), true);
     assert.equal(r.data.events.length >= 1, true);
 
@@ -195,7 +199,7 @@ test('管理后台 HTTP：/risk 读取、动态策略保存与清除熔断', asy
     assert.equal(r.data.policy.channelCooldownBaseMs, 180000);
     assert.equal(r.data.policy.maxConcurrentPerChannel, 1);
 
-    r = await api('/api/admin/risk/clear', { method: 'POST', body: { scope: 'channel' } });
+    r = await api('/api/admin/risk/clear', { method: 'POST', body: { scope: 'profile' } });
     assert.equal(r.res.status, 200);
     assert.equal(r.data.cleared, 1);
     assert.equal(clearRiskBlocks({ file: store.paths.rateLimit, all: true }), 0);

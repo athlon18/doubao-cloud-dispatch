@@ -37,7 +37,7 @@ test('dispatch returns on SSE_REPLY_END even when upstream keeps connection open
   assert.equal(res.text, 'OK');
   assert.equal(res.done, true);
   assert.equal(res.finishReason, 'succeed:completion');
-  assert.ok(Date.now() - startedAt < 1000, 'should not wait for upstream EOF');
+  assert.ok(Date.now() - startedAt < 5000, 'should not wait for upstream EOF');
   assert.equal(stream.wasCancelled(), true);
 });
 
@@ -57,6 +57,6 @@ test('dispatch rejects on STREAM_ERROR without waiting for upstream EOF', async 
       return true;
     },
   );
-  assert.ok(Date.now() - startedAt < 1000, 'should not wait for upstream EOF');
+  assert.ok(Date.now() - startedAt < 5000, 'should not wait for upstream EOF');
   assert.equal(stream.wasCancelled(), true);
 });

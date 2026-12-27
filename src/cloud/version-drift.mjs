@@ -1,6 +1,8 @@
-// 客户端版本/身份漂移检测：对比账号持久身份与当前对齐基线、热更新 runtime_version。
+// 客户端版本/身份漂移检测：对比账号持久身份与当前对齐基线、热更新 runtime_version，
+// 同时汇总四端客户端版本画像（macOS / Windows / Android / iOS）的 client 级漂移。
 import { CLIENT_SURFACES } from './identity.mjs';
 import { resolveSamanthaRuntimeVersionInfo, readSamanthaVersionProfile } from './samantha-runtime.mjs';
+import { getClientVersionOverview } from './client-versions.mjs';
 
 function uaVersion(ua) {
   const m = String(ua || '').match(/SamanthaDoubao\/([0-9.]+)/);
@@ -14,9 +16,10 @@ function uaChromeVersion(ua) {
 
 /**
  * @param {{accounts?: Array<{id?:string,label?:string,identity?:object}>, env?: object}} input
- * @returns {{ok:boolean, runtime:{version:string,source:string,path?:string}, accountsChecked:number, drifts:Array<object>}}
+ * @returns {{ok:boolean, runtime:{version:string,source:string,path?:string}, accountsChecked:number, drifts:Array<object>, clientVersions:object}}
  */
 export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
+  const publicRuntime = (r) => ({ version: r.version, source: r.source });
   const resolvedRuntime = resolveSamanthaRuntimeVersionInfo({ env, surface: 'mac-client' });
   const runtimesBySurface = {
     'mac-client': resolvedRuntime,
@@ -26,17 +29,21 @@ export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
     'mac-client': readSamanthaVersionProfile(env, Date.now(), { surface: 'mac-client' }),
     'windows-client': readSamanthaVersionProfile(env, Date.now(), { surface: 'windows-client' }),
   };
-  const drifts = [];
+  const clientVersions = getClientVersionOverview({ env });
+  const snapshotsBySurface = Object.fromEntries(clientVersions.surfaces.map((s) => [s.surface, s]));
+  const drifts = clientVersions.drifts.map((d) => ({ ...d }));
   let accountsChecked = 0;
 
-  const add = (account, surface, field, expected, actual) => {
+  const add = (account, surface, field, expected, actual, severity = 'medium') => {
     drifts.push({
+      scope: 'account',
       accountId: account.id || '',
       label: account.label || '',
       surface,
       field,
       expected,
       actual,
+      severity,
     });
   };
 
@@ -45,7 +52,25 @@ export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
     if (!identity) continue;
     const surface = String(identity.surface || '');
     const meta = CLIENT_SURFACES[surface];
-    if (!meta) continue;
+    if (!meta) {
+      const mobileSurface = surface === 'ipados' ? 'ios' : surface;
+      const snapshot = snapshotsBySurface[mobileSurface];
+      if (!snapshot || !['ios', 'android'].includes(mobileSurface)) continue;
+      accountsChecked += 1;
+      const idAppVersion = String(identity.appVersion || identity.versionName || '').trim();
+      if (idAppVersion && idAppVersion !== snapshot.appVersion) {
+        add(account, surface, 'appVersion', snapshot.appVersion, idAppVersion, 'high');
+      }
+      const idVersionCode = String(identity.versionCode || '').trim();
+      if (idVersionCode && snapshot.versionCode && idVersionCode !== snapshot.versionCode) {
+        add(account, surface, 'versionCode', snapshot.versionCode, idVersionCode, 'high');
+      }
+      const idSigner = String(identity.signerVersion || identity.graceVersion || '').trim();
+      if (idSigner && snapshot.signerVersion && idSigner !== snapshot.signerVersion) {
+        add(account, surface, 'signerVersion', snapshot.signerVersion, idSigner, 'high');
+      }
+      continue;
+    }
     accountsChecked += 1;
     const accountRuntime = runtimesBySurface[surface] || resolveSamanthaRuntimeVersionInfo({ env, identity, surface });
     const hotProfile = profilesBySurface[surface] || null;
@@ -76,9 +101,13 @@ export function detectVersionDrift({ accounts = [], env = process.env } = {}) {
 
   return {
     ok: drifts.length === 0,
-    runtime: resolvedRuntime,
-    runtimes: runtimesBySurface,
+    runtime: publicRuntime(resolvedRuntime),
+    runtimes: {
+      'mac-client': publicRuntime(runtimesBySurface['mac-client']),
+      'windows-client': publicRuntime(runtimesBySurface['windows-client']),
+    },
     accountsChecked,
     drifts,
+    clientVersions,
   };
 }

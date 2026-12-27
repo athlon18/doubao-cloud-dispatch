@@ -532,7 +532,7 @@ export async function dispatchMobileOffline(profile, {
       messageIndex: st.messageIndex,
       assistantMessageIndex: st.assistantMessageIndex,
       lastMessageIndex: st.lastMessageIndex,
-      text: st.text.trim(),
+      text: st.text.trim() || st.brief || '',
       brief: st.brief,
       toolCalls: st.toolCalls,
       finishReason: st.finishReason,

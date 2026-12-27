@@ -116,7 +116,7 @@ test('buildQuery: 桌面端 query 参数', () => {
   assert.equal(q.doubao_device_platform, 'desktop');
   assert.equal(q.device_id, 'client-device-id');
   assert.equal(q.fp, 'verify_client-device-id');
-  assert.equal(q.pc_version, '2.40.20');
+  assert.equal(q.pc_version, '2.41.16');
   assert.equal(q.version_code, '20800');
   assert.equal(q.tz_name, 'Asia/Shanghai');
   assert.match(q.web_tab_id, /^[0-9a-f-]{36}$/);
@@ -138,9 +138,9 @@ test('buildQuery: 豆包 2 macOS Worklet profile 参数', () => {
   assert.equal(q.iid, 'client-iid-demo');
   assert.equal(q.channel, 'mac_official');
   assert.equal(q.runtime, 'web');
-  assert.equal(q.runtime_version, '3.50.7');
-  assert.equal(q.pc_version, '2.41.14');
-  assert.equal(q.doubao_pc_version, '2.41.14');
+  assert.equal(q.runtime_version, '3.51.3');
+  assert.equal(q.pc_version, '2.42.12');
+  assert.equal(q.doubao_pc_version, '2.42.12');
   assert.equal(q.chromium_version, '147.0.7727.149');
   assert.equal(q.device_platform, 'web');
   assert.equal(q.doubao_device_platform, 'desktop');

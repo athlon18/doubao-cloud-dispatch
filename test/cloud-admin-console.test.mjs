@@ -360,6 +360,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
 
     const p1 = await api(`/api/admin/accounts/qr/${sid}`);
     assert.equal(p1.data.status, 'scanned');
+    await new Promise((r) => setTimeout(r, 2100));
     const p2 = await api(`/api/admin/accounts/qr/${sid}`);
     assert.equal(p2.data.status, 'confirmed');
     assert.equal(p2.data.account.label, '扫码号');
@@ -376,6 +377,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
     const upd = await api('/api/admin/accounts/qr', { method: 'POST', body: { accountId, label: '扫码号' } });
     assert.equal(upd.res.status, 200);
     const u1 = await api(`/api/admin/accounts/qr/${upd.data.id}`);
+    await new Promise((r) => setTimeout(r, 2100));
     const u2 = await api(`/api/admin/accounts/qr/${upd.data.id}`);
     assert.equal(u1.data.status, 'scanned');
     assert.equal(u2.data.status, 'confirmed');
@@ -383,6 +385,13 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
     assert.equal(u2.data.account.id, accountId);
     assert.match(store.getAccount(accountId).cookieHeader, /sessionid=qr-secret-cookie-2/);
     assert.equal(store.listAccounts().length, 1);
+
+    const diag = await api('/api/admin/qr/diagnostics');
+    assert.equal(diag.res.status, 200);
+    assert.ok(Array.isArray(diag.data.events));
+    assert.ok(diag.data.events.some((e) => e.event === 'start-ok'));
+    assert.ok(!diag.text.includes('token-qr-1'));
+    assert.ok(!diag.text.includes('qr-secret-cookie'));
 
     const missing = await api('/api/admin/accounts/qr/not-a-session');
     assert.equal(missing.res.status, 404);
@@ -403,4 +412,13 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('后台二维码 UI：约 50 秒自动刷新，scanned 确认阶段不换码', () => {
+  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
+  assert.match(html, /QR_AUTO_REFRESH_MS = 50000/);
+  assert.match(html, /function scheduleQrAutoRefresh\(\)/);
+  assert.match(html, /if \(view\.status === 'waiting_scan'\) \{[\s\S]*startQrSession\(payload, \{ autoRefresh: true \}\)/);
+  assert.match(html, /status === 'scanned'[\s\S]*stopQrAutoRefresh\(\)/);
+  assert.match(html, /约 50 秒后自动刷新/);
 });

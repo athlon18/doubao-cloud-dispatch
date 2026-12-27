@@ -47,15 +47,15 @@ test('samantha 协议：普通聊天 payload 与页面 query 参数', () => {
     accountIdentity: { surface: 'mac-client', platform: 'macos', profile: 'mac', pcVersion: '2.40.20', channel: 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos' },
   });
   assert.equal(q.runtime, 'web');
-  assert.equal(q.runtime_version, '3.50.7');
+  assert.equal(q.runtime_version, '3.51.3');
   assert.equal(q.platform, undefined);
   assert.equal(q.doubao_device_platform, 'desktop');
   assert.equal(q.web_platform, 'desktop');
   assert.equal(q.channel, 'mac_official');
   assert.equal(q.os, 'macOS');
   assert.equal(q.client_platform, 'pc_client');
-  assert.equal(q.pc_version, '2.41.14');
-  assert.equal(q.doubao_pc_version, '2.41.14');
+  assert.equal(q.pc_version, '2.42.12');
+  assert.equal(q.doubao_pc_version, '2.42.12');
   assert.equal('web_id' in q, false);
   assert.equal('iid' in q, false);
   assert.equal('app_channel' in q, false);
@@ -127,12 +127,12 @@ test('dispatch samantha：走 /samantha/chat/completion，不签 a_bogus，不�
   const url = new URL(calls[0].url);
   assert.equal(url.pathname, '/samantha/chat/completion');
   assert.equal(url.searchParams.get('runtime'), 'web');
-  assert.equal(url.searchParams.get('runtime_version'), '3.50.7');
+  assert.equal(url.searchParams.get('runtime_version'), '3.51.3');
   assert.equal(url.searchParams.has('platform'), false);
   assert.equal(url.searchParams.has('web_id'), false);
   assert.equal(url.searchParams.get('channel'), 'mac_official');
-  assert.equal(url.searchParams.get('pc_version'), '2.41.14');
-  assert.equal(url.searchParams.get('doubao_pc_version'), '2.41.14');
+  assert.equal(url.searchParams.get('pc_version'), '2.42.12');
+  assert.equal(url.searchParams.get('doubao_pc_version'), '2.42.12');
   assert.match(url.searchParams.get('web_tab_id') || '', /^[0-9a-f-]{36}$/);
   assert.equal(url.searchParams.has('x-flow-trace'), false);
   assert.equal(url.searchParams.has('a_bogus'), false);
@@ -312,7 +312,7 @@ test('dispatch samantha：显式本地会话与 runtime 来源回传，不伪造
   assert.equal(res.transport, 'samantha');
   assert.equal(res.conversationId, '');
   assert.equal(res.localConversationId, '1790000000000001');
-  assert.equal(res.samanthaRuntimeVersion, '3.50.7');
+  assert.equal(res.samanthaRuntimeVersion, '3.51.3');
   assert.equal(res.samanthaRuntimeVersionSource, 'fallback');
   const url = new URL(calls[0].url);
   assert.match(url.searchParams.get('web_tab_id') || '', /^[0-9a-f-]{36}$/);
@@ -384,4 +384,34 @@ test('session-affinity：弱会话键碰撞时不同首轮 prompt 不复用旧�
   assert.equal(r2.meta.samanthaLocallyResumed, false);
   assert.equal(r2.meta.sessionReused, false);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('samantha 档位映射：effort 推导 deep_think/auto_cot，显式开关优先，未传 effort 保持 false', () => {
+  const flags = (opts) => {
+    const c = buildSamanthaPayload('hi', { clientDeviceId: 'dev-1', ...opts }).completion_option;
+    return { use_deep_think: c.use_deep_think, use_auto_cot: c.use_auto_cot };
+  };
+  assert.deepEqual(flags({ reasoningEffort: 'low' }), { use_deep_think: false, use_auto_cot: false });
+  assert.deepEqual(flags({ reasoningEffort: 'minimal' }), { use_deep_think: false, use_auto_cot: false });
+  assert.deepEqual(flags({ reasoningEffort: 'medium' }), { use_deep_think: false, use_auto_cot: true });
+  assert.deepEqual(flags({ reasoningEffort: 'high' }), { use_deep_think: true, use_auto_cot: true });
+  assert.deepEqual(flags({ reasoningEffort: 'xhigh' }), { use_deep_think: true, use_auto_cot: true });
+  assert.deepEqual(flags({ reasoningEffort: 'max' }), { use_deep_think: true, use_auto_cot: true });
+  assert.deepEqual(flags({ reasoningEffort: 'ultra' }), { use_deep_think: true, use_auto_cot: true });
+  assert.deepEqual(flags({ reasoningEffort: 'persistent' }), { use_deep_think: true, use_auto_cot: true });
+  // 数值档位边界：2=medium 仅开 cot，3=high 两者都开
+  assert.deepEqual(flags({ reasoningEffort: 2 }), { use_deep_think: false, use_auto_cot: true });
+  assert.deepEqual(flags({ reasoningEffort: 3 }), { use_deep_think: true, use_auto_cot: true });
+  // 未传 effort：保持现有 false/false，不翻转默认行为
+  const def = flags({});
+  assert.equal(def.use_deep_think, false);
+  assert.equal(def.use_auto_cot, false);
+  // 显式 false 覆盖高档位推导
+  const forcedOff = flags({ reasoningEffort: 'high', useDeepThink: false, useAutoCot: false });
+  assert.equal(forcedOff.use_deep_think, false);
+  assert.equal(forcedOff.use_auto_cot, false);
+  // 显式 true 覆盖低档位推导
+  const forcedOn = flags({ reasoningEffort: 'low', useDeepThink: true, useAutoCot: true });
+  assert.equal(forcedOn.use_deep_think, true);
+  assert.equal(forcedOn.use_auto_cot, true);
 });

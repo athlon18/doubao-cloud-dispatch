@@ -12,6 +12,8 @@ import { usageFromResult } from './token-estimate.mjs';
 import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 import { streamGatewayChat } from './streaming.mjs';
 import { createAdminHandler } from '../admin/http.mjs';
+import { checkinSchedulerConfig } from './checkin-scheduler.mjs';
+import { createSelfCheckMonitor, selfCheckConfig } from './offline-bundle-monitor.mjs';
 import { createAccountPoolChat, createAccountStats } from './account-pool.mjs';
 import { summarizeAccountAvailability } from './account-health.mjs';
 import { createSessionAwareChat, createSessionCache, deriveSessionKey } from './session-affinity.mjs';
@@ -176,6 +178,15 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     };
   }
 
+  // 从线侧请求体提取思考档位：Responses 为 reasoning.effort，Chat/Anthropic 兼容顶层 reasoning_effort。
+  function requestReasoningEffort(body) {
+    if (!body || typeof body !== 'object') return undefined;
+    const direct = body.reasoningEffort ?? body.reasoning_effort;
+    const nested = body.reasoning && typeof body.reasoning === 'object' ? body.reasoning.effort : undefined;
+    const value = direct ?? nested;
+    return value == null || value === '' ? undefined : value;
+  }
+
   function getLiveConfig() {
     if (!adminStore) return cfg;
     const saved = adminStore.getGatewayConfig();
@@ -308,6 +319,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           coolingDownAccounts: coolingDown,
           allAccountsUnavailable: allUnavailable,
           accountStatus: availability,
+          selfCheck: adminHandler?.selfCheckMonitor?.getLastReport?.() || null,
         });
       }
 
@@ -371,6 +383,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const { prompt, toolMap, allowTools } = promptMeta;
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
+        const reasoningEffort = requestReasoningEffort(body);
 
         if (stream) {
           res.writeHead(200, {
@@ -383,7 +396,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             const streamOutcome = await streamGatewayChat({
               family: 'openai-responses', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -394,7 +407,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const usage = usageFromResult(result, prompt);
@@ -436,6 +449,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const { prompt, toolMap, allowTools } = promptMeta;
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
+        const reasoningEffort = requestReasoningEffort(body);
 
         if (stream) {
           res.writeHead(200, {
@@ -450,7 +464,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
               allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -461,7 +475,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const usage = usageFromResult(result, prompt);
         const completion = buildChatCompletion({ id, model, parsed, created, usage });
@@ -502,6 +516,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const { prompt, toolMap, allowTools } = promptMeta;
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
+        const reasoningEffort = requestReasoningEffort(body);
 
         if (stream) {
           res.writeHead(200, {
@@ -514,7 +529,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             const streamOutcome = await streamGatewayChat({
               family: 'anthropic', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -525,7 +540,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
         const usedModel = result?.meta?.model || model;
@@ -550,17 +565,31 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   server.requestTimeout = initialTimeoutSec > 0 ? Math.max(60000, initialTimeoutSec * 1000 + 30000) : 0;
   server.headersTimeout = 30000;
   server.keepAliveTimeout = 65000;
-  return { server, apiKey: legacyApiKey };
+  return { server, apiKey: legacyApiKey, adminHandler };
 }
 
 export async function startGateway({ cfg = gatewayConfig(), logger = console, adminStore = null, chat = cloudChat, catalogClient = null, accountStats = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null } = {}) {
-  const { server, apiKey } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats, getAccountQuota, getAccountCheckin, runAccountCheckin, getAccountProfile });
+  const { server, apiKey, adminHandler } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats, getAccountQuota, getAccountCheckin, runAccountCheckin, getAccountProfile });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
   });
   logger.log(`[gateway] listening on http://${cfg.host}:${cfg.port}/v1 (defaultModel=${cfg.defaultModel || '(catalog first)'}, catalog=local-snapshot/manual-refresh, profile=${cfg.profile}, auth=${apiKey ? 'bearer' : 'off'}, admin=${adminStore ? '/admin' : 'off'}, protocols=${SUPPORTED_PROTOCOLS.join(',')})`);
-  // 旧版自动签到 (auto-checkin) 与额度保活 (keepalive) 调度器已移除：
-  // 禁止在后台定时用账号 Cookie 打上游；额度/签到/资料只在管理员显式刷新时请求。
+  // 后台签到状态刷新调度器：启动后按北京时间只读检查今日签到状态；
+  // 冷却中延后查询；已签/无活动/暂不可领/今日可签账号当天不再反复打上游；不发送签到写请求。
+  if (adminHandler && checkinSchedulerConfig(cfg).enabled) {
+    adminHandler.checkinScheduler?.start();
+    server.once('close', () => adminHandler.checkinScheduler?.stop());
+  } else {
+    logger.log('[checkin] scheduler disabled (DCD_CHECKIN_SCHEDULER=0)');
+  }
+  if (adminHandler && selfCheckConfig().enabled) {
+    const selfCheck = createSelfCheckMonitor({ store: adminStore, logger });
+    adminHandler.selfCheckMonitor = selfCheck;
+    selfCheck.start();
+    server.once('close', () => selfCheck.stop());
+  } else {
+    logger.log('[selfcheck] scheduler disabled');
+  }
   return server;
 }

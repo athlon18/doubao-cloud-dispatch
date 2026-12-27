@@ -9,6 +9,8 @@ import {
   clearProfileBlock, clearCooldownEntry, dispatchWithFallback, CloudFailoverError,
 } from '../src/cloud/failover.mjs';
 import { createAdminStore } from '../src/admin/store.mjs';
+import { freshClientIdentity } from '../src/cloud/identity.mjs';
+import { riskListBlocks } from '../src/cloud/risk-ledger.mjs';
 import { createAccountPoolChat, createAccountStats } from '../src/gateway/account-pool.mjs';
 
 const logger = { log() {}, warn() {}, error() {} };
@@ -135,7 +137,7 @@ test('限流台账：同账号连续命中 710022002 记录 strikes 并指数加
   assert.equal(rec.scope, 'account');
 });
 
-test('dispatchWithFallback：710022004 按通道熔断，不污染账号池，冷却期内该通道不再发上游', async () => {
+test('dispatchWithFallback：710022004 按账号+通道线路冷却，只停当前线路，其它通道与账号不受影响', async () => {
   const file = tmpFile('rl.json');
   const home = path.dirname(file);
   const env = { ...process.env, HOME: home };
@@ -163,14 +165,16 @@ test('dispatchWithFallback：710022004 按通道熔断，不污染账号池，�
     },
   );
   assert.equal(calls, 1);
-  // 账号本体不再被 710022004 挂起，冷却落在桌面通道上。
+  // 710022004 按「账号+通道线路」冷却：不整号挂起、不封通道，其它账号不受影响。
   assert.equal(getAccountBlock('acc_v', { file, now: 1_000_001 }), null);
-  const { getChannelBlock } = await import('../src/cloud/failover.mjs');
-  const blocked = getChannelBlock('desktop:work', { file, now: 1_000_001 });
-  assert.equal(blocked.kind, 'rate_limit');
-  assert.equal(blocked.requiresManualVerification, false);
-  assert.equal(blocked.blockedUntil, 1_000_000 + 120000);
-  assert.equal(getChannelBlock('desktop:work', { file, now: 1_000_001 + 120001 }), null);
+  const { isProfileBlocked, getChannelBlock } = await import('../src/cloud/failover.mjs');
+  const routeBlock = isProfileBlocked('desktop', { file, now: 1_000_001, accountId: 'acc_v' });
+  assert.equal(routeBlock.kind, 'rate_limit');
+  assert.equal(routeBlock.requiresManualVerification, false);
+  assert.equal(routeBlock.blockedUntil, 1_000_000 + 120000);
+  assert.equal(isProfileBlocked('desktop', { file, now: 1_000_001 + 120001, accountId: 'acc_v' }), null);
+  assert.equal(isProfileBlocked('desktop', { file, now: 1_000_001, accountId: 'acc_other' }), null);
+  assert.equal(getChannelBlock('desktop:work', { file, now: 1_000_001 }), null);
 
   let calls2 = 0;
   await assert.rejects(
@@ -185,7 +189,7 @@ test('dispatchWithFallback：710022004 按通道熔断，不污染账号池，�
       assert.equal(e.attempts.length, 3);
       assert.equal(e.attempts.every((x) => x.status === 'skipped'), true);
       assert.equal(e.attempts[0].reason, 'cooldown');
-      assert.equal(e.attempts[0].scope, 'channel');
+      assert.equal(e.attempts[0].scope, 'profile');
       return true;
     },
   );
@@ -338,4 +342,46 @@ test('验证台账：旧版全局 profile 级挂起不应拦住已绑定独立�
   assert.equal(isProfileBlocked('mac', { file, now: now + 1, accountId: 'acc_b' }), null);
   markProfileRateLimited('mac', { kind: 'rate_limit', code: 710022002 }, { file, now, accountId: 'acc_a' });
   assert.equal(isProfileBlocked('mac', { file, now: now + 1, accountId: 'acc_a' }).code, 710022002);
+});
+
+test('账号池：同账号多通道线路独立隔离，mac 命中 710022004 后自动切 ios 线路', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-route-pool-'));
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const macId = freshClientIdentity('mac-client');
+  const iosId = { surface: 'ios', profile: 'ios', deviceId: '3621114300868602', iid: '3621114300872698' };
+  const a = store.addAccount({
+    label: '多线路账号', cookie: 'sessionid=route-cookie; x=1', primary: true,
+    profile: 'mac', identity: macId,
+  });
+  store.updateAccount(a.id, {
+    routes: [
+      { profile: 'mac', label: 'Mac 主通道', identity: macId },
+      { profile: 'ios', label: 'iOS 通道', identity: iosId, offlineFile: '/tmp/mobile-ios.json' },
+    ],
+  });
+  store.saveGatewayConfig({ routingStrategy: 'balanced', accountMinIntervalMs: 0, maxAccountAttempts: 0 });
+  const calls = [];
+  const pooled = createAccountPoolChat({
+    store, logger, minIntervalMs: 0,
+    baseChat: async (args) => {
+      calls.push(String(args.cfg?.profile || ''));
+      if (args.cfg?.profile === 'mac') throw realVerificationError();
+      return { text: 'ios-ok', meta: { profile: 'ios' } };
+    },
+  });
+  const res = await pooled({ text: 'hi', model: 'm1', accountId: a.id });
+  assert.equal(res.text, 'ios-ok');
+  assert.equal(res.meta.routeProfile, 'ios');
+  assert.deepEqual(calls, ['mac', 'ios']);
+
+  // 仅 mac 线路被冷却，账号本身与 ios 线路仍可用
+  assert.equal(getAccountBlock(a.id, { file: store.paths.rateLimit }), null);
+  const blocks = riskListBlocks(store.paths.rateLimit);
+  assert.equal(Boolean(blocks[`${a.id}:mac`]?.blockedUntil), true);
+  assert.equal(blocks[`${a.id}:ios`], undefined);
+
+  // 下一次请求直接跳过 mac 冷却线路，仍走 ios
+  const res2 = await pooled({ text: 'again', model: 'm1', accountId: a.id });
+  assert.equal(res2.text, 'ios-ok');
+  assert.deepEqual(calls, ['mac', 'ios', 'ios']);
 });

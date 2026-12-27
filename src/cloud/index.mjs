@@ -28,3 +28,8 @@ export {
   diffMobileRequest, diffUrls, diffHeaders, diffBodies, diffQueryEntries, valueFingerprint,
 } from './mobile-request-diff.mjs';
 export { REDACTED, redactSensitiveText, redactDeep, safeErrorSnippet, isSensitiveKey } from './redact.mjs';
+export {
+  CANDIDATE_UNVERIFIED, RESOURCE_INSPECTED, LIVE_VERIFIED, ROLLED_BACK,
+  checkVersionAdmission, getRecord, listRecords, registerCandidate,
+  inspectVersion, verifyVersion, promoteVersion, rollbackVersion, validateEvidence,
+} from './version-lifecycle.mjs';

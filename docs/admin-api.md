@@ -1,0 +1,78 @@
+# 管理后台与接口
+
+网页管理后台页面、扫码登录与账号池管理接口说明。后台默认访问 `http://<host>:<port>/admin`，除登录/会话接口外，`/api/admin/*` 均需有效登录会话。
+
+## 网页管理后台
+
+- 地址：`http://<网关地址>:<端口>/admin`（访问 `/` 会 302 跳转到 `/admin`）
+- 登录：使用 `dcd setup` 打印的管理员令牌；服务端只保存 token 的 scrypt 哈希和 HMAC 签名会话，浏览器写入 `HttpOnly; SameSite=Strict` 的 `dcd_admin` Cookie，有效期 24 小时
+- 安全建议：默认只监听 `127.0.0.1`；如需对外监听，请配合防火墙/反向代理和 HTTPS，不要直接裸露到公网
+
+页面包含 8 个页签：
+
+| 页签 | 能力 |
+| --- | --- |
+| 概览 | 网关监听地址、管理后台入口、CLI 快速开始、账号/密钥/请求统计 |
+| 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、自动签到状态（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）与最近检查时间；展示账号池分流策略、主/备角色、日常池权重/占比与每账号线路配置；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与签到判断（可签时后台自动脱机签到，无需手动点）；以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
+| API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
+| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
+| 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照 |
+| 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道 |
+| 风控中心 | 通道级熔断、24h 延迟/响应字节遥测、事件流水、动态风控策略编辑与清除；识别「秒拒不费流量」与共享出口风控 |
+| 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、通道/账号冷却/验证台账；710022004 按通道冷却自动恢复 |
+
+管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
+
+扫码登录接口：
+
+- `POST /api/admin/accounts/qr`：创建扫码会话。body 可传 `{ "label": "主账号", "surface": "mac-client|windows-client" }` 新增账号，或 `{ "accountId": "...", "label": "...", "surface": "..." }` 更新已有账号登录态；不传 `surface` 时按已有身份或 profile 推断。每个账号通过官方桌面 `device_register` + `app_alert_check` 协议注册独立设备身份（DID / IID / device token）；同一登录端续期复用原身份，切换登录端会注册新身份并改写账号绑定。返回一次性二维码 data URL、会话 id 与过期时间；二维码和登录态 Cookie 不会出现在列表接口之外，Cookie 明文不会回传浏览器。
+- `GET /api/admin/accounts/qr/:id`：轮询扫码状态（`waiting_scan` / `scanned` / `confirmed` / `expired` / `error`）。确认后服务端自动写入账号池。
+- `DELETE /api/admin/accounts/qr/:id`：取消扫码会话并清理内存中的临时登录态。
+
+多账号管理接口：
+
+- `PATCH /api/admin/accounts/:id`：编辑 `label` / `enabled` / `primary` / `priority` / `profile`（`''` 跟随全局，或 `auto|desktop|mac|ios|android`）/ `cookie`；已绑定独立身份的账号只能选择与该身份一致的 profile
+- `POST /api/admin/accounts/batch`：body `{ "action": "enable" | "disable" | "delete", "ids": ["..."] }` 批量操作
+- `POST /api/admin/accounts/reorder`：body `{ "ids": ["..."] }` 传入全部账号并按顺序重排 `priority`，首位自动设为主账号
+- `POST /api/admin/accounts/:id/clear-cooldowns`：清除该账号名下的冷却记录
+
+## CLI
+
+安装为全局命令后可直接使用 `dcd`，开发环境可用 `node bin/dcd.mjs`。所有管理命令默认使用 `~/.config/doubao-cloud-dispatch`，可用 `DCD_CONFIG_DIR` 覆盖。
+
+```bash
+# 初始化 / 诊断
+dcd setup [--host 127.0.0.1] [--port 18787] [--timeout 600]
+          [--default-model <model-id>] [--fallback-models seed-lite-7b,...] [--profile auto] [--fallback-profiles desktop,mac,ios,android]
+          [--cookie-file <path>] [--account-label main] [--api-key-label default]
+dcd doctor [--offline]            # 本地配置/账号/密钥/冷却检查；联网时顺带拉一次模型目录
+dcd admin status | url | reset-token
+
+# 账号池
+dcd accounts list
+dcd accounts add --label main [--cookie <value> | --cookie-file <path>] [--primary] [--disabled]
+               [--priority <n>] [--profile <inherit|auto|desktop|mac|ios|android>]
+dcd accounts update <id|label> [--label <name>] [--priority <n>] [--profile <inherit|auto|desktop|mac|ios|android>] [--enable|--disable] [--primary]
+dcd accounts reorder <id,id,...>      # 传入全部账号并重排尝试顺位，首位为主账号
+dcd accounts enable|disable|primary|remove|test <id|label>
+
+# API 密钥
+dcd keys list [--show]
+dcd keys add [--label default] [--active]
+dcd keys enable|disable|remove <id|label>
+dcd keys rename <id|label> <new-label>
+
+# 网关配置
+dcd config show [--json]
+dcd config set [--host <host>] [--port <port>] [--default-model <id>]
+               [--fallback-models <csv>] [--profile auto|desktop|mac|ios|android] [--fallback-profiles <csv>] [--timeout <seconds>]
+               [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
+               [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>]
+               [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
+
+# 限流冷却
+dcd cooldown list
+dcd cooldown clear <key|all>
+```
+
+`dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。

@@ -111,8 +111,9 @@ test('账号池：暖账号失败时按 warm 列表接力并 promote 新账号',
   assert.equal(calls.includes(c.id) || calls.includes(d.id), false);
 });
 
-test('账号池：balanced 按额度权重选号，低额度/零额度账号权重更低但保留兜底基线', async () => {
-  const { store, a, b, c } = makePoolStore();
+test('账号池：balanced 备用账号按额度权重选号，主账号不参与日常轮抽、只在最后兜底', async () => {
+  const { store, a, b, c, d } = makePoolStore();
+  store.updateAccount(d.id, { enabled: false });
   store.saveGatewayConfig({ routingStrategy: 'balanced', failoverEnabled: true });
   store.saveAccountQuotaSnapshot(a.id, { ok: true, totalRemaining: 1000 });
   store.saveAccountQuotaSnapshot(b.id, { ok: true, totalRemaining: 100 });
@@ -122,18 +123,19 @@ test('账号池：balanced 按额度权重选号，低额度/零额度账号权�
     store, logger, minIntervalMs: 0, random: () => 0,
     baseChat: async (args) => {
       calls.push(args.accountId);
-      if (calls.length === 1) throw new Error('benign first failure');
+      if (calls.length <= 2) throw new Error(`benign failure ${calls.length}`);
       return { text: 'ok', meta: {} };
     },
   });
   await pooled({ text: 'hi', model: 'm' });
-  // random=0 命中当前权重最高账号 A；A 失败后轮到 B；余额为 0 的 C 不进入候选。
-  assert.deepEqual(calls, [a.id, b.id]);
-  assert.equal(calls.includes(c.id), false);
+  // 日常只抽备用账号 B/C；两个备用都失败后才轮到主账号 A 兜底。
+  assert.deepEqual(calls, [b.id, c.id, a.id]);
 });
 
 test('账号池：zeroQuotaWeight 可配置，调高后零额度账号参与 balanced 路由', async () => {
   const { store, a, c } = makePoolStore();
+  // 把主账号标记挪到配额未参与比较的占位账号上，确保 a/c 都是日常备用账号。
+  store.updateAccount(store.getEnabledAccounts().find((acc) => acc.id !== a.id && acc.id !== c.id).id, { primary: true });
   store.getEnabledAccounts().forEach((acc) => {
     if (acc.id !== a.id && acc.id !== c.id) store.updateAccount(acc.id, { enabled: false });
   });
@@ -407,18 +409,37 @@ test('网关集成：Codex session-id 跨请求触发云端会话续聊，且固
   }
 });
 
+test('账号池：过期额度快照不参与加权，避免旧高余额缓存把流量拽回旧账号', async () => {
+  const { store, a, b, c, d } = makePoolStore();
+  const now = Date.parse('2026-12-23T02:00:00.000Z');
+  store.updateAccount(a.id, { enabled: false });
+  store.updateAccount(d.id, { enabled: false });
+  store.saveGatewayConfig({ routingStrategy: 'balanced', failoverEnabled: true, maxAccountAttempts: 1, sessionStickyEnabled: false });
+  store.saveAccountQuotaSnapshot(b.id, { ok: true, totalRemaining: 8000, fetchedAt: '2026-12-21T16:22:56.000Z' });
+  store.saveAccountQuotaSnapshot(c.id, { ok: true, totalRemaining: 300, fetchedAt: '2026-12-23T01:55:00.000Z' });
+  const calls = [];
+  const pooled = createAccountPoolChat({
+    store, logger, minIntervalMs: 0, now: () => now, random: () => 0.5,
+    baseChat: async (args) => { calls.push(args.accountId); return { text: 'ok', meta: {} }; },
+  });
+  await pooled({ text: 'hi', model: 'm' });
+  assert.deepEqual(calls, [c.id]);
+});
+
 test('账号池：闲置零额度账号不得因闲置加成压过刚用过的高余额账号', async () => {
   const { store, a, b, c, d } = makePoolStore();
   const now = Date.parse('2026-12-21T00:00:00.000Z');
+  // b 作为主账号保留兜底，a/c 都是日常备用账号，直接比较权重。
+  store.updateAccount(b.id, { primary: true });
   store.saveGatewayConfig({ routingStrategy: 'balanced', failoverEnabled: true, maxAccountAttempts: 1 });
-  store.updateAccount(b.id, { enabled: false });
+  store.updateAccount(b.id, { enabled: true });
   store.updateAccount(d.id, { enabled: false });
   store.saveAccountQuotaSnapshot(a.id, { ok: true, totalRemaining: 1000 });
   store.saveAccountQuotaSnapshot(c.id, { ok: true, totalRemaining: 0 });
   store.recordAccountUsage(a.id, { at: now - 10 * 60 * 1000, totalTokens: 1 });
   const calls = [];
   const pooled = createAccountPoolChat({
-    store, logger, minIntervalMs: 0, now: () => now, random: () => 0,
+    store, logger, minIntervalMs: 0, now: () => now, random: () => 0.9,
     baseChat: async (args) => { calls.push(args.accountId); return { text: 'ok', meta: {} }; },
   });
   await pooled({ text: 'hi', model: 'm' });
