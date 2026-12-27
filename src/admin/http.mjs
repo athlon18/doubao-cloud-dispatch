@@ -792,6 +792,7 @@ export function createAdminHandler({
   getCatalogForAccount = (account) => fetchModelCatalog({ account, timeoutMs: 20000 }),
   qrFetch = null,
   qrSigner = null,
+  deviceRegistrar = null,
   getAccountQuota = fetchAccountQuota,
   getAccountCheckin = fetchDailyCheckin,
   runAccountCheckin = claimDailyCheckin,
@@ -863,6 +864,7 @@ export function createAdminHandler({
   const qrLogin = createQrLoginManager({
     fetchImpl: qrFetch || globalThis.fetch,
     signer: qrSigner,
+    deviceRegistrar,
     logger,
     onConfirmed: async ({ label, accountId, enabled, primary, cookieHeader, identity, profile }) => {
       const normalizedIdentity = identity ? normalizeAccountIdentity(identity) : null;

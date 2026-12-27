@@ -135,7 +135,7 @@ function createClientAbortSignal(res) {
   return ac.signal;
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null, versionMonitor = null } = {}) {
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, deviceRegistrar = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null, versionMonitor = null } = {}) {
   const legacyApiKey = loadApiKey(cfg);
   const boundCfg = { host: cfg.host, port: cfg.port };
   const stats = accountStats || createAccountStats();
@@ -291,6 +291,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     getCatalogForAccount: (account) => catalogClient.getCatalog({ forceRefresh: true, account }),
     qrFetch,
     qrSigner,
+    deviceRegistrar,
     ...(getAccountQuota ? { getAccountQuota } : {}),
     ...(getAccountCheckin ? { getAccountCheckin } : {}),
     ...(runAccountCheckin ? { runAccountCheckin } : {}),
