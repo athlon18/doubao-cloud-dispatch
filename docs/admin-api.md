@@ -36,6 +36,12 @@
 - `POST /api/admin/accounts/reorder`：body `{ "ids": ["..."] }` 传入全部账号并按顺序重排 `priority`，首位自动设为主账号
 - `POST /api/admin/accounts/:id/clear-cooldowns`：清除该账号名下的冷却记录
 
+版本巡检接口：
+
+- `GET /api/admin/version-monitor`：查询巡检配置、上次/下次检查时间、版本快照、漂移、告警与客户端上报（沿用管理后台登录会话鉴权）。
+- `POST /api/admin/version-monitor/check`：立即执行一次版本巡检并把状态原子写入 `version-monitor.json`。
+- `POST /api/client/version/report`：客户端公开版本上报，严格白名单，只接收 `surface` 与公开版本字段，拒绝 Cookie/Token/device_id/fp/iid 及未知字段。
+
 ## CLI
 
 安装为全局命令后可直接使用 `dcd`，开发环境可用 `node bin/dcd.mjs`。所有管理命令默认使用 `~/.config/doubao-cloud-dispatch`，可用 `DCD_CONFIG_DIR` 覆盖。

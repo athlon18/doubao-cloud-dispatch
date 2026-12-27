@@ -42,3 +42,12 @@ dcd cooldown clear <key|all>
 ```
 
 `dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。
+
+## 版本巡检脚本
+
+```bash
+npm run version:monitor:status   # 查看版本巡检状态（加 -- --json 输出 JSON）
+npm run version:monitor:check    # 立即执行一次版本巡检并落盘
+npm run versions:status          # 跨端客户端版本态势
+npm run versions:upgrade         # 客户端升级验证闭环
+```

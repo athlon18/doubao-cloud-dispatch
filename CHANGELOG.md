@@ -6,6 +6,7 @@
 
 ### Added
 
+- **Jarvis 版本巡检 Phase 1（`VersionMonitor`）**：新增 [`src/gateway/version-monitor.mjs`](src/gateway/version-monitor.mjs)，随网关进程内定时循环（默认 30 分钟周期、60 秒启动延迟），状态原子写入 `version-monitor.json`；新增 `GET /api/admin/version-monitor`、`POST /api/admin/version-monitor/check`、`POST /api/client/version/report`（公开版本字段白名单）、后台「版本巡检」卡片与 `npm run version:monitor:status|check` CLI。
 - **每账号独立官方桌面设备注册（2026-12-27）**：新增 [`src/cloud/desktop-device-register.mjs`](src/cloud/desktop-device-register.mjs)，按官方桌面客户端 `desktop/device_register/` + `app_alert_check/` 协议为每个账号独立注册合成 Mac/Windows 硬件画像并取得服务端签发的 `device_id_str` / `install_id_str` / `device_token`；`identity.mjs` 拒绝把本地随机伪造 DID/IID 当作已注册身份，5 个生产账号已迁移为独立注册身份。
 - **离线会话包后台自检（2026-12-27）**：新增 [`src/gateway/offline-bundle-monitor.mjs`](src/gateway/offline-bundle-monitor.mjs)，默认启动 10 秒后首检、每 10 分钟检查启用账号的 iOS/Android 离线包缺失/损坏/过期/3 天内临期，结果挂到 `/health.selfCheck` 与 `/api/admin/overview.selfCheck`；`account-health.mjs` 将过期离线线路标为 `MOBILE_OFFLINE_PROFILE_EXPIRED` blocked。
 - **思考档位归一化（2026-12-27）**：新增 [`src/cloud/reasoning-effort.mjs`](src/cloud/reasoning-effort.mjs)，把 Responses `reasoning.effort` / Chat `reasoning_effort` 的 `minimal/low/medium/high/xhigh/max/ultra/persistent` 及原生 1..5 归一化后传入桌面/移动协议；Samantha 普通聊天按档位映射深度思考/自动 CoT 开关。同步更新模型目录元数据回灌。
@@ -28,6 +29,7 @@
 
 ### Verification
 
+- `node --test test/cloud-version-monitor.test.mjs`：8/8 通过；全量 `npm test`、`check:legacy`、`secret:scan` 通过。
 - 2026-12-23 全量 `npm test` 320 项通过、`npm run check:legacy` 与 `npm run secret:scan` 干净；`docs/account-routing-and-checkin.md` 与实现逐条核对。
 - 真实页面验收（无头 Chromium 登录 `/admin`）：账号池 4 张卡片正确显示「今日已签到 / 无签到活动 / 今日暂不可领」及奖励、连续天数、检查时间与线路权重；打开「积分 · Token」弹窗核对签到判断、奖励、下次自动检查/重试与按钮状态；在 `acc_41df2e109e` 弹窗点击「立即检查」→ 命中上游 `already`（+200）并立即落快照刷新为「今日已签到 · 连续1天」，无 JS 异常；主账号弹窗展示完成时间与「今日已签到」禁用态。截图见验收留档。
 - 纯 HTTP 脱机签到线上实测：主账号 `acc_1ffe7103d2` 幂等返回 `checked_in=true, idempotent=true, reward_amount=200`；`acc_f51968445c`（😏😏😏）首次脱机提交 `signed, reward_amount=200, checkin_date=2026-12-23, continuous_days=1`；调度器日志与 `account-overview.json` 中两账号落盘 `already`、`acc_41df2e109e` 为 `unavailable`、`acc_2ec16ff390` 为 `no_activity`。

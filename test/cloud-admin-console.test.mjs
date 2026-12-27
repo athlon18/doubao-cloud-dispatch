@@ -6,12 +6,24 @@ import path from 'node:path';
 import { createAdminStore } from '../src/admin/store.mjs';
 import { runAdminCli } from '../src/admin/cli.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
+import { freshClientIdentity } from '../src/cloud/identity.mjs';
 
 const logger = { log() {}, error() {} };
 const COOKIE = 'sessionid=secret-cookie-value; sid_guard=xyz';
 
 function tempDir(prefix = 'dcd-admin-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function fakeDeviceRegistrar() {
+  return async (surface) => ({
+    ...freshClientIdentity(surface),
+    deviceToken: `test-device-token-${Math.random().toString(16).slice(2)}`,
+    deviceRegistered: true,
+    registrationSource: 'desktop-device-register',
+    registeredAt: new Date().toISOString(),
+    deviceModel: surface === 'windows-client' ? 'PC' : 'MacBookPro17,1',
+  });
 }
 
 function catalogRecorder() {
@@ -332,7 +344,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
   const catalog = catalogRecorder();
   const cfg = { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '', profile: 'auto', timeoutSec: 5 };
   const qrSigner = { ua: 'Fake-Mac-Client/1.0', async sign(url, init = {}) { return { url: `${url}${url.includes('?') ? '&' : '?'}a_bogus=fake-bogus`, method: 'GET', headers: init.headers || {} }; } };
-  const { server } = createGatewayServer({ cfg, logger, chat: async () => ({ text: 'ok' }), catalogClient: catalog, adminStore: store, qrFetch, qrSigner });
+  const { server } = createGatewayServer({ cfg, logger, chat: async () => ({ text: 'ok' }), catalogClient: catalog, adminStore: store, qrFetch, qrSigner, deviceRegistrar: fakeDeviceRegistrar() });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   let cookie = '';

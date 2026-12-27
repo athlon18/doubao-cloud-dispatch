@@ -18,6 +18,7 @@
 | `account-overview.json` | 账号页快照：本地缓存的额度/签到/资料与 `checkinAuto`、`checkinPending`、`checkinNextAttemptAt`、快照时间；后台默认读它，显式刷新才更新 |
 | `mobile-ios.json` / `mobile-ios-<accountSuffix>.json` | iOS 离线会话包（`0600`）：主账号与每个备用账号各自独立，绝不能共用同一份 Cookie / `x-Tt-Token`；每账号通过 `routes[].offlineFile` 绑定 |
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
+| `version-monitor.json` | 版本巡检状态：`lastCheckAt`、版本快照、`drifts`、`changes`、告警状态与公开客户端上报；不含 Cookie/Token/device_id/fp |
 
 `gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：
 
@@ -61,6 +62,12 @@
 | `DCD_SELFCHECK` | 开启 | 后台离线会话包自检开关（`false` / `0` / `off` 关闭） |
 | `DCD_SELFCHECK_INITIAL_DELAY_MS` / `DCD_SELFCHECK_TICK_MS` | `10000` / `600000` | 自检启动延迟与检查周期（毫秒） |
 | `DCD_BUNDLE_EXPIRING_SOON_DAYS` | `3` | 离线包距离 `expiresAt` 不足该天数时给出临期告警 |
+| `DCD_VERSION_MONITOR_ENABLED` | `true` | 是否随网关进程启用版本巡检定时循环 |
+| `DCD_VERSION_MONITOR_INTERVAL_SEC` | `1800` | 版本巡检周期（秒） |
+| `DCD_VERSION_MONITOR_JITTER_SEC` | `30` | 版本巡检周期随机抖动上限（秒） |
+| `DCD_VERSION_MONITOR_COOLDOWN_SEC` | `1800` | 相同告警冷却去重窗口（秒） |
+| `DCD_VERSION_MONITOR_STARTUP_DELAY_SEC` | `60` | 网关启动后首次巡检延迟（秒） |
+| `DCD_VERSION_MONITOR_STATE_FILE` | `<configDir>/version-monitor.json` | 版本巡检状态文件路径 |
 | `DCD_ANDROID_DYNAMIC_MANIFEST` | 空 | 全动态 Android 签名 manifest 路径（`dcd.android-dynamic-profile/v1`）；也可用 sidecar `--manifest` 传入，manifest 及 bootstrap 材料必须私有 |
 | `DCD_RATE_LIMIT_FILE` / `DCD_RATE_LIMIT_COOLDOWN_SEC` | 配置目录下 `risk-ledger.sqlite3` / 策略默认值 | 风控 SQLite 台账位置（`.json` 自动映射为 `.json.sqlite3`）；冷却基准优先读取数据库 `risk_policies`，环境变量仅作兼容兜底 |
 | `DCD_ACCOUNT_MIN_INTERVAL_MS` | `1200` | 同账号最小请求间隔兜底值 |
