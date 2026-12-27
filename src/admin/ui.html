@@ -32,7 +32,8 @@ code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .small{font-size:12px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.stack{display:grid;gap:16px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.stack > *{min-width:0}
 
 /* login */
 .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px;position:relative;overflow:hidden;background:
@@ -95,14 +96,17 @@ code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .btn-link:hover{text-decoration:underline}
 
 /* cards and layout */
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px;min-width:0}
 .card.tight{padding:18px}
-.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px}
+.card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:16px;flex-wrap:wrap}
+.card-head > :first-child{min-width:0;flex:1 1 220px}
+.card-head > :not(:first-child){flex:0 0 auto;max-width:100%}
 .card-head h2{margin:0;font-size:15.5px;letter-spacing:-.15px}
 .card-head .desc{color:var(--muted);font-size:12.5px;margin-top:4px;line-height:1.65}
 h2{font-size:15.5px;margin:0 0 12px;letter-spacing:-.15px}
 h3{font-size:13.5px;margin:0 0 8px}
 .grid{display:grid;gap:16px}
+.grid > *{min-width:0}
 .stats{grid-template-columns:repeat(4,minmax(0,1fr))}
 .two-col{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr)}
 .two-even{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -127,7 +131,8 @@ h3{font-size:13.5px;margin:0 0 8px}
 .badge .dot{width:5px;height:5px;box-shadow:none;margin:0}
 
 /* forms */
-.field{display:grid;gap:6px}
+.field{display:grid;gap:6px;min-width:0}
+.field > *{min-width:0}
 .field label{font-size:12.5px;font-weight:600;color:#344054}
 .field .help{font-size:11.5px;color:var(--muted);line-height:1.65}
 input[type=text],input[type=password],input[type=number],textarea,.input,select{width:100%;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:0 12px;height:40px;outline:none;transition:.15s;box-shadow:var(--shadow-sm)}
@@ -144,6 +149,7 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .form-section{padding-top:18px;margin-top:18px;border-top:1px solid #eef1f5}
 .form-section:first-of-type{padding-top:0;margin-top:0;border-top:0}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.form-grid.test-setup-grid{grid-template-columns:1fr}
 .form-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:18px;margin-top:18px;border-top:1px solid #eef1f5}
 
 /* segmented & chips */
@@ -159,14 +165,14 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .chip-check input:focus-visible{box-shadow:0 0 0 3px var(--brand-ring)}
 
 /* combobox */
-.combobox{position:relative}
-.combobox-trigger{width:100%;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:6px 12px;box-shadow:var(--shadow-sm);transition:.15s}
+.combobox{position:relative;min-width:0}
+.combobox-trigger{width:100%;min-width:0;min-height:42px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;border:1px solid var(--line-strong);border-radius:10px;background:#fff;padding:6px 12px;box-shadow:var(--shadow-sm);transition:.15s}
 .combobox-trigger:hover{border-color:#b8c2d0}
 .combobox-trigger .chev{color:var(--muted);transition:.15s}
 .combobox.open .combobox-trigger .chev{transform:rotate(180deg)}
 .cb-selected{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
-.cb-selected .cb-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cb-selected .cb-id{color:var(--muted);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-selected .cb-name{min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-selected .cb-id{min-width:0;color:var(--muted);font-size:11.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cb-selected.placeholder{color:#98a2b3;font-weight:400}
 .combobox-menu{position:absolute;left:0;right:0;top:calc(100% + 7px);z-index:60;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 56px rgba(15,23,42,.16);padding:8px;max-height:360px;display:flex;flex-direction:column}
 .cb-search-box{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#f9fafb;border-radius:10px;padding:0 10px;height:38px;margin-bottom:6px;color:var(--muted)}
@@ -339,6 +345,7 @@ input[type=text]:focus,input[type=password]:focus,input[type=number]:focus,texta
 .summary-pill{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 9px;font-size:11px;color:#475467;font-weight:550}
 .summary-pill .dot{width:5px;height:5px;box-shadow:none}
 .cfg-preview{background:#0b1220;color:#cfe0ff;border-radius:12px;padding:12px 13px;font-size:11px;line-height:1.75;white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:220px}
+.cfg-preview.expanded{max-height:none}
 .config-advanced{border-top:1px solid #eef1f5;margin-top:20px;padding-top:20px}
 .config-advanced .form-section{padding-top:20px;margin-top:20px}
 .config-advanced .form-section:first-child{padding-top:0;margin-top:0;border-top:0}
@@ -444,6 +451,8 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   .acc-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mode-tabs{grid-template-columns:1fr}
   .toolbar-left{width:100%}
+  .cb-selected{flex-direction:column;align-items:flex-start;gap:0}
+  .cb-selected .cb-name,.cb-selected .cb-id{max-width:100%}
 }
 </style>
 </head>
@@ -553,9 +562,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
         <div class="qr-frame">
           <img id="qrImage" alt="豆包登录二维码">
           <canvas id="qrCanvas" width="720" height="720" class="hidden" aria-label="豆包登录二维码"></canvas>
-          <div id="qrLogo" class="qr-logo hidden" aria-hidden="true">
-            <img id="qrLogoImg" src="https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/chat/static/image/feishu-doubao.52f7b6a0a3.png" alt="">
-          </div>
+          <div id="qrLogo" class="qr-logo fallback hidden" aria-hidden="true">豆包 · 飞书</div>
           <div id="qrLoading" class="qr-loading hidden"><span class="spinner"></span> 正在生成二维码</div>
           <div id="qrMask" class="qr-mask hidden">
             <div class="stack" style="justify-items:center;gap:10px">
@@ -1139,8 +1146,11 @@ dcd doctor</div>
           const routesHtml = (a.routes || []).map((r) => {
             const b = routeStatusBadge(r);
             const offline = r.offlineConfigured || /iOS 离线/i.test(r.label || '');
+            const offlineBadge = offline
+              ? (r.offlineConfigured ? ' <span class="badge">脱机包</span>' : ' <span class="badge warn">未配置脱机包</span>')
+              : '';
             return `<div class="route-row">
-              <span class="route-name">${esc(r.label || r.profile)}${offline ? ' <span class="badge warn">离线</span>' : ''}</span>
+              <span class="route-name">${esc(r.label || r.profile)}${offlineBadge}</span>
               <span class="route-channel mono">${esc(r.channel || r.surface || '')}</span>
               <span class="badge ${b.cls}">${esc(b.text)}</span>
             </div>`;
@@ -1638,7 +1648,7 @@ dcd doctor</div>
             </dl>
           </div>
           <div class="card tight">
-            <div class="card-head" style="margin-bottom:8px"><div><h2>等效 CLI 命令</h2><div class="desc">页面保存的参数都可以用 CLI 一键配置</div></div><button class="btn sm" type="button" id="cfgCopyCli">${icon('copy', 'sm')}复制</button></div>
+            <div class="card-head" style="margin-bottom:8px"><div><h2>等效 CLI 命令</h2><div class="desc">页面保存的参数都可以用 CLI 一键配置</div></div><div class="row" style="gap:6px"><button class="btn sm" type="button" id="cfgCliToggle" aria-expanded="false" style="display:none">展开</button><button class="btn sm" type="button" id="cfgCopyCli">${icon('copy', 'sm')}复制</button></div></div>
             <div class="cfg-preview" id="cfgCliPreview"></div>
           </div>
           <div class="card tight">
@@ -1649,6 +1659,11 @@ dcd doctor</div>
       </div>`;
 
     initCombobox($('#configForm', c), modelsRes.models, { allowCustom: true });
+    const cfgCliPreview = $('#cfgCliPreview', c), cfgCliToggle = $('#cfgCliToggle', c);
+    function syncCliToggle() {
+      const expanded = cfgCliPreview.classList.contains('expanded');
+      cfgCliToggle.style.display = (expanded || cfgCliPreview.scrollHeight > cfgCliPreview.clientHeight + 2) ? '' : 'none';
+    }
     const fallbackModelIds = fallbackModels.slice();
     const fallbackCatalog = modelsRes.models.concat(
       fallbackModelIds.filter((id) => !modelsRes.models.some((m) => m.id === id)).map((id) => ({ id, name: id }))
@@ -1733,6 +1748,7 @@ dcd doctor</div>
       const pairs = collectCli().filter(([, v]) => v !== undefined && v !== null && v !== '');
       const lines = pairs.map(([k, v], i) => k + ' ' + cliQuote(v) + (i < pairs.length - 1 ? ' \\' : ''));
       $('#cfgCliPreview', c).textContent = 'dcd config set \\\n  ' + lines.join('\n  ');
+      syncCliToggle();
       const protocolCount = ['#cfgEnableResponses', '#cfgEnableChat', '#cfgEnableAnthropic'].filter((sel) => $(sel, c).checked).length;
       const pills = [
         ['流式输出', $('#cfgStreamEnabled', c).checked ? '已开启' : '已关闭', $('#cfgStreamEnabled', c).checked],
@@ -1766,6 +1782,12 @@ dcd doctor</div>
     $('#configForm', c).addEventListener('input', updateCliPreview);
     $('#configForm', c).addEventListener('change', updateCliPreview);
     $('#cfgCopyCli', c).addEventListener('click', () => copyText($('#cfgCliPreview', c).textContent));
+    cfgCliToggle.addEventListener('click', () => {
+      const expanded = cfgCliPreview.classList.toggle('expanded');
+      cfgCliToggle.textContent = expanded ? '收起' : '展开';
+      cfgCliToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      syncCliToggle();
+    });
     $('#configForm', c).addEventListener('submit', async (e) => {
       e.preventDefault(); const btn = $('#cfgSaveBtn', c); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 保存中';
       const payload = {
@@ -1817,7 +1839,7 @@ dcd doctor</div>
         <div class="card">
           <div class="card-head"><div><h2>真实协议测试</h2><div class="desc">通过本机网关真实 /v1 端点发起请求，完整经过鉴权、账号池路由与协议层，会计入账号统计和限流；支持系统提示词、三种协议和 SSE 流式。</div></div></div>
           <form id="testForm" class="stack">
-            <div class="form-grid">
+            <div class="form-grid test-setup-grid">
               <div class="field"><label for="testProtocol">协议端点</label><select id="testProtocol">${protocolOptions.map(([v, l, ep]) => `<option value="${v}">${l} · ${ep}</option>`).join('')}</select></div>
               <div class="field"><label>模型</label>${comboboxHtml('testModel', models, selectedModel, models.length ? '选择测试模型…' : '（未读取到模型，请先配置账号）')}</div>
             </div>
@@ -2507,11 +2529,6 @@ dcd doctor</div>
   }
   let loginMode = 'qr';
   const qrDialog = $('#qrDialog');
-  const qrLogoImg = $('#qrLogoImg');
-  if (qrLogoImg) qrLogoImg.addEventListener('error', () => {
-    const logo = $('#qrLogo'); if (!logo) return;
-    logo.classList.add('fallback'); logo.textContent = '豆包 · 飞书';
-  });
   function qrSetSteps(step) {
     const order = ['scan', 'confirm', 'done'];
     $$('.qr-step', qrDialog).forEach((el) => {
