@@ -2770,7 +2770,7 @@ dcd doctor</div>
       } catch { /* 轮询本身会重试；这里不打断用户 */ }
     }, QR_AUTO_REFRESH_MS);
   }
-  function scheduleQrPoll(delay = 1500) {
+  function scheduleQrPoll(delay = 2000) {
     stopQrPolling();
     const id = qrState.id; if (!id) return;
     qrState.timer = setTimeout(async () => {

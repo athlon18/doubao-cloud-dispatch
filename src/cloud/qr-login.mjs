@@ -5,7 +5,8 @@
 import crypto from 'node:crypto';
 import { normalizeCookieInput } from './cookies.mjs';
 import { createSigner, MAC_UA } from './signer.mjs';
-import { freshClientIdentity, normalizeAccountIdentity, profileForSurface, publicIdentity, defaultSurfaceForProfile, backfillClientIdentity, CLIENT_SURFACES } from './identity.mjs';
+import { freshClientIdentity, normalizeAccountIdentity, profileForSurface, publicIdentity, defaultSurfaceForProfile, backfillClientIdentity, isRegisteredClientIdentity, CLIENT_SURFACES } from './identity.mjs';
+import { provisionClientIdentity } from './desktop-device-register.mjs';
 
 const BASE_URL = 'https://www.doubao.com';
 const PASSPORT_HOST = 'https://accounts.doubao.com';
@@ -22,6 +23,7 @@ const CAPTCHA_BUILD_VERSION = '4.0.26';
 const CAPTCHA_REAL_VERSION = process.env.DCD_CAPTCHA_REAL_VERSION || '1.0.0.1138';
 const REFERER = `${BASE_URL}/`;
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
+const WINDOWS_PAGE_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
 // 豆包桌面客户端（Mac/Windows App）扫码通道使用的 UA；客户端通道走 www.doubao.com 的 passport 接口，
 // 不依赖网页端匿名会话（biz_auth）和 bdms 签名。
 const CLIENT_USER_AGENT = MAC_UA;
@@ -280,6 +282,9 @@ export function createQrLoginManager({
   signer: injectedSigner = null,
   signerOptions = { platform: 'mac', ua: USER_AGENT },
   channel = 'client',
+  minPollIntervalMs = 2000,
+  deviceRegistrar = null,
+  env = process.env,
 } = {}) {
   if (typeof onConfirmed !== 'function') throw new Error('createQrLoginManager: onConfirmed is required');
   const shortId = (id) => String(id || '').slice(0, 8);
@@ -312,14 +317,41 @@ export function createQrLoginManager({
   }
   let autoSignerPromise = null;
   let dpopKey = null;
-  // 每个扫码会话独立绑定一套客户端身份；仅在更新已有账号时复用该账号已存的身份。
-  function resolveSessionIdentity({ identity, surface, accountProfile } = {}) {
+  // 每个账号独立走官方设备注册：新账号或旧的非注册身份向官方 desktop/device_register 申请一套
+  // 服务端签发的 DID/iid；仅更新已注册的同一端账号时才复用其身份。禁止共享同一物理设备 DID，
+  // 也禁止本地随机伪造 deviceId/iid。
+  async function resolveSessionIdentity({ identity, surface, accountProfile, channel: loginChannel = channel } = {}) {
     let base = null;
     try { base = normalizeAccountIdentity(identity); } catch { base = null; }
     const requestedSurface = surface && CLIENT_SURFACES[surface] ? surface : '';
-    if (requestedSurface && base?.surface && requestedSurface !== base.surface) base = null; // 换端登录必须生成新身份
+    if (requestedSurface && base?.surface && requestedSurface !== base.surface) base = null; // 换端登录必须申请新设备身份
     const targetSurface = requestedSurface || (base?.surface && CLIENT_SURFACES[base.surface] ? base.surface : '') || defaultSurfaceForProfile(accountProfile);
     const normalizedSurface = CLIENT_SURFACES[targetSurface] ? targetSurface : 'mac-client';
+    if (loginChannel === 'client' && String(normalizedSurface).endsWith('-client')) {
+      if (base && base.surface === normalizedSurface && isRegisteredClientIdentity(base)) {
+        return backfillClientIdentity(base).identity;
+      }
+      const registrar = typeof deviceRegistrar === 'function'
+        ? deviceRegistrar
+        : (target, opts) => provisionClientIdentity(target, {
+          ...opts,
+          env,
+          logger: { info: logInfo, warn: logWarn },
+        });
+      let registered;
+      try {
+        registered = await registrar(normalizedSurface, { base, now: now(), env });
+      } catch (err) {
+        const reason = cleanLogText(err?.message || err);
+        logWarn(`device register failed surface=${normalizedSurface}: ${reason}`);
+        throw new Error(`设备初始化注册失败：${reason}`);
+      }
+      if (!isRegisteredClientIdentity(registered)) {
+        throw new Error('设备初始化注册失败：未返回已注册的设备身份');
+      }
+      logInfo(`device ready surface=${normalizedSurface} mode=${base ? 'update-reprovision' : 'create'} registered=${Boolean(registered.deviceRegistered)}`);
+      return backfillClientIdentity(normalizeAccountIdentity(registered)).identity;
+    }
     const fresh = freshClientIdentity(normalizedSurface, {
       deviceId: base?.deviceId || undefined,
       iid: base?.iid || undefined,
@@ -367,6 +399,34 @@ export function createQrLoginManager({
       });
     }
     return autoSignerPromise;
+  }
+
+  // 官方客户端登录页同样挂载 bdms（pageId 26930，路径含 /passport），
+  // get_qrcode/check_qrconnect 等请求都会带 a_bogus；客户端通道必须按对应端 UA 生成独立签名器。
+  const clientSigners = new Map();
+  let signerQueue = Promise.resolve();
+  function resolveClientSigner(session) {
+    if (injectedSigner === false) return null;
+    if (injectedSigner && typeof injectedSigner.sign === 'function') return injectedSigner;
+    const platform = session.identity?.platform === 'windows' ? 'windows' : 'mac';
+    const ua = session.ua || session.identity?.userAgent || CLIENT_USER_AGENT;
+    const cacheKey = `${platform}|${ua}`;
+    if (!clientSigners.has(cacheKey)) {
+      const promise = Promise.resolve().then(() => createSigner({ ...(signerOptions || {}), platform, ua })).catch((err) => {
+        clientSigners.delete(cacheKey);
+        throw err;
+      });
+      clientSigners.set(cacheKey, promise);
+    }
+    return clientSigners.get(cacheKey);
+  }
+  async function signClientRequest(session, url, init) {
+    const signer = await resolveClientSigner(session);
+    if (!signer) return { url, headers: init.headers || {} };
+    const run = signerQueue.then(() => signer.sign(url, init));
+    signerQueue = run.catch(() => {});
+    const signed = await run;
+    return { url: String(signed?.url || url), headers: { ...(init.headers || {}), ...(signed?.headers || {}) } };
   }
 
   async function request(url, { cookies, extraHeaders = {}, followRedirects = false, timeout = 15000, method = 'GET', body = undefined, bareHeaders = false } = {}) {
@@ -464,7 +524,7 @@ export function createQrLoginManager({
       'x-tt-passport-csrf-token': session.csrfToken,
       'x-tt-passport-trace-id': session.traceId,
       'x-tt-passport-aid-sign': passportAidSign(ts, path),
-      'sec-ch-ua-platform': '"macOS"',
+      'sec-ch-ua-platform': session.identity?.platform === 'windows' ? '"Windows"' : '"macOS"',
       'sec-ch-ua': '"Google Chrome";v="147", "Chromium";v="147", "Not:A-Brand";v="24"',
       'sec-ch-ua-mobile': '?0',
       'sec-fetch-dest': 'empty',
@@ -489,60 +549,75 @@ export function createQrLoginManager({
     }
   }
 
-  // 按 MacBook 豆包 2.app 内置 passport SDK（4.4.6）真实链路构造客户端请求：
-  // accounts.doubao.com + aid=582478 + generalParams(did/device_id/iid/os_type=3/terminal_type=1)
-  // + 插件补的 account_sdk_source_info / p_ca / fp / multi_login / biz_trace_id
-  // + sign/qs（前 10 个排序参数）+ ts + x-tt-passport-aid-sign + CSRF 头。
+  // 官方 Mac/Windows 豆包客户端扫码登录走内置登录页 /client-login-modal（flow-account/client-login）：
+  // 2026-12-27 实抓官方登录页与真机日志确认：
+  //   - aid=582478（AppId 582478 → 豆包电脑版 / DeviceType 1），网页版 /chat/login 的 497858 会落成豆包 Web；
+  //   - device_platform=desktop、terminal_type=1（PC），os_type 必须按真实端：Mac=3 / Windows=1
+  //     （Linux=2；在 Linux 上跑 Playwright 抓包时 web SDK 自动算成 os_type=2，曾被误当成桌面固定值）；
+  //   - 登录页 JS 插件会在 device_platform=desktop 时把 passport SDK 的 version_code 覆盖为 pc_version
+  //     （官方 2.42.12 抓包即 version_code=2.42.12；登录 URL 上仍保留 version_code=20800）；
+  //   - 登录页 JS 通过 window.neotix.ShellApiDevice.getDeviceInfo() 读取客户端真实 device_id；
+  //     服务端按 device_id 关联已登记的原生设备信息（MacBook Pro / MacOS、Windows 主机 / Windows），
+  //     随机/合成 device_id 无法关联到原生设备，只会按 Web 兜底落成 Chrome / web。
+  // 这里按官方登录页抓包构造：web SDK 4.4.6 / p_ca=4.0.26、account_sdk_source_info(XOR5)、
+  // biz_trace_id、sign/qs、aid-sign、a_bogus，并显式携带当前 identity 的真实 device_id / iid / fp。
   async function clientPassportRequest(session, path, extraParams = {}, opts = {}) {
     const method = opts.method || 'GET';
     const bodyData = opts.bodyData || null;
+    const includeCaptchaParams = opts.includeCaptchaParams !== false;
     const ts = passportTs(now());
     const identity = session.identity || {};
-    const appAid = identity.appId || CLIENT_APP_AID;
-    const deviceId = identity.deviceId || session.fp.replace(/^verify_/, '');
-    const iid = identity.iid || '';
-    const common = clientCommonParams(identity);
+    const desktop = identity.platform === 'macos' || identity.platform === 'windows' || identity.surface === 'mac-client' || identity.surface === 'windows-client';
+    const devicePlatform = desktop ? 'desktop' : 'web';
+    const aid = String(identity.appId || CLIENT_APP_AID).trim() || CLIENT_APP_AID;
+    // 与原生客户端真实参数一致：Mac os_type=3、Windows os_type=1、Linux=2；
+    // 桌面端 terminal_type=1（PC）。服务端再用 device_id 关联原生设备登记信息（MacBook Pro / MacOS）。
+    const fallbackOsType = identity.platform === 'windows' ? 1 : identity.platform === 'macos' ? 3 : 2;
+    const clientOsType = desktop
+      ? (Number.isFinite(Number(identity.osType)) ? Math.round(Number(identity.osType)) : fallbackOsType)
+      : 2;
+    const clientTerminalType = desktop ? 1 : 2;
     const params = {
-      ...common,
+      ...extraParams,
       passport_jssdk_version: PASSPORT_JSSDK_VERSION,
       passport_jssdk_type: PASSPORT_JSSDK_TYPE,
       is_from_ttaccountsdk: 1,
-      aid: appAid,
+      aid,
       language: 'zh',
       account_app_language: 'zh-CN',
-      account_sdk_source: 'web',
-      multi_login: 1,
-      account_sdk_source_info: session.browserInfoEncoded,
-      p_ca: CAPTCHA_BUILD_VERSION,
-      p_ca_real: CAPTCHA_REAL_VERSION,
-      fp: session.fp,
-      verifyFp: session.fp,
-      biz_trace_id: session.traceId,
       ts,
-      device_platform: 'web',
-      did: deviceId,
-      device_id: deviceId,
-      iid,
-      os_type: identity.osType ?? 3,
-      terminal_type: identity.terminalType ?? 1,
-      ...extraParams,
+      ...(includeCaptchaParams ? {
+        p_ca: CAPTCHA_BUILD_VERSION,
+        p_ca_real: CAPTCHA_REAL_VERSION,
+        fp: session.fp,
+        verifyFp: session.fp,
+      } : {}),
+      multi_login: 1,
+      account_sdk_source: 'web',
+      account_sdk_source_info: session.browserInfoEncoded,
+      biz_trace_id: session.traceId,
+      device_platform: devicePlatform,
+      ...(identity.deviceId ? { device_id: identity.deviceId } : {}),
+      ...(identity.iid ? { iid: identity.iid } : {}),
+      os_type: clientOsType,
+      terminal_type: clientTerminalType,
+      version_code: identity.pcVersion || identity.versionCode || '20800',
     };
     const signData = bodyData ? Object.fromEntries(Object.entries(bodyData).filter(([, v]) => v !== undefined)) : {};
     const { sign, qs } = passportSignParams(params, PASSPORT_APP_KEY, signData);
     const query = new URLSearchParams();
     for (const [k, v] of Object.entries({ ...params, sign, qs })) query.set(k, String(v));
-    const isWindows = identity.platform === 'windows';
-    const headers = {
-      'User-Agent': session.ua || identity.userAgent || CLIENT_USER_AGENT,
-      Accept: 'application/json, text/javascript',
-      'Accept-Language': 'zh-CN,zh;q=0.9',
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Referer: `${BASE_URL}/chat/login`,
+    let headers = {
+      'User-Agent': session.ua || USER_AGENT,
+      Accept: 'application/json, text/plain, */*',
+      'Accept-Language': 'zh-CN',
+      'Content-Type': opts.contentType || 'application/x-www-form-urlencoded',
+      Referer: opts.referer || REFERER,
       Origin: BASE_URL,
       'x-tt-passport-csrf-token': session.csrfToken,
       'x-tt-passport-trace-id': session.traceId,
-      'x-tt-passport-aid-sign': passportAidSign(ts, path, appAid),
-      'sec-ch-ua-platform': isWindows ? '"Windows"' : '"macOS"',
+      'x-tt-passport-aid-sign': passportAidSign(ts, path, aid),
+      'sec-ch-ua-platform': session.identity?.platform === 'windows' ? '"Windows"' : '"macOS"',
       'sec-ch-ua': '"Google Chrome";v="147", "Chromium";v="147", "Not:A-Brand";v="24"',
       'sec-ch-ua-mobile': '?0',
       'sec-fetch-dest': 'empty',
@@ -550,7 +625,13 @@ export function createQrLoginManager({
       'sec-fetch-site': 'same-site',
     };
     const body = method === 'POST' ? new URLSearchParams(signData).toString() : undefined;
-    return request(`${PASSPORT_HOST}${path}?${query.toString()}`, {
+    const host = opts.host || PASSPORT_HOST;
+    let url = `${host}${path}?${query.toString()}`;
+    const signed = await signClientRequest(session, url, { method, headers, body });
+    if (signed?.url) url = signed.url;
+    headers = signed?.headers || headers;
+    session.lastSigned = /[?&]a_bogus=/.test(url);
+    return request(url, {
       method,
       body,
       cookies: session.cookies,
@@ -560,28 +641,51 @@ export function createQrLoginManager({
     });
   }
 
-  // 豆包 2 客户端在未登录时也会先走 /passport/anonymity_user/biz_auth/ 拿匿名 user_token / LARK_SUITE_ACCESS_TOKEN；
-  // 缺少这组匿名会话 cookie 时，手机确认后上游会返回 error_code=7 或 2046。
+  // 官方登录页在 biz_auth 之前会先调 /passport/web/auth/get_oauth_token/（平台应用 8949），
+  // 再走 /passport/anonymity_user/biz_auth/ 拿匿名 user_token / LARK_SUITE_ACCESS_TOKEN。
+  async function clientOauthToken(session) {
+    try {
+      const res = await clientPassportRequest(session, '/passport/web/auth/get_oauth_token/', {}, {
+        method: 'POST',
+        bodyData: { platform_app_id: '8949' },
+        includeCaptchaParams: false,
+      });
+      Object.assign(session.cookies, res.cookies);
+      const parsed = parseJsonSafe(res.text);
+      const data = parsed?.data || parsed || {};
+      logInfo(`client get_oauth_token http=${res.status} message=${cleanLogText(parsed?.message || '') || 'none'} error_code=${data.error_code ?? parsed?.error_code ?? 'none'} desc=${cleanLogText(data.description || data.desc || '') || 'none'} dataKeys=${Object.keys(data).join(',') || 'none'}`);
+    } catch (err) {
+      logWarn(`client get_oauth_token failed: ${cleanLogText(err?.message || err)}`);
+    }
+  }
+
+  // 豆包客户端未登录时也会先拿匿名 user_token / LARK_SUITE_ACCESS_TOKEN；
+  // biz_auth 同样按当前 identity 的端类型上报（desktop/os_type/terminal_type），不能把 Mac/Windows 混成 web。
   async function clientBizAuth(session) {
     if (!dpopKey) dpopKey = createDpopKey();
     const dpop = buildDpopToken(dpopKey, now());
+    const identity = session.identity || {};
+    const desktop = identity.platform === 'macos' || identity.platform === 'windows' || identity.surface === 'mac-client' || identity.surface === 'windows-client';
     const bodyData = {
       client_id: BIZ_CLIENT_ID,
       client_type: 'Lark',
       scope: 'internal',
       d_pop: dpop,
-      terminal_type: session.identity?.terminalType ?? 1,
-      os_type: session.identity?.osType ?? 3,
+      terminal_type: Number.isFinite(Number(identity.terminalType)) ? Math.round(Number(identity.terminalType)) : (desktop ? 1 : 2),
+      os_type: Number.isFinite(Number(identity.osType)) ? Math.round(Number(identity.osType)) : (desktop ? 1 : 2),
     };
     const res = await clientPassportRequest(session, '/passport/anonymity_user/biz_auth/', {}, {
       method: 'POST',
       bodyData,
+      host: BASE_URL,
+      includeCaptchaParams: false,
+      referer: `${BASE_URL}/chat/login`,
     });
     Object.assign(session.cookies, res.cookies);
     const parsed = parseJsonSafe(res.text);
     const data = parsed?.data || parsed || {};
     const ok = res.status === 200 && (Boolean(data.access_token) || Boolean(session.cookies.user_token));
-    logInfo(`client biz_auth http=${res.status} ok=${ok} dataKeys=${Object.keys(data).join(',') || 'none'} userToken=${Boolean(session.cookies.user_token)} larkToken=${Boolean(session.cookies.LARK_SUITE_ACCESS_TOKEN)}`);
+    logInfo(`client biz_auth http=${res.status} ok=${ok} signed=${Boolean(session.lastSigned)} dataKeys=${Object.keys(data).join(',') || 'none'} userToken=${Boolean(session.cookies.user_token)} larkToken=${Boolean(session.cookies.LARK_SUITE_ACCESS_TOKEN)}`);
     if (!ok) {
       const desc = data.description || data.desc || parsed?.message || '';
       throw new Error(`初始化扫码会话失败（error_code=${data.error_code ?? parsed?.error_code ?? res.status}${desc ? `：${cleanLogText(desc)}` : ''}）`);
@@ -592,20 +696,33 @@ export function createQrLoginManager({
   async function clientInit(session) {
     const identity = session.identity;
     if (!identity?.deviceId) throw new Error('扫码会话缺少设备身份');
-    session.ua = identity.userAgent || CLIENT_USER_AGENT;
-    session.fp = identity.fp || ('verify_' + identity.deviceId);
+    // 官方客户端内置登录页运行在客户端同一 Chromium/WebView 中，必须沿用真机客户端 UA
+    // （SamanthaDoubao/<pcVersion>），否则服务端登录记录会落成普通 Chrome 而不是 macOS/Windows 客户端。
+    session.ua = identity.userAgent || (identity.platform === 'windows' ? WINDOWS_PAGE_USER_AGENT : MAC_UA);
+    // 原生客户端 WebView 沿用真机长期稳定的 s_v_web_id / fp；缺失时才生成临时指纹。
+    session.fp = identity.fp || generateVerifyFp();
     session.traceId = generateTraceId();
     session.browserInfoEncoded = xor5Hex(JSON.stringify(buildBrowserInfo(identity)));
+    session.cookies.s_v_web_id = session.cookies.s_v_web_id || session.fp;
+    session.cookies.biz_trace_id = session.cookies.biz_trace_id || session.traceId;
     const uaHeader = { 'User-Agent': session.ua };
-    const accept = 'application/json, text/javascript';
     const common = clientCommonParams(identity);
+    const clientAid = String(identity.appId || CLIENT_APP_AID).trim() || CLIENT_APP_AID;
+    const clientOsType = Number.isFinite(Number(identity.osType)) ? Math.round(Number(identity.osType)) : (identity.platform === 'windows' ? 1 : 3);
     const appQuery = new URLSearchParams({
-      aid: identity.appId || CLIENT_APP_AID,
-      real_aid: identity.appId || CLIENT_APP_AID,
+      aid: clientAid,
+      real_aid: clientAid,
       ...common,
+      // 官方内置登录页 URL 实抓（mac 2.42.12）：device_platform=desktop、os_type=3、terminal_type=1、
+      // version_code=20800（页面 JS 随后会把 passport SDK 覆盖为 pc_version=2.42.12）。
+      device_platform: 'desktop',
+      os_type: String(clientOsType),
+      terminal_type: String(Number.isFinite(Number(identity.terminalType)) ? Math.round(Number(identity.terminalType)) : 1),
+      version_code: identity.versionCode || '20800',
     });
-    const loginUrl = `${BASE_URL}/chat/login?${appQuery}`;
-    // 按 Mac 豆包 2 客户端登录页的 URL 形态进入，让 ttwid / 风控上下文带桌面客户端身份。
+    const loginUrl = `${BASE_URL}/client-login-modal?${appQuery}`;
+    // 打开官方桌面客户端真实登录页（/client-login-modal → /flow-account/client-login/client-login-modal），
+    // 而不是网页版 /chat/login；只有该页面的 SDK 才会使用 aid=582478 的桌面登录协议。
     const home = await request(loginUrl, {
       cookies: session.cookies,
       extraHeaders: {
@@ -618,33 +735,92 @@ export function createQrLoginManager({
     });
     Object.assign(session.cookies, home.cookies);
 
-    // 对应客户端 chat-startup 的 initCsrfToken：/passport/safe/csrf_token/?real_aid=&device_id=<真机 deviceId>。
-    const csrfQuery = new URLSearchParams({
-      aid: identity.appId || CLIENT_APP_AID,
-      ...common,
-    });
-    const csrfRes = await request(`${BASE_URL}/passport/safe/csrf_token/?${csrfQuery}`, {
-      cookies: session.cookies,
-      extraHeaders: { ...uaHeader, Accept: accept, Referer: loginUrl },
-      followRedirects: true,
-      bareHeaders: true,
-    });
-    Object.assign(session.cookies, csrfRes.cookies);
-    const parsedCsrf = parseJsonSafe(csrfRes.text);
-    const csrf = parsedCsrf?.data?.passport_csrf_token || session.cookies.passport_csrf_token || session.cookies.passport_csrf_token_default || '';
-    logInfo(`client csrf http=${csrfRes.status} ok=${Boolean(csrf)} cookieNames=${Object.keys(session.cookies).join(',') || 'none'}`);
+    // 与官方登录页一致：csrf_token 由 accounts.doubao.com 下发并经过 bdms a_bogus 签名。
+    let csrf = session.cookies.passport_csrf_token || session.cookies.passport_csrf_token_default || '';
+    let csrfStatus = 0;
+    if (!csrf) {
+      const csrfQuery = new URLSearchParams({
+        aid: clientAid,
+        version_code: identity.versionCode || '20800',
+        language: 'zh',
+        device_platform: 'desktop',
+        doubao_device_platform: 'desktop',
+        os: identity.platform === 'windows' ? 'windows' : 'macOS',
+        pkg_type: 'release_version',
+        pc_version: identity.pcVersion || CLIENT_PC_VERSION,
+        doubao_pc_version: identity.pcVersion || CLIENT_PC_VERSION,
+        web_id: common.web_id,
+        tea_uuid: common.tea_uuid,
+        region: '',
+        sys_region: '',
+        samantha_web: '1',
+        web_platform: 'desktop',
+        'use-olympus-account': '1',
+        web_tab_id: identity.webTabId || crypto.randomUUID(),
+      });
+      const csrfUrl = `${PASSPORT_HOST}/passport/safe/csrf_token/?${csrfQuery}`;
+      const csrfHeaders = {
+        'User-Agent': session.ua,
+        Accept: 'application/json, text/plain, */*',
+        'Accept-Language': 'zh-CN',
+        Referer: REFERER,
+        Origin: BASE_URL,
+      };
+      let signedCsrf = await signClientRequest(session, csrfUrl, { method: 'GET', headers: csrfHeaders });
+      const csrfRes = await request(signedCsrf?.url || csrfUrl, {
+        cookies: session.cookies,
+        extraHeaders: { ...csrfHeaders, ...(signedCsrf?.headers || {}) },
+        followRedirects: true,
+        bareHeaders: true,
+      });
+      csrfStatus = csrfRes.status;
+      Object.assign(session.cookies, csrfRes.cookies);
+      const parsedCsrf = parseJsonSafe(csrfRes.text);
+      csrf = parsedCsrf?.data?.passport_csrf_token || session.cookies.passport_csrf_token || session.cookies.passport_csrf_token_default || '';
+    }
+    if (!csrf) {
+      const fallback = await request(`${BASE_URL}/passport/safe/csrf_token/?aid=${clientAid}`, {
+        cookies: session.cookies,
+        extraHeaders: { ...uaHeader, Accept: 'application/json, text/plain, */*' },
+        followRedirects: true,
+      });
+      csrfStatus = fallback.status;
+      Object.assign(session.cookies, fallback.cookies);
+      const parsedCsrf = parseJsonSafe(fallback.text);
+      csrf = parsedCsrf?.data?.passport_csrf_token || session.cookies.passport_csrf_token || session.cookies.passport_csrf_token_default || '';
+    }
+    logInfo(`client csrf http=${csrfStatus} ok=${Boolean(csrf)} cookieNames=${Object.keys(session.cookies).join(',') || 'none'}`);
     if (!csrf) throw new Error('未能获取登录参数（csrf token）');
     session.csrfToken = csrf;
     session.cookies.passport_csrf_token = session.cookies.passport_csrf_token || csrf;
 
+    await clientAccountInfo(session);
+    await clientOauthToken(session);
     await clientBizAuth(session);
     return loginUrl;
+  }
+
+  // 官方桌面登录页（client-login-modal）初始化时会先请求 /passport/account/info/v2/；
+  // 服务端按 device_id 关联原生设备登记信息（MacBook Pro / MacOS、Windows 主机 / Windows）。
+  // 该请求不能省略：缺少它时服务端只会按 UA 兜底落成 Chrome / web。
+  async function clientAccountInfo(session) {
+    try {
+      const res = await clientPassportRequest(session, '/passport/account/info/v2/', {}, {
+        includeCaptchaParams: false,
+      });
+      Object.assign(session.cookies, res.cookies);
+      const parsed = parseJsonSafe(res.text);
+      const data = parsed?.data || parsed || {};
+      logInfo(`client account_info http=${res.status} message=${cleanLogText(parsed?.message || '') || 'none'} error_code=${data.error_code ?? parsed?.error_code ?? 'none'} dataKeys=${Object.keys(data).join(',') || 'none'}`);
+    } catch (err) {
+      logWarn(`client account_info failed: ${cleanLogText(err?.message || err)}`);
+    }
   }
 
   async function clientStart(session) {
     await clientInit(session);
     const qrRes = await clientPassportRequest(session, '/passport/web/get_qrcode/', { next: BASE_URL });
-    logInfo(`client get_qrcode http=${qrRes.status} surface=${session.identity.surface} device=${String(session.identity.deviceId).slice(0, 4)}… fp=verify aid=${session.identity.appId || CLIENT_APP_AID} signed=1`);
+    logInfo(`client get_qrcode http=${qrRes.status} surface=${session.identity.surface} device=${String(session.identity.deviceId).slice(0, 4)}… fp=verify aid=${session.identity.appId || CLIENT_APP_AID} signed=${Boolean(session.lastSigned)}`);
     return qrRes;
   }
 
@@ -700,7 +876,7 @@ export function createQrLoginManager({
     } catch (err) {
       return { ...{ id: '', flow: 'sms', status: 'error', message: String(err?.message || err), mobile: '', accountId: '', mode: accountId ? 'update' : 'create', account: null }, httpStatus: 400 };
     }
-    const sessionIdentity = resolveSessionIdentity({ identity, surface, accountProfile });
+    const sessionIdentity = await resolveSessionIdentity({ identity, surface, accountProfile, channel: 'client' });
     const session = {
       id: crypto.randomUUID(),
       flow: 'sms',
@@ -866,7 +1042,7 @@ export function createQrLoginManager({
 
   async function start({ label = '', accountId = '', enabled = true, primary = false, identity, surface, accountProfile } = {}) {
     cleanup();
-    const sessionIdentity = resolveSessionIdentity({ identity, surface, accountProfile });
+    const sessionIdentity = await resolveSessionIdentity({ identity, surface, accountProfile, channel });
     const session = {
       id: crypto.randomUUID(),
       identity: sessionIdentity,
@@ -1014,6 +1190,8 @@ export function createQrLoginManager({
     if (session.status === 'confirmed' || session.status === 'expired' || session.status === 'error') return publicView(session);
     if (session.pollPromise) return session.pollPromise;
     if (session.retryAt && now() < session.retryAt) return publicView(session);
+    // 官方页面轮询约 2 秒一次；过密会触发 passport error_code=7（访问太频繁）。
+    if (minPollIntervalMs > 0 && session.lastPollAt && now() - session.lastPollAt < minPollIntervalMs) return publicView(session);
     if (now() >= session.expiresAt) {
       session.status = 'expired';
       session.message = '二维码已过期，请重新生成';
@@ -1025,6 +1203,7 @@ export function createQrLoginManager({
       return publicView(session);
     }
 
+    session.lastPollAt = now();
     session.pollPromise = (async () => {
       try {
         let res;
@@ -1049,7 +1228,10 @@ export function createQrLoginManager({
         const verifyMeta = errorCode !== 0 && (data.verify_ways || data.pack_verify_way)
           ? ` verifyWays=${cleanLogText(JSON.stringify(data.verify_ways || data.pack_verify_way))} verifyDesc=${cleanLogText(data.verify_scene_desc || data.description || '')}`
           : '';
-        logInfo(`poll id=${shortId(session.id)} http=${res.status} error_code=${errorCode ?? 'none'} status=${rawStatus || 'none'} topMessage=${cleanLogText(parsed?.message || '') || 'none'} desc=${cleanLogText(rawDesc) || 'none'} dataKeys=${Object.keys(data || {}).join(',') || 'none'}${scanMeta}${verifyMeta}`);
+        const errMeta = errorCode !== 0 && (data.captcha || data.desc_url)
+          ? ` descUrl=${cleanLogText(data.desc_url || '') || 'none'} captcha=${cleanLogText(typeof data.captcha === 'string' ? data.captcha : JSON.stringify(data.captcha || '')) || 'none'}`
+          : '';
+        logInfo(`poll id=${shortId(session.id)} http=${res.status} error_code=${errorCode ?? 'none'} status=${rawStatus || 'none'} topMessage=${cleanLogText(parsed?.message || '') || 'none'} desc=${cleanLogText(rawDesc) || 'none'} dataKeys=${Object.keys(data || {}).join(',') || 'none'}${scanMeta}${verifyMeta}${errMeta}`);
         if ((errorCode !== 0 && errorCode !== undefined) || ['scanned', 'confirmed', 'expired'].includes(rawStatus)) {
           recordDiagnostic(session, 'poll', {
             errorCode: errorCode === undefined ? null : errorCode,

@@ -1,6 +1,8 @@
 // 账号池可用性摘要：让 /health 与后台能明确区分「账号总数」和「真正可派发账号数」。
-// 只看本地风控台账，不发起任何上游请求。
+// 只看本地风控台账与本地离线包生命周期，不发起任何上游请求。
 // 关键：710022004 按「账号+通道线路」冷却，只废掉一条线路，账号仍有其它可用线路时算可用。
+import fs from 'node:fs';
+import { defaultMobileOfflineFile, parseBundleDateMs } from '../cloud/mobile-offline.mjs';
 import { getAccountBlock, isProfileBlocked } from '../cloud/failover.mjs';
 import { channelForRequest } from '../cloud/channels.mjs';
 import { resolveAccountRoutes } from '../cloud/account-routes.mjs';
@@ -12,11 +14,32 @@ function isActive(rec, now) {
 }
 
 /** 返回某账号每条线路的可用状态，供 /health、后台与管理接口共用。 */
+function mobileBundleExpiryBlock(route, now) {
+  if (route.profile !== 'ios' && route.profile !== 'android') return null;
+  const target = route.offlineFile || defaultMobileOfflineFile(route.profile);
+  try {
+    const bundle = JSON.parse(fs.readFileSync(target, 'utf8'));
+    const expiresMs = parseBundleDateMs(bundle?.expiresAt);
+    if (expiresMs === null || expiresMs > now) return null;
+    return {
+      code: 'MOBILE_OFFLINE_PROFILE_EXPIRED',
+      scope: 'route',
+      reason: 'offline_profile_expired',
+      blockedUntil: Number.MAX_SAFE_INTEGER,
+      expiresAt: bundle.expiresAt,
+    };
+  } catch {
+    // 文件缺失/损坏由派发阶段按 MOBILE_OFFLINE_PROFILE_* 失败关闭，这里只补充可见的过期状态。
+    return null;
+  }
+}
+
 export function accountRouteStates(account, { file, now = Date.now() } = {}) {
   const accountBlock = getAccountBlock(account.id, { file, now });
   const routes = resolveAccountRoutes(account).map((route) => {
     const channel = channelForRequest(route.profile, { accountIdentity: route.identity });
-    const block = accountBlock || isProfileBlocked(route.profile, { file, now, accountId: account.id, channel });
+    const ledgerBlock = accountBlock || isProfileBlocked(route.profile, { file, now, accountId: account.id, channel });
+    const block = ledgerBlock && isActive(ledgerBlock, now) ? ledgerBlock : mobileBundleExpiryBlock(route, now);
     return {
       profile: route.profile,
       label: route.label,

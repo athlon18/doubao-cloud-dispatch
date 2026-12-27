@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { syncQoder, syncCodex } from '../bin/sync-model-catalog.mjs';
+import { syncQoder, syncCodex, loadReasoningOverrides } from '../bin/sync-model-catalog.mjs';
 
 const models = [
   { id: 'model-a', display_name: 'Model A', context_window: 300000 },
@@ -49,4 +49,36 @@ test('syncCodex regenerates full catalog from dynamic list using first entry as 
   assert.equal(saved.models[0].base_instructions, 'keep me');
   assert.equal(saved.models[0].priority, 0);
   assert.equal(saved.models[1].priority, 1);
+});
+
+test('loadReasoningOverrides 只提取内置目录的 reasoning 字段并按 slug 建表', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-overrides-'));
+  const file = path.join(dir, 'codex-models.json');
+  fs.writeFileSync(file, JSON.stringify({
+    models: [
+      { slug: 'seed-lite-7b', display_name: 'Lite', default_reasoning_level: 'max', supported_reasoning_levels: [{ effort: 'max' }], context_window: 256000 },
+      { slug: 'plain-model', display_name: 'Plain', context_window: 128000 },
+    ],
+  }));
+  const ov = loadReasoningOverrides(file);
+  assert.deepEqual(ov['seed-lite-7b'], { default_reasoning_level: 'max', supported_reasoning_levels: [{ effort: 'max' }] });
+  assert.equal(ov['plain-model'], undefined);
+});
+
+test('syncCodex 按 slug 回灌内置 reasoning 元数据，其余模型沿用模板默认', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-reasoning-merge-'));
+  const file = path.join(dir, 'models.json');
+  fs.writeFileSync(file, JSON.stringify({ models: [{ slug: 'old', base_instructions: 'keep me', default_reasoning_level: null, supported_reasoning_levels: [] }] }));
+  const overrides = {
+    'model-a': { default_reasoning_level: 'max', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'max' }] },
+  };
+  const out = syncCodex({ models, args: { models: file }, overrides });
+  assert.equal(out.count, 2);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const bySlug = Object.fromEntries(saved.models.map((m) => [m.slug, m]));
+  assert.equal(bySlug['model-a'].default_reasoning_level, 'max');
+  assert.deepEqual(bySlug['model-a'].supported_reasoning_levels, [{ effort: 'low' }, { effort: 'max' }]);
+  assert.equal(bySlug['model-b'].default_reasoning_level, null);
+  assert.deepEqual(bySlug['model-b'].supported_reasoning_levels, []);
+  assert.equal(bySlug['model-a'].base_instructions, 'keep me');
 });

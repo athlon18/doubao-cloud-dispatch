@@ -1,5 +1,7 @@
 import { normalizeClientProfile, isMobileProfile, buildMobilePayload, buildMobileQuery, buildMobileQueryEntries, buildMobileHeaders } from './mobile-protocol.mjs';
 import { modelExtraParamsFor } from './model-profiles.mjs';
+import { REASONING_LEVEL_NUMERIC, normalizeReasoningEffort } from './reasoning-effort.mjs';
+export { REASONING_LEVEL_NUMERIC, normalizeReasoningEffort };
 // 豆包工作桌面端 /chat/completion 请求构造（新工作任务，工作模式）
 // 结构按豆包工作客户端「新工作任务」请求样本复刻：
 //   - option.conversation_mode = 2 + aggregate_params.conversation_mode = "2"
@@ -36,6 +38,23 @@ export const DEFAULTS = {
   reasoningEffort: 5,
   conversationMode: 2,
 };
+
+// Samantha 普通聊天通道：档位 → 深度思考/自动 CoT 开关（最小可逆映射，待产品拍板）。
+// 数值 1=minimal/low, 2=medium, 3=high, 4=xhigh, 5=max/ultra/persistent。
+// 显式传入的 useDeepThink/useAutoCot 优先；未显式传 effort 时保持现有 false/false，不翻转默认行为。
+export function samanthaThinkFlags(opts = {}) {
+  const explicitDeep = opts.useDeepThink == null ? null : opts.useDeepThink === true;
+  const explicitCot = opts.useAutoCot == null ? null : opts.useAutoCot === true;
+  const raw = opts.reasoningEffort;
+  if (raw == null || raw === '') {
+    return { use_deep_think: explicitDeep ?? false, use_auto_cot: explicitCot ?? false };
+  }
+  const effort = normalizeReasoningEffort(raw);
+  return {
+    use_deep_think: explicitDeep != null ? explicitDeep : effort >= 3,
+    use_auto_cot: explicitCot != null ? explicitCot : effort >= 2,
+  };
+}
 
 function resolveSkillPaths(opts, env) {
   if (Array.isArray(opts.localSkillPaths)) return opts.localSkillPaths;
@@ -144,7 +163,7 @@ export function buildPayload(text, opts = {}) {
   } : gtp;
 
   const modelKey = t.modelItemKey;
-  const effort = opts.reasoningEffort ?? DEFAULTS.reasoningEffort;
+  const effort = normalizeReasoningEffort(opts.reasoningEffort);
   const modeId = opts.modeId != null ? String(opts.modeId) : '3';
   const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
   const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
@@ -381,6 +400,7 @@ export function buildSamanthaPayload(text, opts = {}) {
   const sectionId = opts.sectionId || opts.lastSectionId || '0';
   const extraOption = opts.completionOption && typeof opts.completionOption === 'object' ? opts.completionOption : {};
   const extraBody = opts.extraBody && typeof opts.extraBody === 'object' && !Array.isArray(opts.extraBody) ? opts.extraBody : {};
+  const thinkFlags = samanthaThinkFlags(opts);
   const eventId = opts.eventId != null ? String(opts.eventId) : '0';
   const completionOption = {
     ...extraOption,
@@ -396,8 +416,8 @@ export function buildSamanthaPayload(text, opts = {}) {
     memory_type: opts.memoryType != null ? Number(opts.memoryType) : SAMANTHA_DEFAULTS.memoryType,
     message_from: opts.messageFrom != null ? Number(opts.messageFrom) : SAMANTHA_DEFAULTS.messageFrom,
     resend_for_regen: opts.resendForRegen === true,
-    use_deep_think: opts.useDeepThink === true,
-    use_auto_cot: opts.useAutoCot === true,
+    use_deep_think: thinkFlags.use_deep_think,
+    use_auto_cot: thinkFlags.use_auto_cot,
     ...(opts.threadSource !== undefined ? { thread_source: opts.threadSource } : {}),
     enable_commerce_credit: opts.enableCommerceCredit === true,
     event_id: eventId,

@@ -70,7 +70,7 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, signal } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, reasoningEffort, signal } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -85,6 +85,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     ...(modelEntry?.modeId != null ? { modeId: modelEntry.modeId } : {}),
     ...(modelEntry?.agentMode != null ? { agentMode: modelEntry.agentMode } : {}),
     ...(modelEntry?.deepThink != null ? { deepThink: modelEntry.deepThink } : {}),
+    ...(reasoningEffort != null ? { reasoningEffort } : {}),
   };
   const identity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
   const boundProfile = identity?.profile || '';

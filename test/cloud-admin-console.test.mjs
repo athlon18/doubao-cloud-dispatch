@@ -360,6 +360,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
 
     const p1 = await api(`/api/admin/accounts/qr/${sid}`);
     assert.equal(p1.data.status, 'scanned');
+    await new Promise((r) => setTimeout(r, 2100));
     const p2 = await api(`/api/admin/accounts/qr/${sid}`);
     assert.equal(p2.data.status, 'confirmed');
     assert.equal(p2.data.account.label, '扫码号');
@@ -376,6 +377,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
     const upd = await api('/api/admin/accounts/qr', { method: 'POST', body: { accountId, label: '扫码号' } });
     assert.equal(upd.res.status, 200);
     const u1 = await api(`/api/admin/accounts/qr/${upd.data.id}`);
+    await new Promise((r) => setTimeout(r, 2100));
     const u2 = await api(`/api/admin/accounts/qr/${upd.data.id}`);
     assert.equal(u1.data.status, 'scanned');
     assert.equal(u2.data.status, 'confirmed');

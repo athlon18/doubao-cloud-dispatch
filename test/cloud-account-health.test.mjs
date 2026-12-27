@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createAdminStore } from '../src/admin/store.mjs';
 import { markProfileRateLimited } from '../src/cloud/failover.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
-import { summarizeAccountAvailability } from '../src/gateway/account-health.mjs';
+import { accountRouteStates, summarizeAccountAvailability, summarizeRouteAvailability } from '../src/gateway/account-health.mjs';
 
 const logger = { log() {}, warn() {}, error() {} };
 
@@ -55,4 +55,31 @@ test('/health 不再在全部账号不可用时只报 ok=true + accounts=N', asy
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+
+test('iOS 离线会话包过期时线路在健康摘要中标记为 blocked', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dcd-health-ios-'));
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const acc = store.addAccount({ label: '助手', cookie: 'sessionid=ccc; z=3', profile: 'mac', primary: true });
+  const bundleFile = path.join(dir, 'mobile-ios-test.json');
+  fs.writeFileSync(bundleFile, JSON.stringify({
+    version: 1,
+    profile: 'ios',
+    capturedAt: '2026-12-19T21:16:36+08:00',
+    expiresAt: '2026-12-26T21:16:36+08:00',
+  }), { mode: 0o600 });
+  store.updateAccount(acc.id, {
+    routes: [
+      { profile: 'ios', label: 'iOS 离线通道', offlineFile: bundleFile },
+      { profile: 'mac', label: 'Mac 官方通道' },
+    ],
+  });
+  const now = Date.parse('2026-12-27T10:00:00Z');
+  const summary = summarizeRouteAvailability(store, { file: store.paths.rateLimit, now });
+  assert.deepEqual(summary, { totalRoutes: 2, usableRoutes: 1, blockedRoutes: 1, manualVerificationRoutes: 0 });
+  const states = accountRouteStates(store.getAccount(acc.id), { file: store.paths.rateLimit, now });
+  assert.equal(states.routes.find((r) => r.profile === 'ios').blocked, true);
+  assert.equal(states.routes.find((r) => r.profile === 'ios').block.code, 'MOBILE_OFFLINE_PROFILE_EXPIRED');
+  assert.equal(states.routes.find((r) => r.profile === 'mac').blocked, false);
 });

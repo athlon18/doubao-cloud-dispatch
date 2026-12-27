@@ -961,6 +961,7 @@ export function createAdminHandler({
           counts: { accounts: accountList.length, enabledAccounts: accountList.filter((a) => a.enabled).length, keys: keyData.keys.length, activeCooldowns },
           accountSummary: availability,
           routeSummary,
+          selfCheck: handleAdminRequest.selfCheckMonitor?.getLastReport?.() || null,
           stats: getStats ? getStats().snapshot() : {},
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),

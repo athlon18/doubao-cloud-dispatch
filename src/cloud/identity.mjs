@@ -101,6 +101,18 @@ function genNumericId(length = 16) {
   return out;
 }
 
+/** 判断一个客户端身份是否已通过官方 desktop/device_register 注册并带服务端签发的 DID/iid。 */
+export function isRegisteredClientIdentity(raw) {
+  let identity;
+  try { identity = normalizeAccountIdentity(raw); } catch { return false; }
+  if (!identity || !String(identity.surface || '').endsWith('-client')) return false;
+  return Boolean(
+    identity.deviceId
+    && identity.iid
+    && (identity.deviceRegistered === true || identity.registrationSource === 'desktop-device-register')
+  );
+}
+
 /** 生成一套全新的客户端身份；每次新扫码独立生成，绝不按宿主机或其它账号复用设备标识。 */
 export function freshClientIdentity(surface = 'mac-client', { deviceId, iid, webId, teaUuid, webTabId, browserLanguage, now = Date.now(), env = null } = {}) {
   const meta = CLIENT_SURFACES[surface];
@@ -176,6 +188,18 @@ export function normalizeAccountIdentity(raw) {
     msToken: clean(raw.msToken, 512),
     offlineFile: clean(raw.offlineFile || raw.mobileBundleFile, 512),
     capturedAt: clean(raw.capturedAt, 40),
+    // 官方 desktop/device_register 签发与硬件画像留档；用于审计每账号独立设备身份。
+    deviceToken: clean(raw.deviceToken, 1024),
+    deviceRegistered: raw.deviceRegistered === true ? true : undefined,
+    registrationSource: clean(raw.registrationSource, 40),
+    registeredAt: clean(raw.registeredAt, 40),
+    deviceModel: clean(raw.deviceModel, 80),
+    hardwareUuid: clean(raw.hardwareUuid || raw.macosUuid || raw.pcUuid, 80),
+    hardwareSerial: clean(raw.hardwareSerial || raw.macosSerial || raw.pcSerial, 80),
+    hardwareSku: clean(raw.hardwareSku || raw.sku, 80),
+    macAddress: clean(raw.macAddress || raw.mac, 40),
+    osVersion: clean(raw.osVersion, 40),
+    resolution: clean(raw.resolution, 40),
   };
   if (!fields.profile) fields.profile = profileForSurface(fields.surface);
   if (!VALID_PROFILES.includes(fields.profile)) throw new Error(`invalid identity profile: ${fields.profile}`);
@@ -219,6 +243,11 @@ export function publicIdentity(raw) {
     appId: identity.appId || '',
     capturedAt: identity.capturedAt || '',
     offlineFile: identity.offlineFile || '',
+    deviceRegistered: identity.deviceRegistered === true,
+    hasDeviceToken: Boolean(identity.deviceToken),
+    registrationSource: identity.registrationSource || '',
+    registeredAt: identity.registeredAt || '',
+    deviceModel: identity.deviceModel || '',
   };
 }
 
@@ -236,13 +265,13 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
     if (identity[key] !== value) { identity[key] = value; changed = true; }
   };
   if (String(identity.surface || '').endsWith('-client')) {
-    if (!identity.deviceId) set('deviceId', genNumericId(16));
-    if (identity.surface === 'mac-client' && !identity.iid) set('iid', genNumericId(16));
+    // 不再本地随机生成 deviceId/iid：客户端 DID/iid 必须由官方 desktop/device_register 签发，
+    // 缺失时由扫码/设备初始化流程重新向官方注册，杜绝假 ID 与共享单机 ID。
     if (!identity.webId) set('webId', genNumericId(19));
     // PC 客户端 tea_uuid 与 device_id 同源；旧回填曾把 tea_uuid 设成 iid，这里一并纠正。
-    set('teaUuid', identity.deviceId);
+    if (identity.deviceId) set('teaUuid', identity.deviceId);
     // 保留真实 s_v_web_id（verify_mx...）；只有缺失时才用设备号兜底，禁止每次启动覆盖真实指纹。
-    if (identity.surface === 'mac-client' && !identity.fp) set('fp', 'verify_' + identity.deviceId);
+    if (identity.deviceId && identity.surface === 'mac-client' && !identity.fp) set('fp', 'verify_' + identity.deviceId);
     if (!identity.webTabId) set('webTabId', crypto.randomUUID());
     if (!identity.browserLanguage) set('browserLanguage', 'zh-CN');
     const meta = CLIENT_SURFACES[identity.surface];
@@ -275,7 +304,7 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
         if (!identity.channel || (identity.surface === 'mac-client' && identity.channel === LEGACY_MAC_CHANNEL)) set('channel', target.channel);
         if (!identity.userAgent || /SamanthaDoubao\//.test(identity.userAgent)) set('userAgent', target.userAgent);
       }
-      if (!identity.fp) set('fp', 'verify_' + identity.deviceId);
+      if (identity.deviceId && !identity.fp) set('fp', 'verify_' + identity.deviceId);
     }
   }
   return { identity, changed };

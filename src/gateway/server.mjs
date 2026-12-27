@@ -13,6 +13,7 @@ import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 import { streamGatewayChat } from './streaming.mjs';
 import { createAdminHandler } from '../admin/http.mjs';
 import { checkinSchedulerConfig } from './checkin-scheduler.mjs';
+import { createSelfCheckMonitor, selfCheckConfig } from './offline-bundle-monitor.mjs';
 import { createAccountPoolChat, createAccountStats } from './account-pool.mjs';
 import { summarizeAccountAvailability } from './account-health.mjs';
 import { createSessionAwareChat, createSessionCache, deriveSessionKey } from './session-affinity.mjs';
@@ -177,6 +178,15 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     };
   }
 
+  // 从线侧请求体提取思考档位：Responses 为 reasoning.effort，Chat/Anthropic 兼容顶层 reasoning_effort。
+  function requestReasoningEffort(body) {
+    if (!body || typeof body !== 'object') return undefined;
+    const direct = body.reasoningEffort ?? body.reasoning_effort;
+    const nested = body.reasoning && typeof body.reasoning === 'object' ? body.reasoning.effort : undefined;
+    const value = direct ?? nested;
+    return value == null || value === '' ? undefined : value;
+  }
+
   function getLiveConfig() {
     if (!adminStore) return cfg;
     const saved = adminStore.getGatewayConfig();
@@ -309,6 +319,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           coolingDownAccounts: coolingDown,
           allAccountsUnavailable: allUnavailable,
           accountStatus: availability,
+          selfCheck: adminHandler?.selfCheckMonitor?.getLastReport?.() || null,
         });
       }
 
@@ -372,6 +383,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const { prompt, toolMap, allowTools } = promptMeta;
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
+        const reasoningEffort = requestReasoningEffort(body);
 
         if (stream) {
           res.writeHead(200, {
@@ -384,7 +396,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             const streamOutcome = await streamGatewayChat({
               family: 'openai-responses', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -395,7 +407,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const usage = usageFromResult(result, prompt);
@@ -437,6 +449,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const { prompt, toolMap, allowTools } = promptMeta;
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
+        const reasoningEffort = requestReasoningEffort(body);
 
         if (stream) {
           res.writeHead(200, {
@@ -451,7 +464,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
               allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -462,7 +475,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const usage = usageFromResult(result, prompt);
         const completion = buildChatCompletion({ id, model, parsed, created, usage });
@@ -503,6 +516,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const { prompt, toolMap, allowTools } = promptMeta;
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
+        const reasoningEffort = requestReasoningEffort(body);
 
         if (stream) {
           res.writeHead(200, {
@@ -515,7 +529,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             const streamOutcome = await streamGatewayChat({
               family: 'anthropic', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -526,7 +540,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
         const usedModel = result?.meta?.model || model;
@@ -568,6 +582,14 @@ export async function startGateway({ cfg = gatewayConfig(), logger = console, ad
     server.once('close', () => adminHandler.checkinScheduler?.stop());
   } else {
     logger.log('[checkin] scheduler disabled (DCD_CHECKIN_SCHEDULER=0)');
+  }
+  if (adminHandler && selfCheckConfig().enabled) {
+    const selfCheck = createSelfCheckMonitor({ store: adminStore, logger });
+    adminHandler.selfCheckMonitor = selfCheck;
+    selfCheck.start();
+    server.once('close', () => selfCheck.stop());
+  } else {
+    logger.log('[selfcheck] scheduler disabled');
   }
   return server;
 }
