@@ -12,14 +12,13 @@ const PASSPORT_HOST = 'https://accounts.doubao.com';
 const AID = '497858';
 // 豆包网页 passport SDK 初始化使用的公开 appKey（来自页面 chat.js 的 sdk 配置）。
 const PASSPORT_APP_KEY = '2094abfcccefaeaffd24c622475fba10';
-// 2026-12-26 新版客户端实包核对：entry-main/main.js 中 W="4.1.5-beta.0"（passport_jssdk_type=normal）。
-const PASSPORT_JSSDK_VERSION = '4.1.5-beta.0';
+// 2026-12-27 线上登录页实际加载的 web SDK chunk（qjv）核对：
+// - passport 请求参数最终由页面 SDK 插件覆盖为 passport_jssdk_version=4.4.6、type=normal；
+// - 验证码插件 getVersion 返回 sec_sdk_build_version=4.0.26（安装包本地内置的 4.1.5-beta.0/4.0.17 已过时）；
+// - p_ca_real 从 vcs setting 的 h5_resources（captcha.zip URL）动态解析；2026-12-27 实测为 1.0.0.1138。
+const PASSPORT_JSSDK_VERSION = '4.4.6';
 const PASSPORT_JSSDK_TYPE = 'normal';
-// sec_sdk_build_version 实包值为 4.0.17；p_ca_real 在新版客户端中改为从 vcs setting 的 h5_resources
-// （captcha.zip URL）动态解析。2026-12-27 实测设置接口 https://vcs.zijieapi.com/vc/setting
-// (repoId=579047&aid=582478) 返回 captcha.zip URL 版本 1.0.0.1138；旧值 1.0.0.1105 已过期，
-// 扫码手机确认阶段会触发 error_code=2156（服务繁忙，请重启客户端或重装后重试）。
-const CAPTCHA_BUILD_VERSION = '4.0.17';
+const CAPTCHA_BUILD_VERSION = '4.0.26';
 const CAPTCHA_REAL_VERSION = process.env.DCD_CAPTCHA_REAL_VERSION || '1.0.0.1138';
 const REFERER = `${BASE_URL}/`;
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
@@ -502,7 +501,9 @@ export function createQrLoginManager({
     const appAid = identity.appId || CLIENT_APP_AID;
     const deviceId = identity.deviceId || session.fp.replace(/^verify_/, '');
     const iid = identity.iid || '';
+    const common = clientCommonParams(identity);
     const params = {
+      ...common,
       passport_jssdk_version: PASSPORT_JSSDK_VERSION,
       passport_jssdk_type: PASSPORT_JSSDK_TYPE,
       is_from_ttaccountsdk: 1,
