@@ -146,17 +146,16 @@ export function isProfileBlocked(profile, { file, now = Date.now(), accountId = 
   return null;
 }
 
-/** 账号自身是否被挂起（验证或账号级限流）；通道级熔断不会污染账号。 */
+/**
+ * 账号自身是否被挂起（人工验证或账号级故障）。
+ * 注意：710022004 等限流按「账号+通道线路」记录在 `${accountId}:${profile}`，
+ * 不得被这里当成整号挂起，否则会直接废掉该账号的其它通道（iOS/Windows/Android）。
+ */
 export function getAccountBlock(accountId, { file, now = Date.now() } = {}) {
   if (!accountId) return null;
   const blocks = riskListBlocks(file);
   const exact = blocks[`${accountId}:${ACCOUNT_SCOPE_KEY_SUFFIX}`];
-  if (isRecordActive(exact, now)) return blockedView(exact, now);
-  const prefix = `${accountId}:`;
-  for (const [key, rec] of Object.entries(blocks)) {
-    if (key.startsWith(prefix) && !key.startsWith('channel:') && isRecordActive(rec, now)) return blockedView(rec, now);
-  }
-  return null;
+  return isRecordActive(exact, now) ? blockedView(exact, now) : null;
 }
 
 export function getChannelBlock(channel, { file, now = Date.now() } = {}) {
@@ -228,6 +227,7 @@ export function getRiskOverview({ file = defaultRateLimitFile(), now = Date.now(
       policyEnabled: raw.policy?.enabled !== false,
       activeChannelBlocks: Object.values(raw.blocks || {}).filter((r) => r.scope === 'channel' && isRecordActive(r, now)).length,
       activeAccountBlocks: Object.values(raw.blocks || {}).filter((r) => r.scope === 'account' && isRecordActive(r, now)).length,
+      activeRouteBlocks: Object.values(raw.blocks || {}).filter((r) => r.scope === 'profile' && r.accountId && isRecordActive(r, now)).length,
       manualVerifications: Object.values(raw.blocks || {}).filter((r) => r.requiresManualVerification === true).length,
     },
   };

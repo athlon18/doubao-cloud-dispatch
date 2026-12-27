@@ -30,7 +30,11 @@
     "desktop:inventory": "node scripts/desktop-client-inventory.mjs",
     "desktop:sync": "node scripts/desktop-sync-manifest.mjs",
     "version:monitor:status": "node scripts/version-monitor.mjs status",
-    "version:monitor:check": "node scripts/version-monitor.mjs check"
+    "version:monitor:check": "node scripts/version-monitor.mjs check",
+    "versions:status": "node scripts/client-versions.mjs",
+    "versions:history": "node scripts/client-versions.mjs history",
+    "versions:diff": "node scripts/client-versions.mjs diff",
+    "versions:upgrade": "node scripts/version-upgrade.mjs"
   },
   "engines": {
     "node": ">=22"

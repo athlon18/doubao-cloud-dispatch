@@ -4,13 +4,13 @@ import crypto from 'node:crypto';
 import { CLIENT_VERSION_DEFAULTS } from './signer.mjs';
 import { readSamanthaVersionProfile } from './samantha-runtime.mjs';
 
-// 桌面客户端版本基线（2026-12-21 实机资源核对）：
-//   Mac 2.41.14：pc_version=2.41.14；内置 entry-main=3.50.6，hot_fix/gecko 已热更新到 3.50.7；
-//     channel=mac_official；UA=... Chrome/147.0.0.0 ... SamanthaDoubao/2.41.14；
-//     2026-12-21 已用 Mac 官方客户端真实登录态 + 设备标识完成 3.50.7 Samantha 线上验收。
-//   Windows 2.40.20：pc_version=2.40.20；内置 entry-main=3.49.14，gecko 热更新到 3.50.3；
-//     channel=win（2026-12-21 已用 Windows 官方客户端真实登录态 + 设备标识完成 3.50.3 Samantha 线上验收，逐字节抓包比对仍待补）；UA=... Windows NT 10.0 ... SamanthaDoubao/2.40.20。
-// 旧账号在 store 启动时会通过 backfillClientIdentity 同步到下列默认值或同步清单画像。
+// 桌面客户端版本基线（2026-12-26 安装包资源核对）：
+//   Mac 2.42.12：pc_version=2.42.12；bundle com.bot.pc.doubao；内置 entry-main/entry-chat-app runtime=3.51.3；
+//     channel=mac_official；UA=... Chrome/147.0.0.0 ... SamanthaDoubao/2.42.12。
+//   Windows 2.41.16：pc_version=2.41.16；内置 entry-main=3.50.7；
+//     channel=win；UA=... Windows NT 10.0 ... SamanthaDoubao/2.41.16。
+// 旧账号在 store 启动时会通过 backfillClientIdentity 同步到下列默认值或同步清单画像；
+// 同步清单（samantha-hotupdate-mac/windows.json）如停留在旧版本，需要在部署时重新生成并覆盖。
 export const LEGACY_MAC_CHANNEL = 'dbkhd_baidu_pz_pc_dibuanniu_xzq_macos';
 export const LEGACY_MAC_PC_VERSION = '2.40.20';
 export const LEGACY_MAC_RUNTIME_VERSION = '3.49.14';
@@ -101,7 +101,19 @@ function genNumericId(length = 16) {
   return out;
 }
 
-/** 生成一套全新的客户端身份；每次新扫码独立生成，不复用全局 DCD_MAC_* 或其它账号身份。 */
+/** 判断一个客户端身份是否已通过官方 desktop/device_register 注册并带服务端签发的 DID/iid。 */
+export function isRegisteredClientIdentity(raw) {
+  let identity;
+  try { identity = normalizeAccountIdentity(raw); } catch { return false; }
+  if (!identity || !String(identity.surface || '').endsWith('-client')) return false;
+  return Boolean(
+    identity.deviceId
+    && identity.iid
+    && (identity.deviceRegistered === true || identity.registrationSource === 'desktop-device-register')
+  );
+}
+
+/** 生成一套全新的客户端身份；每次新扫码独立生成，绝不按宿主机或其它账号复用设备标识。 */
 export function freshClientIdentity(surface = 'mac-client', { deviceId, iid, webId, teaUuid, webTabId, browserLanguage, now = Date.now(), env = null } = {}) {
   const meta = CLIENT_SURFACES[surface];
   if (!meta) throw new Error(`unsupported client login surface: ${surface}`);
@@ -176,6 +188,18 @@ export function normalizeAccountIdentity(raw) {
     msToken: clean(raw.msToken, 512),
     offlineFile: clean(raw.offlineFile || raw.mobileBundleFile, 512),
     capturedAt: clean(raw.capturedAt, 40),
+    // 官方 desktop/device_register 签发与硬件画像留档；用于审计每账号独立设备身份。
+    deviceToken: clean(raw.deviceToken, 1024),
+    deviceRegistered: raw.deviceRegistered === true ? true : undefined,
+    registrationSource: clean(raw.registrationSource, 40),
+    registeredAt: clean(raw.registeredAt, 40),
+    deviceModel: clean(raw.deviceModel, 80),
+    hardwareUuid: clean(raw.hardwareUuid || raw.macosUuid || raw.pcUuid, 80),
+    hardwareSerial: clean(raw.hardwareSerial || raw.macosSerial || raw.pcSerial, 80),
+    hardwareSku: clean(raw.hardwareSku || raw.sku, 80),
+    macAddress: clean(raw.macAddress || raw.mac, 40),
+    osVersion: clean(raw.osVersion, 40),
+    resolution: clean(raw.resolution, 40),
   };
   if (!fields.profile) fields.profile = profileForSurface(fields.surface);
   if (!VALID_PROFILES.includes(fields.profile)) throw new Error(`invalid identity profile: ${fields.profile}`);
@@ -219,45 +243,17 @@ export function publicIdentity(raw) {
     appId: identity.appId || '',
     capturedAt: identity.capturedAt || '',
     offlineFile: identity.offlineFile || '',
+    deviceRegistered: identity.deviceRegistered === true,
+    hasDeviceToken: Boolean(identity.deviceToken),
+    registrationSource: identity.registrationSource || '',
+    registeredAt: identity.registeredAt || '',
+    deviceModel: identity.deviceModel || '',
   };
 }
 
 /**
- * 读取运行宿主机的真实 Mac 设备标识（由实机 sdk_storage/common.db 导出，放在网关环境变量）。
- * 同一台 Mac 上切换不同豆包账号时，官方客户端复用同一个 device_id/iid；账号身份若仍带
- * 扫码时临时生成的新设备号，会被上游判为异常设备并返回 710022004。
- */
-export function resolveTrustedMacHostIdentity(env = process.env) {
-  const deviceId = clean(env?.DCD_MAC_DEVICE_ID, 64);
-  if (!/^\d{8,32}$/.test(deviceId)) return null;
-  const iid = clean(env?.DCD_MAC_IID, 64);
-  return { deviceId, ...(/^\d{8,32}$/.test(iid) ? { iid } : {}) };
-}
-
-/** 将 Mac 账号身份对齐到可信宿主机设备；非 Mac 身份或未配置宿主机标识时原样返回。 */
-export function applyTrustedMacHostIdentity(raw, { env = process.env } = {}) {
-  let identity;
-  try { identity = normalizeAccountIdentity(raw); } catch { return { identity: null, changed: false }; }
-  if (!identity) return { identity: null, changed: false };
-  if (identity.surface !== 'mac-client') return { identity, changed: false };
-  const host = resolveTrustedMacHostIdentity(env);
-  if (!host) return { identity, changed: false };
-  const next = {
-    ...identity,
-    deviceId: host.deviceId,
-    teaUuid: host.deviceId,
-    fp: 'verify_' + host.deviceId,
-    ...(host.iid ? { iid: host.iid } : {}),
-  };
-  const changed = next.deviceId !== identity.deviceId
-    || next.teaUuid !== identity.teaUuid
-    || next.fp !== identity.fp
-    || (next.iid || '') !== (identity.iid || '');
-  return { identity: normalizeAccountIdentity(next), changed };
-}
-
-/**
- * 给旧账号补全持久化的 web_id / tea_uuid（只补一次，由 store 落盘）。
+ * 给旧账号补全持久化的 web_id / tea_uuid / 设备标识（只补一次，由 store 落盘）。
+ * 每个账号必须各用一套独立的 deviceId/iid/fp，禁止按宿主机全局身份覆盖。
  * 返回 { identity, changed }，不修改原对象。
  */
 export function backfillClientIdentity(raw, { env = process.env } = {}) {
@@ -268,18 +264,14 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
   const set = (key, value) => {
     if (identity[key] !== value) { identity[key] = value; changed = true; }
   };
-  if (String(identity.surface || '').endsWith('-client') && identity.deviceId) {
-    if (identity.surface === 'mac-client') {
-      const host = resolveTrustedMacHostIdentity(env);
-      if (host) {
-        set('deviceId', host.deviceId);
-        if (host.iid) set('iid', host.iid);
-      }
-    }
+  if (String(identity.surface || '').endsWith('-client')) {
+    // 不再本地随机生成 deviceId/iid：客户端 DID/iid 必须由官方 desktop/device_register 签发，
+    // 缺失时由扫码/设备初始化流程重新向官方注册，杜绝假 ID 与共享单机 ID。
     if (!identity.webId) set('webId', genNumericId(19));
     // PC 客户端 tea_uuid 与 device_id 同源；旧回填曾把 tea_uuid 设成 iid，这里一并纠正。
-    set('teaUuid', identity.deviceId);
-    if (identity.surface === 'mac-client') set('fp', 'verify_' + identity.deviceId);
+    if (identity.deviceId) set('teaUuid', identity.deviceId);
+    // 保留真实 s_v_web_id（verify_mx...）；只有缺失时才用设备号兜底，禁止每次启动覆盖真实指纹。
+    if (identity.deviceId && identity.surface === 'mac-client' && !identity.fp) set('fp', 'verify_' + identity.deviceId);
     if (!identity.webTabId) set('webTabId', crypto.randomUUID());
     if (!identity.browserLanguage) set('browserLanguage', 'zh-CN');
     const meta = CLIENT_SURFACES[identity.surface];
@@ -312,7 +304,7 @@ export function backfillClientIdentity(raw, { env = process.env } = {}) {
         if (!identity.channel || (identity.surface === 'mac-client' && identity.channel === LEGACY_MAC_CHANNEL)) set('channel', target.channel);
         if (!identity.userAgent || /SamanthaDoubao\//.test(identity.userAgent)) set('userAgent', target.userAgent);
       }
-      if (!identity.fp) set('fp', 'verify_' + identity.deviceId);
+      if (identity.deviceId && !identity.fp) set('fp', 'verify_' + identity.deviceId);
     }
   }
   return { identity, changed };

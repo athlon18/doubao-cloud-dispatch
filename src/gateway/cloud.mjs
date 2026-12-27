@@ -1,6 +1,5 @@
 import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../cloud/index.mjs';
 import { workModeModels, modelContextWindow } from '../cloud/model-catalog.mjs';
-import { applyTrustedMacHostIdentity } from '../cloud/identity.mjs';
 
 export function gatewayConfig(env = process.env) {
   // DOUBAO_GATEWAY_MODEL 只指定默认模型；完整模型清单默认从本地目录快照读取，显式刷新才请求上游。
@@ -71,7 +70,7 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, signal } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, reasoningEffort, signal } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -86,13 +85,13 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     ...(modelEntry?.modeId != null ? { modeId: modelEntry.modeId } : {}),
     ...(modelEntry?.agentMode != null ? { agentMode: modelEntry.agentMode } : {}),
     ...(modelEntry?.deepThink != null ? { deepThink: modelEntry.deepThink } : {}),
+    ...(reasoningEffort != null ? { reasoningEffort } : {}),
   };
-  const rawIdentity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
-  const identity = rawIdentity
-    ? (applyTrustedMacHostIdentity(rawIdentity, { env }).identity || rawIdentity)
-    : null;
+  const identity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
   const boundProfile = identity?.profile || '';
   const clientProfile = boundProfile || cfg.profile;
+  // 单条账号线路只用自己绑定的 profile 派发；多通道接力由 account-pool 按 account.routes 逐线路尝试，
+  // 绝不允许同一个 Cookie/设备身份在自动 fallback 里跨端串用。
   const fallbackProfiles = boundProfile ? [] : cfg.fallbackProfiles;
   const clientProfileKey = String(clientProfile || '').trim().toLowerCase();
   const useSamanthaChat = ['mac-client', 'windows-client'].includes(String(identity?.surface || ''))
@@ -143,7 +142,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       throw new Error(redactSensitiveText(res?.finishReason || res?.error || 'cloud dispatch did not complete'));
     }
     return {
-      text: String(res?.text ?? res?.brief ?? ''),
+      text: String(res?.text || res?.brief || ''),
       meta: {
         profile: res?.profile || '',
         accountId: res?.accountId || accountId || '',
@@ -160,7 +159,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
         finishReason: res?.finishReason || '',
         tokenUsage: res?.meta?.tokenUsage || res?.tokenUsage || null,
         promptChars: res?.meta?.tokenUsage?.promptChars ?? String(text ?? '').length,
-        completionChars: res?.meta?.tokenUsage?.completionChars ?? String(res?.text ?? res?.brief ?? '').length,
+        completionChars: res?.meta?.tokenUsage?.completionChars ?? String(res?.text || res?.brief || '').length,
       },
     };
   } catch (err) {

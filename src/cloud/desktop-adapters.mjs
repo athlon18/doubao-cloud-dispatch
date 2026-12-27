@@ -22,7 +22,8 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: 'desktop:work',
     legacyEndpoint: '/chat/completion',
     legacySigning: 'a_bogus',
-    verification: 'live-verified',
+    // Windows 2.41.16 / runtime 3.50.7 已做安装包资源核对（2026-12-26），待真机线上实发验收。
+    verification: 'resource-inspected',
   }),
   'mac-client': Object.freeze({
     surface: 'mac-client',
@@ -36,7 +37,8 @@ const ADAPTER_DEFINITIONS = Object.freeze({
     legacyChannel: '',
     legacyEndpoint: '',
     legacySigning: '',
-    verification: 'live-verified',
+    // Mac 2.42.12 / runtime 3.51.3 已做安装包资源核对（2026-12-26），待真机线上实发验收。
+    verification: 'resource-inspected',
   }),
 });
 
@@ -64,8 +66,11 @@ function adapterView(surface, { env = process.env, nowMs = Date.now() } = {}) {
   const localBuild = (local?.pcVersion || local?.bundledRuntimeVersion || local?.hotUpdateRuntimeVersion)
     ? {
         pcVersion: local.pcVersion || '',
+        build: local.build || '',
         bundledRuntimeVersion: local.bundledRuntimeVersion || '',
         hotUpdateRuntimeVersion: local.hotUpdateRuntimeVersion || '',
+        chromiumVersion: local.chromiumVersion || '',
+        versionSource: local.versionSource || '',
       }
     : null;
   return {

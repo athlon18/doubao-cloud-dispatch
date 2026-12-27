@@ -7,6 +7,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+// 仓库内置目录是 reasoning 档位元数据的权威来源；刷新上游动态清单时按 slug 合并回灌，不整份覆盖。
+const BUNDLED_MODELS_FILE = path.resolve(HERE, '../config/codex-models.json');
+const REASONING_OVERRIDE_FIELDS = ['supported_reasoning_levels', 'default_reasoning_level'];
+
+/** 从仓库内置目录提取 slug → reasoning 档位元数据（只取本脚本负责回灌的字段）。 */
+export function loadReasoningOverrides(file = BUNDLED_MODELS_FILE) {
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')); } catch { return {}; }
+  const items = Array.isArray(raw) ? raw : Array.isArray(raw?.models) ? raw.models : [];
+  const out = {};
+  for (const m of items) {
+    const slug = String(m?.slug ?? m?.id ?? '').trim();
+    if (!slug) continue;
+    const entry = {};
+    for (const f of REASONING_OVERRIDE_FIELDS) {
+      if (m[f] !== undefined) entry[f] = m[f];
+    }
+    if (Object.keys(entry).length) out[slug] = entry;
+  }
+  return out;
+}
+
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -81,7 +104,7 @@ export function syncQoder({ models, gateway, args }) {
   return { file: settingsFile, providerId, count: nextModels.length, models: nextModels.map((m) => m.model) };
 }
 
-export function syncCodex({ models, args }) {
+export function syncCodex({ models, args, overrides } = {}) {
   const modelsFile = path.resolve(expandHome(args.models || '~/.codex/models.json'));
   const templateFile = args.template ? path.resolve(expandHome(args.template)) : modelsFile;
   let template;
@@ -105,15 +128,24 @@ export function syncCodex({ models, args }) {
   const nextModels = models.map((m, i) => {
     const name = m.display_name || m.id;
     const ctx = Number(m.context_window) || Number(template.context_window) || 128000;
-    return {
+    const slug = String(m.id);
+    const next = {
       ...template,
-      slug: String(m.id),
+      slug,
       display_name: `${name} (Doubao Cloud)`,
       description: `${name} via Doubao Cloud Gateway (${Math.round(ctx / 1000)}K context, text input, function/custom tool bridge).`,
       priority: i,
       context_window: ctx,
       max_context_window: ctx,
     };
+    // 按 slug 回灌仓库内置 reasoning 元数据；上游清单缺失/不同步时以内置为准。
+    const ov = overrides?.[slug];
+    if (ov) {
+      for (const f of REASONING_OVERRIDE_FIELDS) {
+        if (ov[f] !== undefined) next[f] = ov[f];
+      }
+    }
+    return next;
   });
   const data = { models: nextModels };
   if (args['dry-run']) return { file: modelsFile, count: nextModels.length, models: nextModels.map((m) => m.slug) };
@@ -132,9 +164,10 @@ async function main() {
   let key = args.key || process.env.DOUBAO_GATEWAY_API_KEY || '';
   if (!key && args['key-file']) key = fs.readFileSync(path.resolve(expandHome(String(args['key-file']))), 'utf8').trim();
   const { models } = await readGatewayModels({ gateway, key });
+  const reasoningOverrides = loadReasoningOverrides();
   const results = [];
   if (targets.includes('qoder') || targets.includes('all')) results.push({ target: 'qoder', ...syncQoder({ models, gateway, args }) });
-  if (targets.includes('codex') || targets.includes('all')) results.push({ target: 'codex', ...syncCodex({ models, args }) });
+  if (targets.includes('codex') || targets.includes('all')) results.push({ target: 'codex', ...syncCodex({ models, args, overrides: reasoningOverrides }) });
   console.log(JSON.stringify({ gateway, modelCount: models.length, results }, null, 2));
 }
 

@@ -6,6 +6,40 @@
 
 ### Added
 
+- **Jarvis 版本巡检 Phase 1（`VersionMonitor`）**：新增 [`src/gateway/version-monitor.mjs`](src/gateway/version-monitor.mjs)，随网关进程内定时循环（默认 30 分钟周期、60 秒启动延迟），状态原子写入 `version-monitor.json`；新增 `GET /api/admin/version-monitor`、`POST /api/admin/version-monitor/check`、`POST /api/client/version/report`（公开版本字段白名单）、后台「版本巡检」卡片与 `npm run version:monitor:status|check` CLI。
+- **每账号独立官方桌面设备注册（2026-12-27）**：新增 [`src/cloud/desktop-device-register.mjs`](src/cloud/desktop-device-register.mjs)，按官方桌面客户端 `desktop/device_register/` + `app_alert_check/` 协议为每个账号独立注册合成 Mac/Windows 硬件画像并取得服务端签发的 `device_id_str` / `install_id_str` / `device_token`；`identity.mjs` 拒绝把本地随机伪造 DID/IID 当作已注册身份，5 个生产账号已迁移为独立注册身份。
+- **离线会话包后台自检（2026-12-27）**：新增 [`src/gateway/offline-bundle-monitor.mjs`](src/gateway/offline-bundle-monitor.mjs)，默认启动 10 秒后首检、每 10 分钟检查启用账号的 iOS/Android 离线包缺失/损坏/过期/3 天内临期，结果挂到 `/health.selfCheck` 与 `/api/admin/overview.selfCheck`；`account-health.mjs` 将过期离线线路标为 `MOBILE_OFFLINE_PROFILE_EXPIRED` blocked。
+- **思考档位归一化（2026-12-27）**：新增 [`src/cloud/reasoning-effort.mjs`](src/cloud/reasoning-effort.mjs)，把 Responses `reasoning.effort` / Chat `reasoning_effort` 的 `minimal/low/medium/high/xhigh/max/ultra/persistent` 及原生 1..5 归一化后传入桌面/移动协议；Samantha 普通聊天按档位映射深度思考/自动 CoT 开关。同步更新模型目录元数据回灌。
+- **README 与文档重构（2026-12-27）**：README 精简为项目入口、核心能力、架构、快速开始、管理后台、运行检查和文档索引；详细 CLI、配置、网关协议、管理接口、云派单与已知限制拆到 `docs/cli.md`、`docs/configuration.md`、`docs/gateway-protocol.md`、`docs/admin-api.md`、`docs/cloud-dispatch.md`、`docs/known-limitations.md`。
+
+- **账号池多线路与独立 iOS 会话包（2026-12-23）**：新增 [`src/cloud/account-routes.mjs`](src/cloud/account-routes.mjs)，每个账号可在 `accounts.json` 的 `routes[]` 声明多条「profile × 独立 identity × offlineFile」线路（当前生产四账号均为 `ios` 离线包优先 → `mac` 兜底）；`710022004` 按 `accountId:profile` 线路冷却，单线路被限不再整号/整池熔断；`balanced` 在存在备用账号时主账号只作最后兜底，并将路由权重/占比提供给管理后台。备用账号各自生成独立 `mobile-ios-<suffix>.json`，`x-Tt-Token` 取自该账号自己的 Cookie 登录态，四个账号均使用自己的身份与包。
+- **纯 HTTP 脱机自动签到（2026-12-23）**：`src/cloud/account-quota.mjs` 的 `claimCheckinOffline()` 用现有 `src/cloud/signer.mjs`（bdms SDK）生成 `a_bogus`，按桌面活动页真实请求直接 `POST /alice/ug/campaign/landing/checkin`：query 走账号桌面身份（`aid=582478`、`real_aid=582478`、`web_tab_id` 等）、头带 `Agw-Js-Conv: str`、body 仅 `{"scene":"pc_incentive_task_mvp_v3"}`；只读判断走 `v3/detail/` + `landing/get`（`aid=1044603`）识别「已签到 / 今日可签 / 今日暂不可领 / 无活动」。`claimDailyCheckin()` 只保留脱机驱动（`offlineClaimImpl` 仅测试注入）；删除旧无头浏览器 `browser-checkin.mjs`、原生宿主 `native-checkin.mjs`、`local-checkin.mjs` 路径与 `playwright-core` 依赖，不启动浏览器、不请求客户端、不抓包。
+- **自动签到调度器（2026-12-23）**：新增 [`src/gateway/checkin-scheduler.mjs`](src/gateway/checkin-scheduler.mjs) 与 [`src/cloud/checkin-time.mjs`](src/cloud/checkin-time.mjs)，默认开启、每 60s tick、按北京时间换日，当天出结论后不重复请求上游并排到次日 00:05 之后；判断今日可签时自动调用 `claimDailyCheckin()` 脱机领取并落盘 `signed` / `already`；账号冷却只延后、读取/提交失败按退避重试，状态持久化到 `account-overview.json`。
+- **管理后台 Web 自动签到展示与交互**：账号卡片展示签到状态（已签到 / 今日可签·待自动领取 / 今日暂不可领 / 无签到活动 / 登录态失效 / 签到提交被拒 / 签到失败·待重试 / 今日提交已达上限 / 脱机签到未启用 / 签到状态读取失败）、本次奖励、连续/累计、最近检查或完成时间、失败原因与下次重试时间，并显示账号线路配置与分流权重；今日可签或失败态卡片提供「立即签到 / 重试签到」。 「积分 · Token」弹窗展示签到判断、奖励、连续/累计、失败原因、下次自动检查/重试时间、上次签到日期，并按状态提供「立即签到 / 重试签到 / 立即检查」按钮（已签到禁用、登录失效引导扫码续期）；弹窗「刷新」与账号卡片右上角刷新仍显式重读。`POST /api/admin/accounts/:id/checkin` 与调度器共用同一状态机（强制读取 + 可签时纯 HTTP 脱机领取 + 2 次/日上限 + 结果落快照），响应直接带 `state / auto / checkin` 供页面立即更新；账号页快照落盘 `account-overview.json`，重启直接恢复。
+- 文档：[`docs/account-routing-and-checkin.md`](docs/account-routing-and-checkin.md) 记录多账号线路、独立 iOS 会话包、线路级冷却、自动签到状态机与纯 HTTP 脱机签名实现；[`docs/mobile-offline-overview.md`](docs/mobile-offline-overview.md)、[`docs/ios-grace-16.2.1.md`](docs/ios-grace-16.2.1.md)、[`docs/client-version-sensing.md`](docs/client-version-sensing.md) 与 README 同步更新；2026-12-21 审计/事故文档增加后续状态注记。
+
+### Changed
+
+- 测试稳定性：`test/cloud-dispatch-early-done.test.mjs` 的“不等上游 EOF”耗时断言从 1000ms 放宽到 5000ms，避免并行全量测试负载下误报；流本身仍保持永不 close 以验证提前返回与取消。
+- iOS 离线会话包 `expiresAt` 过期时网关 fail-closed 报 `MOBILE_OFFLINE_PROFILE_EXPIRED`；确认签名与登录态仍可用后延长本地保护期并恢复 3 个旧账号 iOS 优先线路，`/health` 显示线路级过期状态，自检发现临期/过期会告警。
+- **扫码登录修复与 2026-12-26 客户端基线对齐（2026-12-27）**：`signer.mjs` / `identity.mjs` / `protocol.mjs` / `samantha-runtime.mjs` 更新 Mac `2.42.12 / runtime 3.51.3`、Windows `2.41.16 / runtime 3.50.7`，旧 gecko/hot_fix 缓存不再覆盖更高的内置 runtime；`qr-login.mjs` 更新实包 SDK 常量（`passport_jssdk_version=4.1.5-beta.0`、`p_ca=4.0.17`、`p_ca_real=1.0.0.1138`，修复确认阶段 `error_code=2156`），并加入脱敏扫码诊断环形缓冲；`/admin` 仅在 `waiting_scan` 时约 50 秒自动换码，新增 `GET /api/admin/qr/diagnostics` 与 overview `qrDiagnostics`。
+- iOS 离线响应解析补齐顶层 `content.content_block` 与空 `text` 回退 `brief`（`sse.mjs`、`mobile-offline.mjs`、`gateway/cloud.mjs`、`gateway/account-pool.mjs`），避免「上游 200 但输出为空」。
+- 账号池/身份/风控代码对齐多线路模型：账号队列串行与线路节流独立，线路级冷却与账号级验证挂起分离；管理后台文案与状态按「后台自动脱机签到」口径展示（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）。
+- 新增/更新测试：`test/cloud-checkin-scheduler.test.mjs`、`test/cloud-account-usage.test.mjs`、`test/cloud-scheduler-balanced.test.mjs`、`test/cloud-account-identity.test.mjs`、`test/cloud-admin-routing-view.test.mjs`、`test/cloud-admin-checkin-ui.test.mjs` 等覆盖脱机签到判断与领取、调度退避、主账号兜底、多线路冷却、后台状态推导与手动触发交互。
+
+### Verification
+
+- `node --test test/cloud-version-monitor.test.mjs`：8/8 通过；全量 `npm test`、`check:legacy`、`secret:scan` 通过。
+- 2026-12-23 全量 `npm test` 320 项通过、`npm run check:legacy` 与 `npm run secret:scan` 干净；`docs/account-routing-and-checkin.md` 与实现逐条核对。
+- 真实页面验收（无头 Chromium 登录 `/admin`）：账号池 4 张卡片正确显示「今日已签到 / 无签到活动 / 今日暂不可领」及奖励、连续天数、检查时间与线路权重；打开「积分 · Token」弹窗核对签到判断、奖励、下次自动检查/重试与按钮状态；在 `acc_41df2e109e` 弹窗点击「立即检查」→ 命中上游 `already`（+200）并立即落快照刷新为「今日已签到 · 连续1天」，无 JS 异常；主账号弹窗展示完成时间与「今日已签到」禁用态。截图见验收留档。
+- 纯 HTTP 脱机签到线上实测：主账号 `acc_1ffe7103d2` 幂等返回 `checked_in=true, idempotent=true, reward_amount=200`；`acc_f51968445c`（😏😏😏）首次脱机提交 `signed, reward_amount=200, checkin_date=2026-12-23, continuous_days=1`；调度器日志与 `account-overview.json` 中两账号落盘 `already`、`acc_41df2e109e` 为 `unavailable`、`acc_2ec16ff390` 为 `no_activity`。
+- 多账号真实分流：四个账号各自配置独立 iOS 离线包与 `ios > mac` 路由后，网关多轮真实请求返回 200，流量实际分到三个备用账号，`/health` 显示 4 账号可用、冷却 0。
+
+- **跨端客户端版本态势（P0/P1）**：新增 [`src/cloud/client-versions.mjs`](src/cloud/client-versions.mjs)（统一 schema `dcd.client-version/v1` / 总览 `dcd.client-versions/v1`，覆盖 macOS / Windows / Android / iOS）与 [`src/cloud/desktop-install-info.mjs`](src/cloud/desktop-install-info.mjs)（Mac `manifest.json` + Info.plist 兜底、Windows `app/manifest.json`、Chromium 内核探测）；新增 [`scripts/client-versions.mjs`](scripts/client-versions.mjs)（`npm run versions:status`）与 [`docs/client-version-sensing.md`](docs/client-version-sensing.md)。
+- `check:version` 新增 `--client-only`（无 `accounts.json` 时只查四端客户端画像），`detectVersionDrift` 增加 client 级漂移（本机新版本 vs 基线、旧同步清单 vs 本机客户端）并汇总 `clientVersions`；`GET /api/admin/overview` 增加 `clientVersions`，管理后台新增「跨端版本态势」卡片。
+- `diffClientVersions(previous, current)` 字段级版本差异比较（带 `none/low/medium/high` 影响等级），作为后续 P2 差异分析/态势面板基础。
+- **跨端版本态势 P2：版本差异影响分析 + 态势时间线**：新增 [`src/cloud/client-version-protocol.mjs`](src/cloud/client-version-protocol.mjs)（endpoint/query/body/headers(UA)/signing 锚点增删改与 `none/low/medium/high` 协议级影响等级，锚点取自 `protocol.mjs` / `mobile-protocol.mjs` / `signer.mjs` 真实档案）与 [`src/cloud/client-version-history.mjs`](src/cloud/client-version-history.mjs)（配置目录 `client-version-history.json`，原子写、0600、损坏容忍，只存公开版本元数据；按端汇总当前版本/待验证版本/活跃账号数/适配耗时/最近事件）。`diffClientVersions` 向后兼容地追加 `protocol` 字段；`GET /api/admin/overview` 增加 `clientVersionTimeline`，新增只读路由 `GET /api/admin/client-versions/history`；CLI 新增 `versions:history`、`versions:diff`（`scripts/client-versions.mjs history|diff`）；新增 `test/cloud-version-protocol.test.mjs` 与 `test/cloud-client-version-history.test.mjs`。
+- `test/cloud-client-versions.test.mjs`：覆盖 Mac 更新清空 `hot_fix` 场景、Info.plist 兜底、Windows manifest/gecko、Android manifest、iOS 会话包版本、四端不泄露凭据/路径、client 级漂移、差异比较与 `desktop:sync` 新版清单生成。
 - 文档导航：[`docs/README.md`](docs/README.md)，统一文档地图、权威来源与维护规则。
 - 移动端离线签名总览：[`docs/mobile-offline-overview.md`](docs/mobile-offline-overview.md)，汇总 iOS / Android 版本矩阵、调用面、架构数据流、验证等级与已知边界。
 - 移动端签名版本化 Runbook：[`docs/mobile-versioning.md`](docs/mobile-versioning.md)，定义版本对象、四档状态、Android manifest 兼容规则、iOS 模板/算法适配流程、回滚与发布前检查清单。
@@ -15,28 +49,43 @@
 - **桌面客户端适配器**：[`src/cloud/desktop-adapters.mjs`](src/cloud/desktop-adapters.mjs) 统一 Windows / macOS 官方客户端的 surface、channel、endpoint、transport 与版本画像；新增 [`docs/desktop-client-adapters.md`](docs/desktop-client-adapters.md)、[`scripts/desktop-client-inventory.mjs`](scripts/desktop-client-inventory.mjs)（`npm run desktop:inventory`）与 `test/cloud-desktop-adapters.test.mjs`。
 - 管理后台概览新增「桌面客户端适配器」面板（`src/admin/desktop-adapters-ui.js`，由 `/admin` 注入并调用概览接口）；`GET /api/admin/overview` 增加 `desktopAdapters` 公开版本矩阵（不含 Cookie/device_id/iid/fp/本地路径）。
 - **生产 hotfix 回移（`deploy/desktop-adapters-20261221` → `main`）**：账号池新增单账号首包/流式空闲超时（`firstByteTimeoutSec` / `streamIdleTimeoutSec`，超时自动中止当前账号并切换下一个，定时器保持 ref 防止等待期间事件循环提前退出）；均衡路由新增可配置零额度权重（`zeroQuotaWeight`，默认 0.1）；Mac 客户端账号可对齐宿主机可信设备标识（`DCD_MAC_DEVICE_ID` / `DCD_MAC_IID`，规避 710022004 异常设备）；管理后台新增 `account-overview.json` 账号页快照持久化与账号池可用性告警，真实测试升级为 OpenAI Responses / Chat Completions / Anthropic Messages 三协议 + SSE 流式。
-- **Jarvis 版本巡检 Phase 1（`VersionMonitor`）**：新增 [`src/gateway/version-monitor.mjs`](src/gateway/version-monitor.mjs)，随网关进程内定时循环（不使用系统 cron / 个人定时任务），默认 30 分钟周期、60 秒启动延迟，支持 `enabled` / `intervalSec` / `jitterSec` / `cooldownSec` / `startupDelaySec` 配置及 `DCD_VERSION_MONITOR_*` 环境变量；状态原子写入 `version-monitor.json`（目录 `0700` / 文件 `0600`），记录 `lastCheckAt`、版本快照、漂移、版本变化与告警状态，相同告警冷却去重；对比 Windows/Mac 适配器清单、网关 health、账号池可用性与可选客户端公开版本上报。新增管理 API `GET /api/admin/version-monitor`、`POST /api/admin/version-monitor/check`（沿用 admin 会话鉴权）、客户端上报 `POST /api/client/version/report`（严格白名单，拒绝 Cookie/Token/device_id/fp 及未知字段）、管理后台概览「版本巡检」卡片与「立即检查」按钮，以及 `npm run version:monitor:status` / `npm run version:monitor:check` CLI 入口；新增 `test/cloud-version-monitor.test.mjs`（8 项单测）。
+- **升级验证闭环（P3）**：新增 [`src/cloud/version-lifecycle.mjs`](src/cloud/version-lifecycle.mjs)（状态机 `candidate_unverified → resource-inspected → live-verified`（+ `rolled_back`），账本持久化到配置目录 `client-version-lifecycle.json`，原子写、损坏容错，只存公开元数据）；新增 [`scripts/version-upgrade.mjs`](scripts/version-upgrade.mjs)（`npm run versions:upgrade`：`status / detect / inspect / verify / promote / rollback / backups`，`--json` 与非零退出码）。`verify` 必须携带真机验收证据（`ok=true` 且端 / 版本 / runtime 一致），缺证据或不匹配一律拒绝；`promote` 仅 `live-verified` 可切同步清单（复用 `desktop:sync`）；`rollback` 恢复旧清单备份并标记 `rolled_back`。
+- 新增 [`test/cloud-version-lifecycle.test.mjs`](test/cloud-version-lifecycle.test.mjs)：覆盖状态机流转、无证据 / 版本不匹配拒绝、promote 前置条件、备份回滚、准入放行与拒绝、账本损坏容错、自动登记与敏感字段隔离。
 
 ### Changed
 
 - 管理后台配置面板与 `dcd admin` 暴露首包超时、流式空闲超时与零额度权重；账号页重启后直接从快照恢复额度/签到并标注快照时间，未刷新签到不再误报异常。
 - `/api/admin/test` 改为经本机网关三协议端点发起，支持系统提示词、SSE 流式与 usage/原始响应展示；仅带 `x-dcd-admin-test: 1` 的请求返回 `x-dcd-*` 通道元数据，普通 `/v1` 响应头保持不变。
 - Windows 测试兼容：desktop-sync 用例显式隔离 `HOME`/`LOCALAPPDATA`/`DCD_*` 本机环境；冷却台账锁与 `markProfileRateLimited` 拆到轻量 `src/cloud/rate-limit-lock.mjs`，测试子进程不再被动加载 signer→jsdom 导致冷启动超时；bundle lifecycle 的 POSIX `0600` 权限断言在 Windows 按平台跳过。
-- 网关 `createGatewayServer` 创建并启动版本巡检（`server.close` 时停止），新增 `versionMonitor` 返回项与客户端上报路由；`src/admin/store.mjs` 的 `configPaths` 增加 `version-monitor.json`；`src/admin/http.mjs` 注入 `/api/admin/version-monitor-ui.js` 并提供巡检管理路由；`package.json` 增加 `version:monitor:status` / `version:monitor:check` 脚本；`README.md` 补充版本巡检、管理 API、状态文件与环境变量说明。
-
+- **Mac 客户端基线升级到 2.41.16 / runtime 3.51.0，验证等级 live-verified（2026-12-22）**：`src/cloud/signer.mjs` 默认 `pcVersion=2.41.16` / UA `SamanthaDoubao/2.41.16` / `runtimeVersion=3.51.0`（内置 3.50.7，gecko 热更新 3.51.0）；`desktop-adapters.mjs`、`client-versions.mjs` 的 Mac 验证等级更新为 `live-verified`，`verifiedAt=2026-12-22`。真机线上实发验收：`2.41.16 / 3.50.7`（HTTP 200、`ok=true`、`正常`、约 1640ms）与 `2.41.16 / 3.51.0`（gecko 热更新后，HTTP 200、`ok=true`、`正常`、约 1413ms）均通过。
+- Mac 本机版本发现改为读取 `Doubao 2.app/Contents/Resources/manifest.json`（Info.plist 兜底），不再依赖 `hot_fix/<version>` 目录；`hot_fix` 被客户端更新清空后仍能探测到真实 PC 版本，并继续叠加 `hot_fix` / `gecko_cache` / 内置 `local_webcontents` 的 runtime。
+- `desktop:sync` / `desktop:inventory` 支持从安装包读取 PC 版本与 Chromium 版本；同步清单若已有旧 `SamanthaDoubao/<old>` UA，会随 `pc_version` 与 Chromium major 自动刷新，修复「`pc_version` 新、UA 旧」撕裂。
+- `detectVersionDrift` 返回的 runtime 元数据不再包含本机绝对路径，仅保留 `version` / `source`。
 - `README.md` 增加文档索引入口，并在 iOS / Android 离线签名章节链接到总览、版本化 Runbook 与 manifest schema。
 - `docs/android-dynamic-signer.md` 对齐 manifest schema（`native.entry` 标注为可选审计字段）并补充版本化、总览链接与升级预检工具说明。
 - `docs/ios-grace-16.2.1.md` 增加“版本化与升级”章节，修正 Android 独立动态签名路径说明。
 - `docs/android-chacha20-16.2.0.md`、`docs/android-chat-mode.md` 增加总览与版本化文档回链。
 - 桌面 Samantha 版本画像按 `surface` 隔离：`samantha-hotupdate-mac.json` / `samantha-hotupdate-windows.json` 优先，旧 `samantha-hotupdate.json` 只兼容 Mac；`identity` / `protocol` / `version-drift` 两端统一读取动态画像。
 - `channels.mjs` 将 `windows-client` 映射到 `win:samantha`（`/samantha/chat/completion`，不签 `a_bogus`）；未绑定身份的传统 `desktop` profile 仍走 `desktop:work`。
-- Mac 静态兜底基线更新为 `3.50.7`（2026-12-21 晚些时候 hot_fix/gecko 热更新实测版本）；Windows 静态基线保持 `2.40.20 / 3.50.3`。
+- Mac 静态兜底基线更新为 `3.51.0`（2026-12-22 gecko 热更新实测版本；内置 `3.50.7` 亦已实发验收）；Windows 静态基线保持 `2.40.20 / 3.50.3`。
 - `detectVersionDrift` 改为按端计算期望 runtime / 画像，避免 Windows 账号被 Mac 清单误判。
+- 派单路径（`dispatch.mjs`）接入版本生命周期准入：账本中未达 `live-verified` 的版本拒绝自动路由（错误码 `version_not_verified`）；无账本 / 未知历史版本 / 开关关闭（`DCD_VERSION_ADMISSION=off`）时保持现有行为，生产已验收基线不受影响。
+- 版本采集总览（`getClientVersionOverview`）探测到漂移 / 未验收新版本时自动登记 `candidate_unverified` 并留事件。
 - 两端桌面适配器验证等级更新为 `live-verified`：Windows 2.40.20 / runtime 3.50.3 用 Windows 3080 官方客户端真实 Profile Cookie 与设备标识完成 `/samantha/chat/completion` 线上验收（`ok=true`、文本“正常”、来源 `hot-update`）；Mac 2.41.14 / runtime 3.50.7 用 MacBook Pro 官方客户端真实 Cookie 与设备标识完成线上验收（`hot-update` 自动解析成功）。管理后台徽标显示“实机验证通过”；文档补充真机验收记录与“未做官方抓包逐字节比对 / Windows 账号未导入生产网关账号池”的诚实边界。
 
 ### Verification
 
-- **版本巡检 Phase 1（`feat/version-monitor`，基于 `main` `b757db6`）**：`node --test test/cloud-version-monitor.test.mjs` **8/8 通过**（默认配置、无变化快照与 0700/0600 权限、漂移/变化/冷却去重、客户端上报白名单、网关健康/账号池告警、进程内定时循环、admin 鉴权与客户端上报校验、CLI status/check）；全量 `npm test` **277/277 通过**、`npm run check:legacy` 输出 `legacy-request scan clean`、`npm run secret:scan` 输出 `secret-scan: clean`。
+- **2026-12-22 合并 P2/P3 + Mac 2.41.16 实发验收后全量**：`npm test` **296/296 通过**（既有 270 + P2 13 + P3 13），`npm run check:legacy` clean。
+- **Mac 2.41.16 线上实发验收（2026-12-22）**：`2.41.16 / runtime 3.50.7` HTTP 200、`ok=true`、`正常`、`samantha`、约 1640ms；gecko 热更新到 `3.51.0` 后 `2.41.16 / runtime 3.51.0` HTTP 200、`ok=true`、`正常`、约 1413ms（identity 与 query `runtime_version` 均为 3.51.0）。取证：`../new-chat-22/mac_24116_3507_live_result.json`、`../new-chat-22/mac_24116_35100_live_result.json`。
+- `npm run versions:status`（本机 2026-12-22 更新后：mac-client 探测到 2.41.16 / runtime 3.51.0 `hot-update` / 0 drift / `verified`（live-verified@2026-12-22）；其余三端 baseline）
+- `node --test test/cloud-version-lifecycle.test.mjs`（13 项全过：状态机 / 证据拒绝 / 晋升前置 / 回滚 / 准入 / 容错 / CLI 全链路）
+- `npm test`（全量 283 项，含新增生命周期 13 项与既有 270 项；本机若 gecko 热更新到未登记 runtime，`cloud-samantha` 协议解析用例可能出现环境性偏差，该偏差在基线提交 `e7588a5` 上同样复现，非 P3 回归）
+- `npm run check:legacy`（clean）
+- `node --test test/cloud-client-versions.test.mjs`
+- `npm test`（本轮 Mac 2.41.16 版本态势迭代后全量 **270/270 通过**，含新增 `cloud-client-versions` 7 项与既有 263 项）
+- `npm run versions:status`（本机 2026-12-22：mac-client 探测到 2.41.16 / runtime 3.50.7 `hot-update` / 0 drift / `candidate_unverified`（resource-inspected）；其余三端 baseline）
+- `npm run check:version -- --client-only`（本机 0 drift；`--client-only` 适配本机无 `accounts.json` 场景）
+- `npm run desktop:sync -- --surface mac-client`（dry-run：pc_version=2.41.16 / runtime_version=3.50.7 / UA `... SamanthaDoubao/2.41.16`）
 - `node --test test/cloud-mobile-docs.test.mjs test/cloud-android-dynamic-signer.test.mjs test/cloud-android-dynamic-upgrade.test.mjs test/cloud-ios-grace.test.mjs`
 - `node --test test/cloud-desktop-adapters.test.mjs test/cloud-samantha.test.mjs test/cloud-version-drift.test.mjs test/cloud-account-identity.test.mjs test/cloud-protocol.test.mjs`
 - `npm test`

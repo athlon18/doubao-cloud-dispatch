@@ -1,6 +1,8 @@
 # 2026-12-21 DCD 全量旧请求清理与版本状态审计
 
 > 本轮最终更新：2026-12-21 15:45（CST）。更正并替代本文件此前把所有账号写成 `mac`、把 iOS 写成“未接通/未验证”的旧结论。
+>
+> **2026-12-23 后续状态注记（历史快照，不覆盖上文事实）**：四个账号均已配置独立 iOS 离线会话包与 `routes`（iOS 优先、Mac 兜底），不再只有主账号跑 iOS。签到已改为纯 HTTP 脱机自动领取：`src/gateway/checkin-scheduler.mjs` 调度，`claimCheckinOffline()` 用 bdms SDK 生成 `a_bogus` 直接请求；不启动浏览器、不请求客户端、不抓包。最新状态以 [account-routing-and-checkin.md](account-routing-and-checkin.md) 与 [README](../README.md) 为准。
 
 ## 1. 结论先行
 
@@ -12,7 +14,7 @@
 
 | 旧链路 | 原行为 | 处理 |
 |---|---|---|
-| `src/gateway/auto-checkin.mjs` | 后台调度每日自动签到 | 文件已删除；`store.mjs` 强制 `autoCheckin=false`；UI 删除自动签到开关 |
+| `src/gateway/auto-checkin.mjs` | 后台调度每日自动签到 | 2026-12-21 文件已删除；**2026-12-23 已由独立的 `checkin-scheduler.mjs` + 本地签到驱动重新启用自动签到**，详见 [account-routing-and-checkin.md](account-routing-and-checkin.md) |
 | `src/gateway/keepalive.mjs` | 后台定时额度保活、启动补全快照 | 文件已删除；`server.mjs` 不再启动调度器；普通请求不刷额度 |
 | `src/cloud/model-catalog.mjs` 旧默认身份 | 启动/定时用旧 Windows `2.40.20` UA 和假设备拉目录 | 改为本地快照优先：内存 TTL → `model-catalog-cache.json` → `config/codex-models.json`；只有显式 `forceRefresh` 才用账号绑定身份联网 |
 | `src/cloud/account-quota.mjs` 旧假身份 | 额度/签到用 `2.40.20`、`aid=497858`、假 device/web_id、旧 runtime | 新增 `account-request.mjs`，统一复用账号 `identity`；缺 identity 直接报错 |

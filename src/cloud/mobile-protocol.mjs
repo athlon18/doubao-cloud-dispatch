@@ -9,6 +9,7 @@
 //   - Android 仍使用导出会话包里的一次性头快照（会话包缺材料时由 mobile-offline 明确失败，不拿桌面 Cookie 顶替）。
 import crypto from 'node:crypto';
 import { modelExtraParamsFor } from './model-profiles.mjs';
+import { normalizeReasoningEffort } from './reasoning-effort.mjs';
 
 const uuid = () => crypto.randomUUID();
 export const MOBILE_BOT_ID = '7234781073513644036';
@@ -172,7 +173,7 @@ export function buildAndroidPayload(text, opts = {}) {
   const conversationMode = opts.conversationMode === 'chat' ? 'chat' : 'office';
   const isChatMode = conversationMode === 'chat';
   const modelKey = opts.modelItemKey || (isChatMode ? '0' : 'person-deepseek-v4-1-flash-261017');
-  const effort = String(opts.reasoningEffort ?? 5);
+  const effort = normalizeReasoningEffort(opts.reasoningEffort);
   const modeId = opts.modeId != null ? String(opts.modeId) : (isChatMode ? '1' : '3');
   const agentMode = opts.agentMode != null ? Number(opts.agentMode) : (isChatMode ? 2 : 1);
   const deepThink = opts.deepThink != null ? Number(opts.deepThink) : (isChatMode ? 0 : 10001);
@@ -185,8 +186,8 @@ export function buildAndroidPayload(text, opts = {}) {
     }
     : androidGeneralTaskParam(taskInputJson, msgUuid);
   const agg = isChatMode
-    ? { conversation_mode: conversationMode, mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: effort }
-    : { computer_status: 'online', computer_type: 'cloud', conversation_mode: conversationMode, mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: effort };
+    ? { conversation_mode: conversationMode, mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: String(effort) }
+    : { computer_status: 'online', computer_type: 'cloud', conversation_mode: conversationMode, mode_id: modeId, model_item_key: modelKey, provider_id: '', reasoning_effort: String(effort) };
   const extGtp = isChatMode
     ? JSON.stringify({ need_modify_conversation: false, server_do_compare: true, task_input_json: taskInputJson })
     : JSON.stringify({ runtime_type: 1, need_modify_conversation: false, server_do_compare: true, source_type: 1, agent_task_param: { runtime_type: 1 }, task_input_json: taskInputJson });
@@ -265,12 +266,12 @@ export function buildAndroidPayload(text, opts = {}) {
       collect_id: '',
       connector_info_list: [],
       conversation_init_ext: isChatMode
-        ? { mode_id: modeId, model_item_key: modelKey, reasoning_effort: effort }
+        ? { mode_id: modeId, model_item_key: modelKey, reasoning_effort: String(effort) }
         : {
           agent_task_param: JSON.stringify({ runtime_type: 1, folder_name: null, device_name: null, workspace: null, local_device_id: null, local_app_id: null, cloud_host_id: null, cloud_host_os_type: null, selected_device_id: null, selected_app_id: null }),
           mode_id: modeId,
           model_item_key: modelKey,
-          reasoning_effort: effort,
+          reasoning_effort: String(effort),
         },
       conversation_init_option: { independent_sites: [], need_ack_conversation: true },
       create_time_ms: nowMs,
@@ -288,7 +289,7 @@ export function buildAndroidPayload(text, opts = {}) {
       lark_mention: false,
       message_from: 0,
       moa_model_name: '',
-      model_config: { additional_list: [], model_extra_params: modelExtraParams, model_item_key: modelKey, reasoning_effort: Number(effort) },
+      model_config: { additional_list: [], model_extra_params: modelExtraParams, model_item_key: modelKey, reasoning_effort: effort },
       need_create_conversation: opts.needCreateConversation ?? false,
       need_deep_think: deepThink,
       no_replace_for_regen: false,
@@ -318,7 +319,7 @@ export function buildIosPayload(text, opts = {}) {
   const blockId = uuid().toUpperCase();
   const nowMs = Date.now();
   const modelKey = opts.modelItemKey || 'person-deepseek-v4-1-flash-261017';
-  const effort = String(opts.reasoningEffort ?? 5);
+  const effort = normalizeReasoningEffort(opts.reasoningEffort);
   const modeId = opts.modeId != null ? String(opts.modeId) : '3';
   const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
   const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
@@ -365,7 +366,7 @@ export function buildIosPayload(text, opts = {}) {
       support_lazy_fetch_stream: true,
       user_ug_source_info: {},
       history_messages: [],
-      aggregate_params: { agent_mode: String(agentMode), computer_status: 'online', reasoning_effort: effort, mode_id: modeId, computer_type: 'cloud', model_item_key: modelKey },
+      aggregate_params: { agent_mode: String(agentMode), computer_status: 'online', reasoning_effort: String(effort), mode_id: modeId, computer_type: 'cloud', model_item_key: modelKey },
       edit_query_id: [],
       conversation_init_option: { need_ack_conversation: true, independent_sites: [] },
       is_audio: false,
@@ -385,7 +386,7 @@ export function buildIosPayload(text, opts = {}) {
       no_replace_for_regen: false,
       prompt_modification: '',
       answer_with_suggest: true,
-      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), reasoning_effort: Number(effort), model_item_key: modelKey },
+      model_config: { additional_list: [], model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), reasoning_effort: effort, model_item_key: modelKey },
       append_system_prompts: [],
       agent_mode: agentMode,
       disable_sse_cache: false,

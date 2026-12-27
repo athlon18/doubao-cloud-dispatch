@@ -72,8 +72,29 @@
       "slug": "person-deepseek-v4-1-flash-261017",
       "display_name": "DeepSeek V4.1 Flash (Doubao Cloud)",
       "description": "DeepSeek V4.1 Flash via Doubao Cloud Gateway (300K context, text input, function/custom tool bridge).",
-      "default_reasoning_level": null,
-      "supported_reasoning_levels": [],
+      "default_reasoning_level": "max",
+      "supported_reasoning_levels": [
+        {
+          "description": "Fast responses with lighter reasoning",
+          "effort": "low"
+        },
+        {
+          "description": "Balances speed and reasoning depth for everyday tasks",
+          "effort": "medium"
+        },
+        {
+          "description": "Greater reasoning depth for complex problems",
+          "effort": "high"
+        },
+        {
+          "description": "Extra high reasoning depth for complex problems",
+          "effort": "xhigh"
+        },
+        {
+          "description": "Maximum reasoning depth for the hardest problems",
+          "effort": "max"
+        }
+      ],
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "visibility": "list",
@@ -106,8 +127,29 @@
       "slug": "seed-lite-7b",
       "display_name": "豆包 2.1 Lite (Doubao Cloud)",
       "description": "豆包 2.1 Lite via Doubao Cloud Gateway (256K context, text input, function/custom tool bridge).",
-      "default_reasoning_level": null,
-      "supported_reasoning_levels": [],
+      "default_reasoning_level": "max",
+      "supported_reasoning_levels": [
+        {
+          "description": "Fast responses with lighter reasoning",
+          "effort": "low"
+        },
+        {
+          "description": "Balances speed and reasoning depth for everyday tasks",
+          "effort": "medium"
+        },
+        {
+          "description": "Greater reasoning depth for complex problems",
+          "effort": "high"
+        },
+        {
+          "description": "Extra high reasoning depth for complex problems",
+          "effort": "xhigh"
+        },
+        {
+          "description": "Maximum reasoning depth for the hardest problems",
+          "effort": "max"
+        }
+      ],
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "visibility": "list",

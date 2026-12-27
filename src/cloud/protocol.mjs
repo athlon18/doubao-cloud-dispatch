@@ -1,5 +1,7 @@
 import { normalizeClientProfile, isMobileProfile, buildMobilePayload, buildMobileQuery, buildMobileQueryEntries, buildMobileHeaders } from './mobile-protocol.mjs';
 import { modelExtraParamsFor } from './model-profiles.mjs';
+import { REASONING_LEVEL_NUMERIC, normalizeReasoningEffort } from './reasoning-effort.mjs';
+export { REASONING_LEVEL_NUMERIC, normalizeReasoningEffort };
 // 豆包工作桌面端 /chat/completion 请求构造（新工作任务，工作模式）
 // 结构按豆包工作客户端「新工作任务」请求样本复刻：
 //   - option.conversation_mode = 2 + aggregate_params.conversation_mode = "2"
@@ -26,16 +28,33 @@ export const DEFAULTS = {
   os: 'Windows',
   homeDir: 'C:\\Users\\User',
   pwshVersion: '7.6.4',
-  pcVersion: '2.40.20',
+  pcVersion: '2.41.16',
   chromiumVersion: '147.0.7727.149',
-  runtimeVersion: '3.50.3',
-  desktopMacRuntimeVersion: '3.50.7',
+  runtimeVersion: '3.50.7',
+  desktopMacRuntimeVersion: '3.51.3',
   desktopMacChannel: 'mac_official',
   versionCode: '20800',
   modelItemKey: 'person-deepseek-v4-1-flash-261017',
   reasoningEffort: 5,
   conversationMode: 2,
 };
+
+// Samantha 普通聊天通道：档位 → 深度思考/自动 CoT 开关（最小可逆映射，待产品拍板）。
+// 数值 1=minimal/low, 2=medium, 3=high, 4=xhigh, 5=max/ultra/persistent。
+// 显式传入的 useDeepThink/useAutoCot 优先；未显式传 effort 时保持现有 false/false，不翻转默认行为。
+export function samanthaThinkFlags(opts = {}) {
+  const explicitDeep = opts.useDeepThink == null ? null : opts.useDeepThink === true;
+  const explicitCot = opts.useAutoCot == null ? null : opts.useAutoCot === true;
+  const raw = opts.reasoningEffort;
+  if (raw == null || raw === '') {
+    return { use_deep_think: explicitDeep ?? false, use_auto_cot: explicitCot ?? false };
+  }
+  const effort = normalizeReasoningEffort(raw);
+  return {
+    use_deep_think: explicitDeep != null ? explicitDeep : effort >= 3,
+    use_auto_cot: explicitCot != null ? explicitCot : effort >= 2,
+  };
+}
 
 function resolveSkillPaths(opts, env) {
   if (Array.isArray(opts.localSkillPaths)) return opts.localSkillPaths;
@@ -144,7 +163,7 @@ export function buildPayload(text, opts = {}) {
   } : gtp;
 
   const modelKey = t.modelItemKey;
-  const effort = opts.reasoningEffort ?? DEFAULTS.reasoningEffort;
+  const effort = normalizeReasoningEffort(opts.reasoningEffort);
   const modeId = opts.modeId != null ? String(opts.modeId) : '3';
   const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
   const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
@@ -347,16 +366,16 @@ export { normalizeClientProfile, isMobileProfile, buildMobileHeaders };
 //     client_platform/chromium_version/channel/fp=verify_<deviceId>/web_tab_id；
 //     无 web_id / iid / tz_name；web_tab_id 在客户端重启后变化，是进程/标签页级。
 //   - 实机 UA：Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ... Chrome/147.0.0.0
-//     ... SamanthaDoubao/2.41.14；chromium_version 参数仍为完整 147.0.7727.149。
+//     ... SamanthaDoubao/2.42.12；chromium_version 参数仍为完整 147.0.7727.149。
 //   - headers 显式传 content-type: application/json 与 Agw-Js-Conv: str，默认
 //     Accept: */*；不向聊天请求注入 x-flow-trace（仅显式 flowTrace 时附带）。
-//   - body 普通文本 content_type=2001、content=JSON.stringify({text})；2.41.14
+//   - body 普通文本 content_type=2001、content=JSON.stringify({text})；2.42.12
 //     ai-views transformer 含 is_ai_playground/is_old_user/enable_commerce_credit，
 //     以及 evaluate_option:{web_ab_params:""}；need_create_conversation=!!local_conversation_id。
 //   - 不追加 a_bogus：按实机抓包请求复现当前 Mac 2.41.14 的普通聊天形态。
 // ---------------------------------------------------------------------------
 export const SAMANTHA_DEFAULTS = {
-  runtimeVersion: '3.50.7',
+  runtimeVersion: '3.51.3',
   contentText: 2001,
   messageFrom: 5,
   launchStage: 1,
@@ -381,6 +400,7 @@ export function buildSamanthaPayload(text, opts = {}) {
   const sectionId = opts.sectionId || opts.lastSectionId || '0';
   const extraOption = opts.completionOption && typeof opts.completionOption === 'object' ? opts.completionOption : {};
   const extraBody = opts.extraBody && typeof opts.extraBody === 'object' && !Array.isArray(opts.extraBody) ? opts.extraBody : {};
+  const thinkFlags = samanthaThinkFlags(opts);
   const eventId = opts.eventId != null ? String(opts.eventId) : '0';
   const completionOption = {
     ...extraOption,
@@ -396,8 +416,8 @@ export function buildSamanthaPayload(text, opts = {}) {
     memory_type: opts.memoryType != null ? Number(opts.memoryType) : SAMANTHA_DEFAULTS.memoryType,
     message_from: opts.messageFrom != null ? Number(opts.messageFrom) : SAMANTHA_DEFAULTS.messageFrom,
     resend_for_regen: opts.resendForRegen === true,
-    use_deep_think: opts.useDeepThink === true,
-    use_auto_cot: opts.useAutoCot === true,
+    use_deep_think: thinkFlags.use_deep_think,
+    use_auto_cot: thinkFlags.use_auto_cot,
     ...(opts.threadSource !== undefined ? { thread_source: opts.threadSource } : {}),
     enable_commerce_credit: opts.enableCommerceCredit === true,
     event_id: eventId,

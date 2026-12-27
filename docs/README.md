@@ -7,6 +7,7 @@
 | 文档 | 内容 | 何时阅读 |
 | --- | --- | --- |
 | [mobile-offline-overview.md](mobile-offline-overview.md) | **移动端离线签名总览**：iOS / Android 能力边界、当前版本矩阵、数据流、会话包与验证等级 | 第一次接触移动端离线协议，或确认当前支持范围 |
+| [account-routing-and-checkin.md](account-routing-and-checkin.md) | **账号池多线路与自动签到**：每账号 `routes`、独立 iOS 会话包与 `x-Tt-Token` 约束、线路级冷却、`balanced` 分流、自动签到状态机与纯本地签到签名 | 排查账号池流量分布、修改线路/签到策略或确认签到是否自动执行 |
 | [mobile-versioning.md](mobile-versioning.md) | **移动端签名版本化与升级 Runbook**：版本对象、状态定义、Android manifest schema、iOS 模板兼容规则、适配与回滚流程 | 应用升级、新增版本、调整签名锚点或准备发布 |
 | [android-dynamic-signer.md](android-dynamic-signer.md) | Android 16.2.0 全动态原生签名：Golem/Unicorn 侧车、stdio 契约、私有 manifest 字段、升级预检、构建与真实验收 | 维护 Android 动态签名、升级新版本或排查 `MOBILE_OFFLINE_ANDROID_*` 错误 |
 | [android-chacha20-16.2.0.md](android-chacha20-16.2.0.md) | Android 16.2.0 离线协议：`ee.info` KDF、ChaCha20 载荷/SSE、30 对 header blob 与旧快照侧车说明 | 需要理解载荷加密、KDF 或历史快照路径 |
@@ -18,7 +19,14 @@
 | [INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md](INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md) | 人工验证串话事件复盘 | 核对风控/验证状态隔离 |
 | [INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md](INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md) | 共享 `710022004` 风控通道事件复盘 | 理解风控熔断与通道级冷却 |
 | [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
+| [admin-api.md](admin-api.md) | 管理后台页签、扫码登录与账号管理接口 | 使用网页后台或调用 `/api/admin/*` |
+| [configuration.md](configuration.md) | 配置目录、数据文件、网关配置、环境变量与 systemd 部署 | 部署、迁移或调整网关参数 |
+| [gateway-protocol.md](gateway-protocol.md) | 三协议网关端点、SSE 事件、工具调用桥、模型目录与客户端接入 | 接入 OpenAI / Anthropic SDK、Codex 或排查协议差异 |
+| [cli.md](cli.md) | `dcd` CLI 完整命令参考 | 使用命令行初始化、管理账号、密钥与配置 |
+| [cloud-dispatch.md](cloud-dispatch.md) | 云工作任务派单（`dcd` / `doubao-ext`） | 向已登录账号下的在线设备派发云任务 |
+| [known-limitations.md](known-limitations.md) | 当前能力边界、风控冷却语义与已知限制 | 评估适用范围或排查预期外行为 |
 | [desktop-client-adapters.md](desktop-client-adapters.md) | **桌面客户端适配器（Windows / macOS）**：版本矩阵、surface/通道/接口映射、动态画像与同步清单、升级 Runbook、验证状态与未验证项 | 维护 Windows/Mac 官方客户端适配、升级客户端版本或排查桌面 Samantha 通道 |
+| [client-version-sensing.md](client-version-sensing.md) | **跨端客户端版本态势（iOS / Android / Windows / macOS）**：统一 version schema、四端采集口径、基线、漂移检测、`versions:status` / `check:version` 与管理后台概览；P3 升级验证闭环（生命周期账本、证据验收、准入与回滚，`versions:upgrade`） | 新客户端版本发布、版本漂移排查、更新基线、验收晋升或回滚版本 |
 
 ## 移动端文档的权威来源
 
@@ -32,6 +40,7 @@
 ## 文档维护规则
 
 - 改签名算法、manifest schema、会话包字段或版本状态时，同步更新对应平台文档、总览矩阵和 [`CHANGELOG.md`](../CHANGELOG.md)。
+- 改账号池线路（`accounts.json` / `account-routes.mjs`）、路由策略/冷却、签到判断/脱机签名或调度退避时，同步更新 [`account-routing-and-checkin.md`](account-routing-and-checkin.md) 与 [`README.md`](../README.md)；必须真实发请求验证分流，并运行 `test/cloud-account-usage.test.mjs`、`test/cloud-checkin-scheduler.test.mjs` 等相关测试。签到保持纯 HTTP 脱机签名，不引入客户端 CDP 点击、无头浏览器或代理抓包。
 - 只写脱敏结论：Cookie、Token、真实 `ee.info`、KDF 密钥、PB 模板、签名输出、真实请求头与设备标识一律不入库；示例值使用 `REPLACE_WITH_*`、`private/...` 或合成测试数据。
 - 新增文档需在本索引登记，并使用相对链接；跨文档引用优先指向权威来源，不复制易过期的完整字段表。
 - 版本状态只能使用 [`mobile-versioning.md`](mobile-versioning.md) 定义的四档：`verified-live`、`verified-offline`、`experimental`、`unadapted`。没有真实服务端验收证据时不得写 `verified-live`。

@@ -4,6 +4,7 @@ import { createSigner, DEFAULT_UA, MAC_UA } from './signer.mjs';
 import { loadCookies, normalizeCookieInput } from './cookies.mjs';
 import { buildPayload, buildQuery, buildSamanthaPayload, buildSamanthaQuery, buildSamanthaHeaders } from './protocol.mjs';
 import { resolveSamanthaRuntimeVersionInfo } from './samantha-runtime.mjs';
+import { checkVersionAdmission } from './version-lifecycle.mjs';
 import { SseParser, ReplyAccumulator, SamanthaAccumulator, findStreamError } from './sse.mjs';
 import { redactSensitiveText } from './redact.mjs';
 
@@ -123,6 +124,22 @@ export async function dispatch({
   const effectiveMac = macProfile || identityPlatform === 'macos' || identityPlatform === 'mac';
   const samantha = useSamanthaChat === true || opts.useSamanthaChat === true;
   const signerPlatform = effectiveMac ? 'mac' : 'windows';
+  // P3 网关准入：生命周期账本里未达 live-verified 的版本不允许自动路由；
+  // 无账本 / 未知历史版本 / 开关关闭时保持现有行为（向后兼容）。
+  const admissionSurface = accountIdentity.surface === 'ipados' ? 'ios' : accountIdentity.surface;
+  const admission = checkVersionAdmission({
+    surface: admissionSurface,
+    appVersion: accountIdentity.pcVersion || '',
+    runtimeVersion: accountIdentity.runtimeVersion || accountIdentity.samanthaRuntimeVersion || '',
+    env: opts.env || process.env,
+  });
+  if (!admission.allowed) {
+    const admissionErr = new Error(`dispatch: ${admission.code} ${admission.reason} (${admissionSurface || '?'} ${accountIdentity.pcVersion || '?'})`);
+    admissionErr.code = admission.code;
+    admissionErr.status = 409;
+    admissionErr.versionLifecycle = admission;
+    throw admissionErr;
+  }
   const cookieHeader = cookieHeaderOf(cookies, process.env);
   let ownSigner = false;
   if (!samantha) {
