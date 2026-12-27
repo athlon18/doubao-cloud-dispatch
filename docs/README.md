@@ -19,6 +19,12 @@
 | [INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md](INCIDENT-20261221-MANUAL-VERIFY-CROSSTALK.md) | 人工验证串话事件复盘 | 核对风控/验证状态隔离 |
 | [INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md](INCIDENT-20261221-SHARED-710022004-RISK-CHANNEL.md) | 共享 `710022004` 风控通道事件复盘 | 理解风控熔断与通道级冷却 |
 | [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
+| [admin-api.md](admin-api.md) | 管理后台页签、扫码登录与账号管理接口 | 使用网页后台或调用 `/api/admin/*` |
+| [configuration.md](configuration.md) | 配置目录、数据文件、网关配置、环境变量与 systemd 部署 | 部署、迁移或调整网关参数 |
+| [gateway-protocol.md](gateway-protocol.md) | 三协议网关端点、SSE 事件、工具调用桥、模型目录与客户端接入 | 接入 OpenAI / Anthropic SDK、Codex 或排查协议差异 |
+| [cli.md](cli.md) | `dcd` CLI 完整命令参考 | 使用命令行初始化、管理账号、密钥与配置 |
+| [cloud-dispatch.md](cloud-dispatch.md) | 云工作任务派单（`dcd` / `doubao-ext`） | 向已登录账号下的在线设备派发云任务 |
+| [known-limitations.md](known-limitations.md) | 当前能力边界、风控冷却语义与已知限制 | 评估适用范围或排查预期外行为 |
 | [desktop-client-adapters.md](desktop-client-adapters.md) | **桌面客户端适配器（Windows / macOS）**：版本矩阵、surface/通道/接口映射、动态画像与同步清单、升级 Runbook、验证状态与未验证项 | 维护 Windows/Mac 官方客户端适配、升级客户端版本或排查桌面 Samantha 通道 |
 | [client-version-sensing.md](client-version-sensing.md) | **跨端客户端版本态势（iOS / Android / Windows / macOS）**：统一 version schema、四端采集口径、基线、漂移检测、`versions:status` / `check:version` 与管理后台概览；P3 升级验证闭环（生命周期账本、证据验收、准入与回滚，`versions:upgrade`） | 新客户端版本发布、版本漂移排查、更新基线、验收晋升或回滚版本 |
 

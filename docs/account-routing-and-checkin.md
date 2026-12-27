@@ -37,6 +37,7 @@
 
 - 线路身份必须自洽：`identity.profile`、`surface` 与 line 的 `profile` 一致；同一账号的 iOS 线路只使用该账号自己的 `device_id / iid / uid / Cookie`。
 - **每条 iOS 线路使用独立离线会话包**，不能把主账号的 `mobile-ios.json` 复制给其它账号，也不能只换 Cookie 却复用主账号的 `x-Tt-Token`。每个包的 `headers.Cookie` 与 `headers['x-Tt-Token']` 必须属于同一个账号；本地签名请求里的 `x-Tt-Token` 归属与账号登录态必须逐项核对。
+- `expiresAt` 是本地会话包的到期保护，不是上游的硬性失效时间；到期后先隔离该线路，可用副本延长 `expiresAt` 真实发一次请求验证（200 即仍可继续用），只有上游明确拒绝或风控时才需要重新抓包。线路健康摘要也会检查离线包 `expiresAt`，过期时显示 `MOBILE_OFFLINE_PROFILE_EXPIRED` 而不是误报可用。
 - `routes` 的声明顺序就是该账号的线路尝试顺序。当前生产四个账号均配置为 **iOS 离线通道优先 → Mac 官方通道兜底**；四条 iOS 线路各自指向自己的离线包，Mac 兜底使用账号自身绑定的 `mac-client` 身份。
 - 配置目录和生产账号池是敏感数据，不在仓库中；部署时改动前先备份，写入后保持 `0600`。页面/接口只返回脱敏摘要，不打印 Cookie 或真实 token。
 
@@ -50,7 +51,7 @@
 
 ### 1.3 生产排障与验收清单
 
-1. `GET /health` 看 `availableAccounts / usableAccounts / coolingDownAccounts`；`allAccountsUnavailable=false` 才说明账号池整体可用。
+1. `GET /health` 看 `availableAccounts / usableAccounts / coolingDownAccounts`；`allAccountsUnavailable=false` 才说明账号池整体可用。`selfCheck` 是后台离线包自检结果（默认启动 10 秒后首检、每 10 分钟一轮，临期 3 天 warning、过期 error；也可在 `/api/admin/overview` 查看，环境变量 `DCD_SELFCHECK=0` 可关闭）。
 2. 管理后台「账号池」会展示分流策略、主/备角色、日常池权重/占比、线路配置、今日签到状态和自动签到状态；旧页面只显示单个账号状态，不能作为判断「其它号有没有在跑」的唯一依据。
 3. 发多条真实 `POST /v1/responses` / `/v1/chat/completions` 请求（非流式或流式均可），核对响应 HTTP 200、返回正常，并观察管理后台各备用账号用量/最近使用时间是否增长；也可以查 `journalctl -u doubao-cloud-gateway.service` 中的账号/线路日志（日志不包含 Cookie/Token）。
 4. 若只有主账号有流量：先检查备用账号是否 `enabled`、是否配置了 iOS 独立包且 `offlineFile` 存在并 `0600`、包内 `uid/Cookie/x-Tt-Token` 是否同一账号、`routes` 是否有效、线路是否被风控冷却；不要直接把所有账号临时切回 Mac 或只修主账号。

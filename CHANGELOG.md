@@ -6,6 +6,11 @@
 
 ### Added
 
+- **每账号独立官方桌面设备注册（2026-12-27）**：新增 [`src/cloud/desktop-device-register.mjs`](src/cloud/desktop-device-register.mjs)，按官方桌面客户端 `desktop/device_register/` + `app_alert_check/` 协议为每个账号独立注册合成 Mac/Windows 硬件画像并取得服务端签发的 `device_id_str` / `install_id_str` / `device_token`；`identity.mjs` 拒绝把本地随机伪造 DID/IID 当作已注册身份，5 个生产账号已迁移为独立注册身份。
+- **离线会话包后台自检（2026-12-27）**：新增 [`src/gateway/offline-bundle-monitor.mjs`](src/gateway/offline-bundle-monitor.mjs)，默认启动 10 秒后首检、每 10 分钟检查启用账号的 iOS/Android 离线包缺失/损坏/过期/3 天内临期，结果挂到 `/health.selfCheck` 与 `/api/admin/overview.selfCheck`；`account-health.mjs` 将过期离线线路标为 `MOBILE_OFFLINE_PROFILE_EXPIRED` blocked。
+- **思考档位归一化（2026-12-27）**：新增 [`src/cloud/reasoning-effort.mjs`](src/cloud/reasoning-effort.mjs)，把 Responses `reasoning.effort` / Chat `reasoning_effort` 的 `minimal/low/medium/high/xhigh/max/ultra/persistent` 及原生 1..5 归一化后传入桌面/移动协议；Samantha 普通聊天按档位映射深度思考/自动 CoT 开关。同步更新模型目录元数据回灌。
+- **README 与文档重构（2026-12-27）**：README 精简为项目入口、核心能力、架构、快速开始、管理后台、运行检查和文档索引；详细 CLI、配置、网关协议、管理接口、云派单与已知限制拆到 `docs/cli.md`、`docs/configuration.md`、`docs/gateway-protocol.md`、`docs/admin-api.md`、`docs/cloud-dispatch.md`、`docs/known-limitations.md`。
+
 - **账号池多线路与独立 iOS 会话包（2026-12-23）**：新增 [`src/cloud/account-routes.mjs`](src/cloud/account-routes.mjs)，每个账号可在 `accounts.json` 的 `routes[]` 声明多条「profile × 独立 identity × offlineFile」线路（当前生产四账号均为 `ios` 离线包优先 → `mac` 兜底）；`710022004` 按 `accountId:profile` 线路冷却，单线路被限不再整号/整池熔断；`balanced` 在存在备用账号时主账号只作最后兜底，并将路由权重/占比提供给管理后台。备用账号各自生成独立 `mobile-ios-<suffix>.json`，`x-Tt-Token` 取自该账号自己的 Cookie 登录态，四个账号均使用自己的身份与包。
 - **纯 HTTP 脱机自动签到（2026-12-23）**：`src/cloud/account-quota.mjs` 的 `claimCheckinOffline()` 用现有 `src/cloud/signer.mjs`（bdms SDK）生成 `a_bogus`，按桌面活动页真实请求直接 `POST /alice/ug/campaign/landing/checkin`：query 走账号桌面身份（`aid=582478`、`real_aid=582478`、`web_tab_id` 等）、头带 `Agw-Js-Conv: str`、body 仅 `{"scene":"pc_incentive_task_mvp_v3"}`；只读判断走 `v3/detail/` + `landing/get`（`aid=1044603`）识别「已签到 / 今日可签 / 今日暂不可领 / 无活动」。`claimDailyCheckin()` 只保留脱机驱动（`offlineClaimImpl` 仅测试注入）；删除旧无头浏览器 `browser-checkin.mjs`、原生宿主 `native-checkin.mjs`、`local-checkin.mjs` 路径与 `playwright-core` 依赖，不启动浏览器、不请求客户端、不抓包。
 - **自动签到调度器（2026-12-23）**：新增 [`src/gateway/checkin-scheduler.mjs`](src/gateway/checkin-scheduler.mjs) 与 [`src/cloud/checkin-time.mjs`](src/cloud/checkin-time.mjs)，默认开启、每 60s tick、按北京时间换日，当天出结论后不重复请求上游并排到次日 00:05 之后；判断今日可签时自动调用 `claimDailyCheckin()` 脱机领取并落盘 `signed` / `already`；账号冷却只延后、读取/提交失败按退避重试，状态持久化到 `account-overview.json`。
@@ -14,6 +19,8 @@
 
 ### Changed
 
+- 测试稳定性：`test/cloud-dispatch-early-done.test.mjs` 的“不等上游 EOF”耗时断言从 1000ms 放宽到 5000ms，避免并行全量测试负载下误报；流本身仍保持永不 close 以验证提前返回与取消。
+- iOS 离线会话包 `expiresAt` 过期时网关 fail-closed 报 `MOBILE_OFFLINE_PROFILE_EXPIRED`；确认签名与登录态仍可用后延长本地保护期并恢复 3 个旧账号 iOS 优先线路，`/health` 显示线路级过期状态，自检发现临期/过期会告警。
 - **扫码登录修复与 2026-12-26 客户端基线对齐（2026-12-27）**：`signer.mjs` / `identity.mjs` / `protocol.mjs` / `samantha-runtime.mjs` 更新 Mac `2.42.12 / runtime 3.51.3`、Windows `2.41.16 / runtime 3.50.7`，旧 gecko/hot_fix 缓存不再覆盖更高的内置 runtime；`qr-login.mjs` 更新实包 SDK 常量（`passport_jssdk_version=4.1.5-beta.0`、`p_ca=4.0.17`、`p_ca_real=1.0.0.1138`，修复确认阶段 `error_code=2156`），并加入脱敏扫码诊断环形缓冲；`/admin` 仅在 `waiting_scan` 时约 50 秒自动换码，新增 `GET /api/admin/qr/diagnostics` 与 overview `qrDiagnostics`。
 - iOS 离线响应解析补齐顶层 `content.content_block` 与空 `text` 回退 `brief`（`sse.mjs`、`mobile-offline.mjs`、`gateway/cloud.mjs`、`gateway/account-pool.mjs`），避免「上游 200 但输出为空」。
 - 账号池/身份/风控代码对齐多线路模型：账号队列串行与线路节流独立，线路级冷却与账号级验证挂起分离；管理后台文案与状态按「后台自动脱机签到」口径展示（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）。

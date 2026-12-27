@@ -185,4 +185,4 @@ npm run versions:upgrade -- rollback --surface mac-client --app-version <新版�
 
 - [`SAMANTHA-REQUEST-ALIGNMENT-20261221.md`](SAMANTHA-REQUEST-ALIGNMENT-20261221.md)：Mac 2.41.14 请求对齐历史证据与未验证项。
 - [`AUDIT-20261221-LEGACY-REQUESTS.md`](AUDIT-20261221-LEGACY-REQUESTS.md)：旧请求清理与端状态快照。
-- [`README.md`](../README.md) 与 [`docs/README.md`](docs/README.md)：项目概览与文档索引。
+- [`README.md`](../README.md) 与 [`docs/README.md`](README.md)：项目概览与文档索引。
