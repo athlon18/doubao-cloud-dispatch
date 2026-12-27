@@ -2066,7 +2066,9 @@ dcd doctor</div>
         <td><button class="btn sm" data-risk-clear="${esc(b.key)}">${manual ? '确认恢复' : '清除'}</button></td>
       </tr>`;
     }).join('') : '<tr><td colspan="9"><div class="empty">没有账号/通道冷却记录</div></td></tr>';
-    const evRows = events.length ? events.map((e) => `<tr>
+    const RISK_EVENT_PAGE_SIZE = 20;
+    let riskEventPage = 1;
+    const eventRow = (e) => `<tr>
         <td class="small">${esc(fmtTime(e.at))}</td>
         <td class="small">${esc(e.accountId ? (labels[e.accountId] || e.accountId) : '—')}</td>
         <td class="small">${esc(e.channel || '—')}<div class="muted small mono">${esc(e.endpoint || '')}</div></td>
@@ -2075,7 +2077,24 @@ dcd doctor</div>
         <td class="small">${esc(fmtDuration(e.latencyMs))}</td>
         <td class="small">${esc(fmtBytes(e.responseBytes))}</td>
         <td class="small">${esc([e.subtype, e.verifyScene, e.decisionFrom].filter(Boolean).join(' · ') || '—')}</td>
-      </tr>`).join('') : '<tr><td colspan="8"><div class="empty">没有事件</div></td></tr>';
+      </tr>`;
+    function paintRiskEvents() {
+      const pages = Math.max(1, Math.ceil(events.length / RISK_EVENT_PAGE_SIZE));
+      riskEventPage = Math.min(Math.max(1, riskEventPage), pages);
+      const start = (riskEventPage - 1) * RISK_EVENT_PAGE_SIZE;
+      const pageEvents = events.slice(start, start + RISK_EVENT_PAGE_SIZE);
+      const tbody = $('#riskEventRows', c); if (!tbody) return;
+      tbody.innerHTML = pageEvents.length ? pageEvents.map(eventRow).join('') : '<tr><td colspan="8"><div class="empty">没有事件</div></td></tr>';
+      const pager = $('#riskEventPager', c);
+      if (pager) pager.style.display = events.length > RISK_EVENT_PAGE_SIZE ? '' : 'none';
+      const range = $('#riskEventRange', c);
+      if (range) range.textContent = events.length ? `第 ${start + 1}–${Math.min(start + RISK_EVENT_PAGE_SIZE, events.length)} 条 / 共 ${events.length} 条` : '共 0 条';
+      const info = $('#riskEventPageInfo', c);
+      if (info) info.textContent = `第 ${riskEventPage} / ${pages} 页`;
+      const prev = $('#riskEventPrev', c), next = $('#riskEventNext', c);
+      if (prev) prev.disabled = riskEventPage <= 1;
+      if (next) next.disabled = riskEventPage >= pages;
+    }
     const scopes = Object.entries(pol.codeScopes || {}).map(([k, v]) => `"${k}": "${v}"`).join(',\n  ');
     c.innerHTML = `<div class="stack">
       ${banner}
@@ -2112,10 +2131,13 @@ dcd doctor</div>
         </form>
       </div>
       <div class="card">
-        <div class="card-head"><div><h2>最近事件（100 条）</h2><div class="desc">包含成功、限流、验证及延迟/响应字节；用来动态验证秒拒与共享风控时段</div></div></div>
-        <div class="table-wrap"><table><thead><tr><th>时间</th><th>账号</th><th>通道</th><th>结果</th><th>错误码</th><th>延迟</th><th>响应字节</th><th>验证信息</th></tr></thead><tbody>${evRows}</tbody></table></div>
+        <div class="card-head"><div><h2>最近事件（100 条）</h2><div class="desc">包含成功、限流、验证及延迟/响应字节；用来动态验证秒拒与共享风控时段</div></div><div class="row" id="riskEventPager" style="gap:6px"><span class="muted small" id="riskEventRange"></span><button class="btn sm" type="button" id="riskEventPrev">上一页</button><span class="muted small" id="riskEventPageInfo"></span><button class="btn sm" type="button" id="riskEventNext">下一页</button></div></div>
+        <div class="table-wrap"><table><thead><tr><th>时间</th><th>账号</th><th>通道</th><th>结果</th><th>错误码</th><th>延迟</th><th>响应字节</th><th>验证信息</th></tr></thead><tbody id="riskEventRows"></tbody></table></div>
       </div>
     </div>`;
+    paintRiskEvents();
+    $('#riskEventPrev').addEventListener('click', () => { riskEventPage -= 1; paintRiskEvents(); });
+    $('#riskEventNext').addEventListener('click', () => { riskEventPage += 1; paintRiskEvents(); });
     $('#riskRefresh').addEventListener('click', () => loadTab('risk'));
     $('#riskClearChannels').addEventListener('click', async () => {
       if (!confirm('确认清除全部通道冷却记录？仅清除本地台账。')) return;

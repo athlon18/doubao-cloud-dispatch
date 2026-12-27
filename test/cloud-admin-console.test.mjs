@@ -450,3 +450,17 @@ test('后台管理 UI：窄屏响应式、CSP 自包含与配置预览展开', (
   assert.match(html, /offlineConfigured \? ' <span class="badge">脱机包<\/span>'/);
   assert.match(vm, /toLocaleString\('zh-CN', \{ hour12: false \}\)/);
 });
+
+test('风控中心最近事件：每页 20 条分页并支持上一页/下一页', () => {
+  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
+  assert.match(html, /const RISK_EVENT_PAGE_SIZE = 20;/);
+  assert.match(html, /function paintRiskEvents\(\)/);
+  assert.match(html, /id="riskEventPager"/);
+  assert.match(html, /id="riskEventRange"/);
+  assert.match(html, /id="riskEventPageInfo"/);
+  assert.match(html, /id="riskEventPrev"/);
+  assert.match(html, /id="riskEventNext"/);
+  assert.match(html, /riskEventPage\s*-=\s*1;\s*paintRiskEvents\(\)/);
+  assert.match(html, /riskEventPage\s*\+=\s*1;\s*paintRiskEvents\(\)/);
+  assert.match(html, /events\.slice\(start, start \+ RISK_EVENT_PAGE_SIZE\)/);
+});
