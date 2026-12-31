@@ -74,7 +74,7 @@
           <span id="commandBtnIcon"></span><span class="command-trigger-label">快速跳转</span><kbd id="commandKbd">⌘K</kbd>
         </button>
         <div class="theme-picker" id="themePicker">
-          <button class="btn icon-only sm" id="themeBtn" type="button" title="主题" aria-label="切换主题" aria-haspopup="menu" aria-expanded="false"></button>
+          <button class="btn icon-only sm" id="themeBtn" type="button" title="主题" aria-label="切换主题" aria-haspopup="menu" aria-controls="themeMenu" aria-expanded="false"></button>
           <div class="theme-menu hidden" id="themeMenu" role="menu" aria-label="主题">
             <button class="theme-option" type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false"><span class="theme-option-icon" data-theme-icon="sun"></span><span>浅色</span><span class="theme-check">✓</span></button>
             <button class="theme-option" type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false"><span class="theme-option-icon" data-theme-icon="moon"></span><span>深色</span><span class="theme-check">✓</span></button>
@@ -89,7 +89,7 @@
   </main>
 </div>
 
-<dialog id="qrDialog" aria-labelledby="qrTitle">
+<dialog id="qrDialog" aria-labelledby="qrTitle" aria-modal="true">
   <div class="modal-card">
     <div class="modal-head">
       <h2 id="qrTitle">扫码登录豆包账号</h2>
@@ -98,15 +98,15 @@
     <div class="modal-body">
       <div id="qrSetup" class="stack">
         <div class="segmented" id="loginModeSeg" role="tablist" aria-label="登录方式">
-          <button class="seg-btn active" type="button" data-mode="qr" role="tab">扫码登录</button>
-          <button class="seg-btn" type="button" data-mode="sms" role="tab">手机号验证码</button>
+          <button class="seg-btn active" type="button" data-mode="qr" role="tab" aria-selected="true">扫码登录</button>
+          <button class="seg-btn" type="button" data-mode="sms" role="tab" aria-selected="false">手机号验证码</button>
         </div>
         <div class="field" id="qrSurfaceField">
           <label>登录端 · 绑定独立设备身份</label>
           <input type="hidden" id="qrSurface" value="mac-client">
           <div class="segmented" id="qrSurfaceSeg" role="radiogroup" aria-label="登录端">
-            <button class="seg-btn active" type="button" data-surface="mac-client" role="radio">Mac 客户端</button>
-            <button class="seg-btn" type="button" data-surface="windows-client" role="radio">Windows 客户端</button>
+            <button class="seg-btn active" type="button" data-surface="mac-client" role="radio" aria-checked="true">Mac 客户端</button>
+            <button class="seg-btn" type="button" data-surface="windows-client" role="radio" aria-checked="false">Windows 客户端</button>
           </div>
           <div class="help">每次新登录都会生成一套独立的 device_id / iid / fp 并绑定该账号；账号只走对应登录端，不与其他端复用 Cookie。可多点几次分别扫 Mac、Windows 账号。</div>
         </div>
@@ -179,7 +179,7 @@
   </div>
 </dialog>
 
-<dialog id="cookieDialog" aria-labelledby="cookieDialogTitle">
+<dialog id="cookieDialog" aria-labelledby="cookieDialogTitle" aria-modal="true">
   <form method="dialog" class="modal-card" id="cookieForm">
     <div class="modal-head">
       <h2 id="cookieDialogTitle">更新登录态</h2>
@@ -199,7 +199,7 @@
   </form>
 </dialog>
 
-<dialog id="accountEditDialog" aria-labelledby="accountEditTitle">
+<dialog id="accountEditDialog" aria-labelledby="accountEditTitle" aria-modal="true">
   <form method="dialog" class="modal-card" id="accountEditForm">
     <div class="modal-head">
       <h2 id="accountEditTitle">编辑账号</h2>
@@ -222,12 +222,12 @@
         <label>通道 profile 覆盖</label>
         <input type="hidden" id="editAccountProfile" value="">
         <div class="segmented" id="editProfileSeg" role="radiogroup" aria-label="账号通道 profile 覆盖">
-          <button type="button" class="seg-btn" data-profile="" role="radio">跟随全局</button>
-          <button type="button" class="seg-btn" data-profile="auto" role="radio">auto</button>
-          <button type="button" class="seg-btn" data-profile="desktop" role="radio">desktop</button>
-          <button type="button" class="seg-btn" data-profile="mac" role="radio">mac</button>
-          <button type="button" class="seg-btn" data-profile="ios" role="radio">ios</button>
-          <button type="button" class="seg-btn" data-profile="android" role="radio">android</button>
+          <button type="button" class="seg-btn" data-profile="" role="radio" aria-checked="true">跟随全局</button>
+          <button type="button" class="seg-btn" data-profile="auto" role="radio" aria-checked="false">auto</button>
+          <button type="button" class="seg-btn" data-profile="desktop" role="radio" aria-checked="false">desktop</button>
+          <button type="button" class="seg-btn" data-profile="mac" role="radio" aria-checked="false">mac</button>
+          <button type="button" class="seg-btn" data-profile="ios" role="radio" aria-checked="false">ios</button>
+          <button type="button" class="seg-btn" data-profile="android" role="radio" aria-checked="false">android</button>
         </div>
         <div class="help">绑定独立身份的账号固定走对应登录端 profile，不再跨端 fallback 复用 Cookie；旧账号重新扫码即可绑定。</div>
       </div>
@@ -244,7 +244,7 @@
   </form>
 </dialog>
 
-<dialog id="accountUsageDialog" aria-labelledby="accountUsageTitle">
+<dialog id="accountUsageDialog" aria-labelledby="accountUsageTitle" aria-modal="true">
   <div class="modal-card">
     <div class="modal-head">
       <h2 id="accountUsageTitle">账号用量</h2>
