@@ -1,0 +1,32 @@
+name: doubao-cloud-dispatch
+
+services:
+  gateway:
+    build:
+      context: .
+    image: ${DCD_IMAGE:-doubao-cloud-dispatch:0.6.0}
+    restart: unless-stopped
+    env_file:
+      - path: ${DCD_ENV_FILE:-./.env.gateway}
+        required: false
+    environment:
+      DCD_CONFIG_DIR: /data
+      DCD_CACHE_DIR: /cache
+      HOME: /home/dcd
+      HOST: 0.0.0.0
+      PORT: "18787"
+      TZ: Asia/Shanghai
+    ports:
+      - "${DCD_BIND_IP:-0.0.0.0}:${DCD_HOST_PORT:-18787}:18787"
+    volumes:
+      - ${DCD_DATA_DIR:-./data}:/data
+      - dcd-cache:/cache
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+
+volumes:
+  dcd-cache:

@@ -1,11 +1,9 @@
 // 读取豆包登录 cookie。cookie 不入库：用文件（JSON {name:value} 或原始 Cookie 头字符串）或环境变量提供。
 import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
+import { configFile } from './paths.mjs';
 
-export function defaultCookieFile() {
-  return process.env.DCD_COOKIE_FILE ||
-    path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'cookies.json');
+export function defaultCookieFile(env = process.env) {
+  return env.DCD_COOKIE_FILE || configFile('cookies.json', env);
 }
 
 /**

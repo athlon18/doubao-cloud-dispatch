@@ -1,11 +1,11 @@
 // 本地会话状态：CLI 自动保存 conversationId / sectionId / lastMessageIndex，
 // 续聊时由 CLI 自己取参数，调用方不需要再手传 section / last-index。
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { configFile } from './paths.mjs';
 
 export function defaultStateFile(env = process.env) {
-  return env.DCD_STATE_FILE || path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'sessions.json');
+  return env.DCD_STATE_FILE || configFile('sessions.json', env);
 }
 
 function emptyState() {

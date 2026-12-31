@@ -19,6 +19,7 @@ import { normalizeCookieInput } from './cookies.mjs';
 import { dispatchMobileOffline, defaultMobileOfflineFile, loadMobileOfflineBundle, mobileBundleLifecycle } from './mobile-offline.mjs';
 import { redactSensitiveText, safeErrorSnippet } from './redact.mjs';
 import { channelForRequest, endpointForChannel, transportForChannel } from './channels.mjs';
+import { configFile } from './paths.mjs';
 import {
   riskListBlocks, riskGetBlock, riskRecordFailure as riskRecordFailureDb, riskRecordSuccess,
   riskDeleteKeys, riskReplaceBlocks, getRiskPolicy as riskGetPolicyDb, saveRiskPolicy as riskSavePolicyDb, getRiskOverview as riskOverviewDb,
@@ -83,7 +84,7 @@ export class MobileBridgeError extends Error {
 }
 
 export function defaultRateLimitFile(env = process.env) {
-  return env.DCD_RATE_LIMIT_FILE || path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'risk-ledger.sqlite3');
+  return env.DCD_RATE_LIMIT_FILE || configFile('risk-ledger.sqlite3', env);
 }
 
 export function normalizeCloudAttempt(attempt = {}) {
@@ -504,7 +505,7 @@ function checkCloudCookie(env = process.env) {
       return { ok: false, source: 'DCD_COOKIE', error: e.message };
     }
   }
-  const file = env.DCD_COOKIE_FILE || path.join(env.HOME || os.homedir(), '.config', 'doubao-cloud-dispatch', 'cookies.json');
+  const file = env.DCD_COOKIE_FILE || configFile('cookies.json', env);
   try {
     const text = fs.readFileSync(file, 'utf8');
     normalizeCookieInput(text);

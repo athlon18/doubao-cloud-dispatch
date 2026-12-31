@@ -55,3 +55,26 @@ jobs:
 
       - name: Repository secret scan
         run: npm run secret:scan
+
+  container-smoke:
+    name: Container smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t doubao-cloud-dispatch:ci .
+
+      - name: Version and health smoke
+        run: |
+          docker run --rm --read-only --tmpfs /tmp --security-opt no-new-privileges:true doubao-cloud-dispatch:ci node bin/doubao-cloud-gateway.mjs --version
+          container_id=$(docker run -d --read-only --tmpfs /tmp --security-opt no-new-privileges:true -p 18787:18787 doubao-cloud-dispatch:ci)
+          trap 'docker rm -f "$container_id"' EXIT
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:18787/healthz; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18787/healthz | grep -q '"status":"live"'
