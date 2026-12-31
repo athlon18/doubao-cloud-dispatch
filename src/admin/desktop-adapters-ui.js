@@ -91,6 +91,66 @@
     return wrap;
   }
 
+  function formatCapabilities(caps) {
+    if (!caps || typeof caps !== 'object') return '—';
+    const parts = [];
+    for (const [key, value] of Object.entries(caps)) {
+      if (value === true) parts.push(key);
+      else if (value && typeof value === 'object') {
+        const supported = value.supported !== false && value.enabled !== false;
+        if (!supported) continue;
+        const opts = Array.isArray(value.options) ? value.options.map((x) => (typeof x === 'string' ? x : (x && (x.key || x.id || x.value)) || '')).filter(Boolean) : [];
+        parts.push(opts.length ? `${key}(${opts.join('/')})` : key);
+      }
+    }
+    return parts.length ? parts.join(' · ') : '—';
+  }
+
+  function packStateBadge(state) {
+    if (state === 'supported') return '<span class="badge ok">supported</span>';
+    if (state === 'deprecated') return '<span class="badge warn">deprecated</span>';
+    return `<span class="badge" style="color:#b91c1c;border-color:#fca5a5">${esc(state || 'blocked')}</span>`;
+  }
+
+  function clientPacksRowsHtml(catalog) {
+    const list = Array.isArray(catalog?.surfaces) ? catalog.surfaces : [];
+    if (!list.length) return '<tr><td colspan="5"><div class="empty">暂无客户端画像包目录。</div></td></tr>';
+    return list.map((s) => {
+      const fp = s.activeFingerprint || {};
+      const packs = Array.isArray(s.packs) ? s.packs : [];
+      const packLines = packs.map((p) => `<div style="margin:2px 0"><span class="mono">${esc(p.id)}</span> ${packStateBadge(p.state)} <span class="help mono">${esc(p.fingerprintId || '')} · ${esc(p.source || '')}${p.stateReason ? ` · ${esc(p.stateReason)}` : ''}</span></div>`).join('');
+      const selectionNote = s.activeSource === 'fallback'
+        ? `<div class="help" style="color:#b45309">active 指针 ${esc(s.activeRequestedPackId || '—')} 不可用（${esc(s.activeFallbackReason || 'fallback')}），已回退到 ${esc(s.activePackId || '—')}</div>`
+        : (s.activeSource === 'active' ? '<div class="help">来源：active.json 指针</div>' : '<div class="help">来源：内置基线（未设置 active 指针）</div>');
+      const canaryNote = s.canary
+        ? `<div class="help" style="color:#0369a1">灰度：${esc(s.canary.packId)} ${esc(s.canary.percent)}%${s.canary.eligible ? '' : '（目标不可用，自动忽略）'}</div>`
+        : '';
+      return `<tr>
+        <td><b>${esc(s.label || s.surface)}</b><div class="help mono">${esc(s.surface)}</div></td>
+        <td><span class="mono">${esc(s.activePackId || '—')}</span>${selectionNote}${canaryNote}</td>
+        <td><span class="mono">${esc(fp.id || '—')}</span><div class="help mono">${esc(fp.algorithm || '')}</div></td>
+        <td>${packLines || '—'}</td>
+        <td>${esc(formatCapabilities((packs.find((p) => p.id === s.activePackId) || {}).capabilities))}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function buildClientPacksPanel(catalog) {
+    const wrap = document.createElement('div');
+    wrap.className = 'card client-packs-panel';
+    wrap.dataset.clientPacksPanel = '1';
+    wrap.style.marginTop = '16px';
+    const summary = catalog?.summary || {};
+    wrap.innerHTML = `
+      <div class="card-head"><div><h2>客户端画像包（Client Profile Pack）</h2><div class="desc">同一登录端多版本共存：每个 pack 声明版本字段、协议入口、能力（如 <span class="mono">context_length</span> 档位）、依赖与状态，并带公开指纹；配置目录 <span class="mono">client-packs/</span> 热加载，active 指针可切换/回滚，无需重启主进程。共 ${esc(summary.total ?? 0)} 个 pack（supported ${esc(summary.supported ?? 0)} / deprecated ${esc(summary.deprecated ?? 0)} / blocked ${esc(summary.blocked ?? 0)}），告警 ${esc(summary.warnings ?? 0)} 条。</div></div></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>平台</th><th>当前生效 pack</th><th>指纹</th><th>全部版本</th><th>当前能力</th></tr></thead>
+        <tbody>${clientPacksRowsHtml(catalog)}</tbody>
+      </table></div>
+      <div class="help" style="margin-top:10px">CLI：<span class="mono">npm run packs -- list</span> / <span class="mono">activate &lt;surface&gt;@&lt;version&gt;</span> / <span class="mono">canary &lt;pack&gt; --percent &lt;N&gt;</span> / <span class="mono">rollback --surface &lt;surface&gt;</span>；接口：<span class="mono">GET /api/admin/client-packs</span>、<span class="mono">POST /api/admin/client-packs/activate|canary|rollback</span>。pack 仅含公开版本元数据，Cookie、device_id、iid、fp 等凭据仍由账号身份独立保存。</div>`;
+    return wrap;
+  }
+
   let lastFetchAt = 0;
   let inflight = null;
   async function ensurePanel() {
@@ -110,7 +170,9 @@
       const adapters = Array.isArray(data?.desktopAdapters?.adapters) ? data.desktopAdapters.adapters : [];
       const panel = buildPanel(adapters);
       const versionsPanel = buildClientVersionsPanel(data?.clientVersions, data?.clientVersionTimeline);
-      if (anchor.isConnected && content.contains(anchor)) anchor.replaceWith(panel, versionsPanel);
+      const catalog = data?.clientVersionPacks || data?.clientVersions?.clientProfilePacks;
+      const packsPanel = buildClientPacksPanel(catalog);
+      if (anchor.isConnected && content.contains(anchor)) anchor.replaceWith(panel, versionsPanel, packsPanel);
       else anchor.remove();
     } catch {
       anchor.remove();

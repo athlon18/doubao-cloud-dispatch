@@ -39,6 +39,7 @@ export function normalizeAccountRouteList(rawRoutes) {
       ...(identity ? { identity } : {}),
       ...(typeof raw.cookieHeader === 'string' && raw.cookieHeader.trim() ? { cookieHeader: raw.cookieHeader } : {}),
       ...(raw.offlineFile ? { offlineFile: cleanText(raw.offlineFile, 512) } : {}),
+      ...(raw.clientPack ? { clientPack: cleanText(raw.clientPack, 120) } : {}),
     });
   }
   return out;
@@ -61,6 +62,7 @@ export function resolveAccountRoutes(account = {}) {
     identity: baseIdentity,
     cookieHeader: String(account.cookieHeader || ''),
     offlineFile: cleanText(account.offlineFile || baseIdentity?.offlineFile || '', 512),
+    clientPack: cleanText(account.clientPack || baseIdentity?.clientPack || '', 120),
     source: 'account',
   };
   const explicit = Array.isArray(account.routes) ? account.routes : [];
@@ -78,6 +80,7 @@ export function resolveAccountRoutes(account = {}) {
       ? raw.cookieHeader
       : (sameProfile ? base.cookieHeader : '');
     const offlineFile = cleanText(raw.offlineFile || identity?.offlineFile || (sameProfile ? base.offlineFile : ''), 512);
+    const clientPack = cleanText(raw.clientPack || identity?.clientPack || (sameProfile ? base.clientPack : ''), 120);
     out.push({
       profile,
       label: cleanText(raw.label, 60) || (sameProfile && account.label ? account.label : profile),
@@ -85,6 +88,7 @@ export function resolveAccountRoutes(account = {}) {
       identity,
       cookieHeader,
       offlineFile,
+      clientPack,
       source: 'route',
     });
   }

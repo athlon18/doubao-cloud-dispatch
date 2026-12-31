@@ -1,6 +1,6 @@
 # 跨端客户端版本态势（iOS / Android / Windows / macOS）
 
-> 状态：P0（统一采集器）+ P1（统一版本对象、漂移检测、管理后台概览）+ P2（版本差异影响分析 / 完整态势时间线面板）+ P3（升级流程自动化 / 升级验证闭环）已实现，2026-12-22。
+> 状态：P0（统一采集器）+ P1（统一版本对象、漂移检测、管理后台概览）+ P2（版本差异影响分析 / 完整态势时间线面板）+ P3（升级流程自动化 / 升级验证闭环）已实现，2026-12-22；P4（客户端画像包 Client Profile Pack：多版本共存、能力矩阵、指纹、热加载、灰度、回退/回滚）已实现，2026-12-31，见 [client-profile-packs.md](client-profile-packs.md)。
 
 ## 1. 目标
 
@@ -52,7 +52,7 @@ DCD 依赖官方客户端的版本画像（App 版本、热更新 runtime、Chro
 | `android` | `16.2.0`（`16020040`） | `dcd.android-dynamic-profile/v1` @ 16.2.0 | — | `verified-live` | 见 `docs/mobile-offline-overview.md` |
 | `ios` | `16.2.1` | `ios-grace` @ 16.2.1 | — | `verified-live` | 见 `docs/ios-grace-16.2.1.md` |
 
-基线常量定义在 `src/cloud/client-versions.mjs` 的 `CLIENT_VERSION_BASELINES`；桌面静态缺省画像在 `src/cloud/signer.mjs` 的 `CLIENT_VERSION_DEFAULTS`。新版本完成真机线上验收后，再更新基线与 `verification: 'live-verified'`、`verifiedAt`。注意：安装包内置 runtime 高于本机遗留 `gecko`/`hot_fix` 缓存时，以安装包内置为准。
+基线常量定义在 `src/cloud/client-version-baselines.mjs` 的 `CLIENT_VERSION_BASELINES`（`client-versions.mjs` 继续 re-export）；桌面静态缺省画像在 `src/cloud/signer.mjs` 的 `CLIENT_VERSION_DEFAULTS`。2026-12-31 起基线由 **客户端画像包（Client Profile Pack）** 承载：每个 surface 的内置基线是一个 `supported` pack，可在配置目录 `client-packs/` 添加多版本 pack、切换 `active.json` 指针、灰度或回滚，无需重启；可选的 `routes[].clientPack` 可让单条账号线路固定使用指定版本画像。详见 [client-profile-packs.md](client-profile-packs.md)。注意：安装包内置 runtime 高于本机遗留 `gecko`/`hot_fix` 缓存时，以安装包内置为准。
 
 ## 5. 漂移检测与命令（P1）
 
@@ -97,7 +97,7 @@ npm run desktop:sync -- --surface mac-client --write  # 原子写入并备份旧
 
 ### 5.4 管理后台
 
-`GET /api/admin/overview` 新增 `clientVersions`（`dcd.client-versions/v1`，无敏感字段与本机路径）与 `clientVersionTimeline`（`dcd.client-version-history/v1`，每端当前版本、待验证版本、活跃账号数、适配耗时、最近事件）。概览页在「桌面客户端适配器」下方新增「跨端版本态势」卡片，展示四端当前版本、待验证版本、活跃账号数、适配耗时、runtime / 签名、协议入口、来源、验证等级、最近事件与漂移字段。只读历史路由：`GET /api/admin/client-versions/history?surface=&limit=`。
+`GET /api/admin/overview` 新增 `clientVersions`（`dcd.client-versions/v1`，无敏感字段与本机路径）与 `clientVersionTimeline`（`dcd.client-version-history/v1`，每端当前版本、待验证版本、活跃账号数、适配耗时、最近事件）；每个 surface 快照带 `clientPack`（当前生效 pack、指纹与 selection），总览带 `clientProfilePacks` 目录。概览页在「桌面客户端适配器」下方展示「跨端版本态势」卡片（四端当前版本、待验证版本、活跃账号数、适配耗时、runtime / 签名、协议入口、来源、验证等级、最近事件与漂移字段），并在其下展示「客户端画像包」面板。只读历史路由：`GET /api/admin/client-versions/history?surface=&limit=`；画像包路由：`GET /api/admin/client-packs`、`POST /api/admin/client-packs/activate|canary|rollback`。
 
 ## 6. 版本差异影响分析与态势时间线（P2）
 

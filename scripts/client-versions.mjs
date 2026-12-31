@@ -70,7 +70,8 @@ function runStatus() {
     const runtime = s.surface === 'mac-client' || s.surface === 'windows-client'
       ? ` runtime=${s.runtimeVersion || '-'} (${s.runtimeSource || '-'})`
       : ` signer=${s.signerProfile || '-'}@${s.signerVersion || '-'}`;
-    console.log(`${s.surface}: app=${s.appVersion} detected=${s.detected} source=${s.source}${runtime} status=${ver} verification=${s.verification}${s.verifiedAt ? `@${s.verifiedAt}` : ''}`);
+    const packInfo = s.clientPack ? ` pack=${s.clientPack.id} fingerprint=${s.clientPack.fingerprint?.id || '-'} packSource=${s.clientPack.selection?.mode || '-'}` : '';
+    console.log(`${s.surface}: app=${s.appVersion} detected=${s.detected} source=${s.source}${runtime} status=${ver} verification=${s.verification}${s.verifiedAt ? `@${s.verifiedAt}` : ''}${packInfo}`);
     for (const f of s.drift?.fields || []) {
       console.log(`  DRIFT ${f.field}: baseline=${f.expected} actual=${f.actual} severity=${f.severity || 'medium'}`);
     }

@@ -132,7 +132,7 @@ export function resolveGatewayContextLength(route, requestedKey) {
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, reasoningEffort, memoryProfileKey, signal } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, clientPack, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, reasoningEffort, memoryProfileKey, signal } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -193,6 +193,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
       ...(cookies ? { cookies } : {}),
       ...(accountId ? { accountId } : {}),
       ...(identity ? { accountIdentity: identity } : {}),
+      ...(clientPack ? { clientPack } : {}),
       ...(useSamanthaChat ? {
         useSamanthaChat: true,
         ...(localConversationId ? { localConversationId: String(localConversationId) } : {}),
@@ -220,6 +221,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
         conversationReused: reuseCloudConversation && !useSamanthaChat,
         durationMs: res?.durationMs ?? (Date.now() - startedAt),
         finishReason: res?.finishReason || '',
+        clientPack: res?.clientPack || null,
         tokenUsage: res?.meta?.tokenUsage || res?.tokenUsage || null,
         promptChars: res?.meta?.tokenUsage?.promptChars ?? String(text ?? '').length,
         completionChars: res?.meta?.tokenUsage?.completionChars ?? String(res?.text || res?.brief || '').length,

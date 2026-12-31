@@ -187,6 +187,7 @@ export function normalizeAccountIdentity(raw) {
     samanthaRuntimeVersion: clean(raw.samanthaRuntimeVersion || raw.samanthaRuntime, 40),
     msToken: clean(raw.msToken, 512),
     offlineFile: clean(raw.offlineFile || raw.mobileBundleFile, 512),
+    clientPack: clean(raw.clientPack || raw.clientPackId, 120),
     capturedAt: clean(raw.capturedAt, 40),
     // 官方 desktop/device_register 签发与硬件画像留档；用于审计每账号独立设备身份。
     deviceToken: clean(raw.deviceToken, 1024),
@@ -243,6 +244,7 @@ export function publicIdentity(raw) {
     appId: identity.appId || '',
     capturedAt: identity.capturedAt || '',
     offlineFile: identity.offlineFile || '',
+    clientPack: identity.clientPack || '',
     deviceRegistered: identity.deviceRegistered === true,
     hasDeviceToken: Boolean(identity.deviceToken),
     registrationSource: identity.registrationSource || '',

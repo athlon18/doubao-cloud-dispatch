@@ -7,6 +7,12 @@ import { resolveSamanthaRuntimeVersionInfo } from './samantha-runtime.mjs';
 import { checkVersionAdmission } from './version-lifecycle.mjs';
 import { SseParser, ReplyAccumulator, SamanthaAccumulator, findStreamError } from './sse.mjs';
 import { redactSensitiveText } from './redact.mjs';
+import { normalizeVersionSurface } from './client-version-baselines.mjs';
+import {
+  resolveClientProfilePack,
+  hasActiveClientProfilePack,
+  applyClientProfilePackToIdentity,
+} from './client-profile-pack.mjs';
 
 export const BASE_URL = 'https://www.doubao.com';
 
@@ -119,10 +125,55 @@ export async function dispatch({
     ...(payloadOptions || {}),
   };
   const macProfile = ['mac', 'desktop-mac'].includes(String(opts.clientProfile || '').toLowerCase());
-  const accountIdentity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  let accountIdentity = opts.accountIdentity && typeof opts.accountIdentity === 'object' ? opts.accountIdentity : {};
+  const samantha = useSamanthaChat === true || opts.useSamanthaChat === true;
+  // Client Profile Pack：显式指定（请求/账号线路身份）或该端存在 active.json 指针时，
+  // 用选中的版本画像覆盖桌面请求的版本字段；设备 DID/IID/fp/Cookie 保持账号原有绑定不变。
+  const packEnv = opts.env || process.env;
+  const packSurface = normalizeVersionSurface(accountIdentity.surface)
+    || (macProfile ? 'mac-client' : (String(opts.clientProfile || '').toLowerCase() === 'desktop' ? 'windows-client' : ''));
+  const packHint = String(opts.clientPack || opts.clientPackId || accountIdentity.clientPack || '').trim();
+  let clientPackInfo = null;
+  if (packSurface && (packHint || hasActiveClientProfilePack(packSurface, { env: packEnv }))) {
+    const packRes = resolveClientProfilePack({
+      surface: packSurface,
+      packId: packHint,
+      env: packEnv,
+      capability: opts.requireCapability || '',
+      capabilityValue: opts.capabilityValue || '',
+      key: opts.sessionKey || opts.accountId || accountIdentity.deviceId || opts.clientDeviceId || opts.conversationId || '',
+    });
+    if (!packRes.ok) {
+      const packErr = new Error(`dispatch: client pack rejected ${packRes.code} (${packRes.requestedPackId || packSurface}${packRes.reason ? `: ${packRes.reason}` : ''})`);
+      packErr.code = packRes.code;
+      packErr.status = 409;
+      packErr.clientPack = packRes;
+      throw packErr;
+    }
+    const pack = packRes.pack;
+    clientPackInfo = {
+      id: pack.id,
+      surface: pack.surface,
+      state: pack.state,
+      source: pack.source,
+      fingerprint: pack.fingerprint,
+      capabilities: pack.capabilities || {},
+      selection: packRes.selection,
+    };
+    if (packRes.selection.mode !== 'default') {
+      accountIdentity = applyClientProfilePackToIdentity(accountIdentity, pack);
+      opts.accountIdentity = accountIdentity;
+      if (pack.surface === 'mac-client' || pack.surface === 'windows-client') {
+        opts.pcVersion = pack.appVersion;
+        opts.samanthaRuntimeVersion = pack.runtimeVersion || '';
+        opts.chromiumVersion = pack.chromiumVersion || '';
+        opts.channel = pack.channel || '';
+        opts.userAgent = pack.userAgent || '';
+      }
+    }
+  }
   const identityPlatform = String(accountIdentity.platform || '').toLowerCase();
   const effectiveMac = macProfile || identityPlatform === 'macos' || identityPlatform === 'mac';
-  const samantha = useSamanthaChat === true || opts.useSamanthaChat === true;
   const signerPlatform = effectiveMac ? 'mac' : 'windows';
   // P3 网关准入：生命周期账本里未达 live-verified 的版本不允许自动路由；
   // 无账本 / 未知历史版本 / 开关关闭时保持现有行为（向后兼容）。
@@ -131,7 +182,7 @@ export async function dispatch({
     surface: admissionSurface,
     appVersion: accountIdentity.pcVersion || '',
     runtimeVersion: accountIdentity.runtimeVersion || accountIdentity.samanthaRuntimeVersion || '',
-    env: opts.env || process.env,
+    env: packEnv,
   });
   if (!admission.allowed) {
     const admissionErr = new Error(`dispatch: ${admission.code} ${admission.reason} (${admissionSurface || '?'} ${accountIdentity.pcVersion || '?'})`);
@@ -328,6 +379,7 @@ export async function dispatch({
         samanthaRuntimeVersion: samanthaRuntimeInfo?.version || '',
         samanthaRuntimeVersionSource: samanthaRuntimeInfo?.source || '',
       } : {}),
+      ...(clientPackInfo ? { clientPack: clientPackInfo } : {}),
       sectionId: state.sectionId,
       questionId: state.questionId,
       localMessageId: state.localMessageId,

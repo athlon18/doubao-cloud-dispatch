@@ -9,7 +9,7 @@
 | 文件 | 内容 |
 | --- | --- |
 | `config.json` | `gateway`: `host` / `port` / `defaultModel` / `fallbackModels` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `sessionStickyEnabled` / `contextReuseEnabled` / `maxAccountAttempts` / `cooldownSec` / `accountMinIntervalMs` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
-| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `identity` / `routes[]` / `createdAt` / `updatedAt`；`routes` 每项含 `profile`、`label`、`enabled`、自己的 `identity` 与可选 `offlineFile`（iOS 独立会话包），按声明顺序尝试 |
+| `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `identity` / `routes[]` / `createdAt` / `updatedAt`；`routes` 每项含 `profile`、`label`、`enabled`、自己的 `identity`、可选 `offlineFile`（iOS 独立会话包）与可选 `clientPack`（固定客户端版本画像），按声明顺序尝试 |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
 | `risk-ledger.sqlite3` | SQLite 风控台账（`risk_blocks` 冷却/挂起、`risk_events` 延迟与响应字节事件、`risk_policies` 动态策略）：通道条目按 `channel:<profile>:<transport>`，账号条目按 `accountId:*`；启动时一次性迁移旧 `rate-limit.json`，仅保留人工验证挂起、丢弃会误伤整池的旧 710022004 瞬态账号冷却 |
@@ -19,6 +19,7 @@
 | `mobile-ios.json` / `mobile-ios-<accountSuffix>.json` | iOS 离线会话包（`0600`）：主账号与每个备用账号各自独立，绝不能共用同一份 Cookie / `x-Tt-Token`；每账号通过 `routes[].offlineFile` 绑定 |
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
 | `version-monitor.json` | 版本巡检状态：`lastCheckAt`、版本快照、`drifts`、`changes`、告警状态与公开客户端上报；不含 Cookie/Token/device_id/fp |
+| `client-packs/` | 客户端画像包目录（热加载）：`<surface>/<版本>.json` 多版本 pack 与 `active.json`（active 指针/回滚栈/灰度）；仅公开版本元数据与指纹，不含账号凭据，详见 [client-profile-packs.md](client-profile-packs.md) |
 
 `gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：
 

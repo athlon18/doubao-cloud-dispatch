@@ -42,6 +42,14 @@
 - `POST /api/admin/version-monitor/check`：立即执行一次版本巡检并把状态原子写入 `version-monitor.json`。
 - `POST /api/client/version/report`：客户端公开版本上报，严格白名单，只接收 `surface` 与公开版本字段，拒绝 Cookie/Token/device_id/fp/iid 及未知字段。
 
+客户端画像包接口：
+
+- `GET /api/admin/client-packs?surface=<surface>`：返回 `dcd.client-profile-catalog/v1` 目录（每端 active pack、指纹、canary 灰度、全部版本/状态/能力与告警；仅公开元数据，不返回 Cookie/device_id/iid/fp 与绝对路径）。
+- `POST /api/admin/client-packs/activate`：body `{ "surface": "mac-client", "packId": "mac-client@2.42.13" }` 原子切换 active 指针（立即热生效）；`packId` 也可只传版本号。blocked/deprecated（除非 `allowDeprecated: true`）拒绝。
+- `POST /api/admin/client-packs/canary`：body `{ "surface": "mac-client", "packId": "mac-client@2.42.14", "percent": 20 }` 设置按稳定 key 分桶的灰度流量；`percent: 0` 清除。
+- `POST /api/admin/client-packs/rollback`：body `{ "surface": "mac-client" }` 回滚到历史栈上一个可用 pack；无目标返回 `409`。
+- `GET /api/admin/overview` 新增 `clientVersionPacks`（与 `clientVersions.clientProfilePacks` 同源），管理后台概览页展示「客户端画像包」面板。
+
 网关版本状态接口：
 
 - `GET /api/admin/release-version`：返回当前运行版本与 GitHub 最新 Release 的对比结果（`currentVersion` / `latestVersion` / `updateAvailable` / `status` / `ahead` / `releaseUrl` / `checkedAt` / `stale` / `error?`），结果缓存 1 小时；`?force=1` 强制刷新。GitHub 不可用时返回 `status: "unknown"`，不阻塞管理后台。
