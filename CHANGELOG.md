@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+- **多平台签到调度元数据与共享调度器（0.16.0）**：`src/checkin/contract.mjs` 的 `normalizeCheckinProvider()` 新增并校验 `schedule: { timezone, reset_at, run_at, catch_up, driver, jitter_seconds, account_gap_seconds, note }`（`run_at >= reset_at`、合法 IANA 时区、`driver` 仅 `service|gateway|hub`），`hub.list()` 统一带出；Qoder 声明 `reset_at=10:00/run_at=10:00/driver=service`，豆包声明 `reset_at=00:00/run_at=00:05/driver=gateway`。新增 `src/checkin/scheduler.mjs`：按北京时间与各提供方 `reset_at` 计算业务日（Qoder 10:00 前仍归属前一业务日）、`run_at` 到点/30 分钟窗口 `catch_up`、失败 1/2/4/8/16/32 分钟指数退避封顶 60 分钟与连续 6 次当天放弃、`checkin-scheduler.json` 0600 落盘重启防重复；`createCheckinHub()` 启停统一调度器，只为 `driver=hub` 且实现 `runScheduled({ trigger, dayKey, schedule, nowMs })` 的提供方执行（WorkBuddy 等新平台接入不再自写调度器）。
+- **豆包签到接入签到中心（提供方适配器）**：新增 `src/checkin/providers/doubao.mjs`（`doubaoCheckinProvider`），只读豆包账号池 `account-overview.json` 签到快照并复用既有 `quotaOverview.syncCheckin`/`checkinScheduler.runCycle`，不迁移账号/Cookie、不复制签名领取逻辑、不新建第二套调度；网关创建 adminHandler 后晚绑定其运行时。新增 `GET /api/admin/checkin/doubao/status`（脱敏摘要/统计/调度信息）、`GET /api/admin/checkin/doubao/accounts`、`POST /api/admin/checkin/doubao/run`（`{}` 全量一轮或 `{ account_id }` 单账号）与 `dcd checkin doubao status/run`；`dcd checkin list` 输出各提供方 `reset_at/run_at/driver/timezone`。
+- **管理后台签到中心支持豆包提供方与调度时刻展示**：新增 `components/checkin/doubao-view.js`（纯视图：统计卡、账号签到状态表、手动结果、调度计划）、`pages/doubao-checkin.js`（取数/触发/轮询控制器）与 `styles/doubao.css`；`components/checkin/provider-registry.js` 追加 `doubao` 条目，`pages/checkin.js` 读取 `/api/admin/checkin` 元数据把调度时刻合入页签，`checkin-tabs.js` 展示 `10:00`/`00:05` 调度徽标；`scripts/admin-ui-smoke.mjs` 新增签到页签调度时刻与豆包页渲染/切换检查。
+- **测试与文档**：新增 `test/cloud-checkin-schedule.test.mjs`（调度元数据与非法值、北京时间业务日/到点/catch-up、通用调度器退避封顶/落盘防重复、豆包适配器脱敏与手动触发复用既有调度）；更新 `test/cloud-checkin-hub.test.mjs`（内置提供方 qoder+doubao 与豆包 `/status`）与 `test/cloud-qoder-ui.test.mjs`（豆包注册表/视图/样式/冒烟接线）。新增 [docs/checkin-scheduling.md](docs/checkin-scheduling.md)（开源项目调度对比、reset_at 与 run_at、通用调度器、签到池/账号池/Qoder 边界、WorkBuddy 接入方案），更新 [docs/checkin-providers.md](docs/checkin-providers.md)、README；版本从 `0.15.0` 升至 `0.16.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.15.0] - 2027-01-01
 
 - **签到能力重构为多提供方插件框架（0.15.0）**：新增 `src/checkin/`（`contract.mjs` 提供方契约校验、`hub.mjs` 的 `createCheckinHub()` 统一管理注册/启停/释放并支持注入提供方与替身服务、`providers/qoder*.mjs` 承载 Qoder 服务/管理接口/CLI），网关与 HTTP 层只感知 hub：`createGatewayServer({ checkinHub })` 自动创建默认 hub，`/api/admin/checkin` 与 `/api/admin/checkin/providers` 列出提供方，`/api/admin/checkin/<provider>/*` 统一分发（未知提供方 404，未启用 503），旧 `/api/admin/qoder/*` 保留兼容别名；CLI 新增 `dcd checkin list` 与 `dcd checkin <provider> ...`（`dcd qoder` 兼容保留）。新增 `test/cloud-checkin-hub.test.mjs` 3 项，用假 WorkBuddy 提供方验证注册/生命周期/通用路由/CLI 注入无需改核心。

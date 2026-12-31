@@ -608,10 +608,13 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
 
   if (cmd === 'checkin' || cmd === 'qoder') {
     const quiet = { info() {}, warn() {}, error() {} };
-    const hub = createCheckinHub({ configDir: store.configDir, logger: quiet });
+    const hub = createCheckinHub({ configDir: store.configDir, logger: quiet, context: { store } });
     try {
       if (cmd === 'checkin' && (!sub || sub === 'list')) {
-        for (const p of hub.list()) stdout(`${p.id}\t${p.title}\t${p.description}`);
+        for (const p of hub.list()) {
+          const sch = p.schedule || {};
+          stdout(`${p.id}\t${p.title}\t${p.description}\treset_at=${sch.reset_at || '-'} run_at=${sch.run_at || '-'} driver=${sch.driver || '-'} tz=${sch.timezone || '-'}`);
+        }
         return 0;
       }
       const providerId = cmd === 'qoder' ? 'qoder' : sub;
