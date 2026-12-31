@@ -2,6 +2,8 @@
 export const state = {
   tab: 'overview',
   overview: null,
+  meta: null,
+  metaError: '',
   config: null,
   models: null,
   modelError: '',

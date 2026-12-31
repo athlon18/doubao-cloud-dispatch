@@ -9,6 +9,11 @@ import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from
 import { normalizeAccountRouteList, resolveAccountRoutes } from '../cloud/account-routes.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 import { APP_CONFIG_DIR_NAME, resolveConfigDir } from '../cloud/paths.mjs';
+import {
+  GATEWAY_PROFILES as VALID_PROFILES,
+  GATEWAY_FALLBACK_PROFILES as FALLBACK_PROFILES,
+  GATEWAY_ROUTING_STRATEGIES as ROUTING_STRATEGIES,
+} from './config-constants.mjs';
 
 export { APP_CONFIG_DIR_NAME, resolveConfigDir };
 export const CONFIG_VERSION = 1;
@@ -77,10 +82,6 @@ export function verifyAdminToken(token, stored) {
     return false;
   }
 }
-
-const VALID_PROFILES = ['auto', 'desktop', 'mac', 'ios', 'android'];
-const FALLBACK_PROFILES = ['desktop', 'mac', 'ios', 'android'];
-const ROUTING_STRATEGIES = ['round_robin', 'priority', 'balanced'];
 
 function normalizeBool(value, name) {
   if (typeof value === 'boolean') return value;

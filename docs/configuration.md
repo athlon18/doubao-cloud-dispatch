@@ -44,6 +44,8 @@
 
 `profile` / `fallbackProfiles` 是未绑定账号线路时的默认通道配置：账号自身已绑定客户端身份（`identity` / `profile`）或配置了 `routes[]` 线路时，始终按账号自身线路派发，不会因为这里的全局默认值跨端串用身份。
 
+风控策略（`risk_policies`）的可编辑字段、数值范围与默认值由 `src/cloud/risk-ledger.mjs`（`DEFAULT_RISK_POLICY` / `RISK_POLICY_INT_LIMITS`）定义，并通过 `GET /api/admin/meta` 的 `riskPolicy` schema 下发到管理后台表单；包含 `enabled`、`autoClearAccountsOnShared`、关联窗口/共享失败阈值、账号与通道冷却基准/上限、连续命中倍率、每通道并发与最小间隔、事件保留天数及 `codeScopes` 错误码作用域映射。
+
 环境变量作为兼容/兜底配置保留，推荐优先使用 `dcd setup`、`dcd config set` 或管理后台页面：
 
 | 变量 | 默认 | 说明 |

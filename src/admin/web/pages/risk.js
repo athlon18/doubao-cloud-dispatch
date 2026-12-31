@@ -1,10 +1,13 @@
 // 风控中心页：动态策略表单与最近风控事件分页记录。
 import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab } from '../core/shared.js';
 import { confirmAction } from '../core/dialog.js';
+import { loadMeta } from '../core/meta.js';
 import { routingForAccount, routeStatusBadge } from '../components/account-card.js';
 
   async function renderRisk(c) {
-    const data = await api('/risk?limit=100');
+    const [data, meta] = await Promise.all([api('/risk?limit=100'), loadMeta()]);
+    const riskSchema = meta?.riskPolicy;
+    if (!riskSchema?.fields?.length) throw new Error('管理后台元数据不可用（缺少风控策略 schema）');
     let poolAccounts = [];
     try { const accData = await api('/accounts'); poolAccounts = accData.accounts || []; state.routing = accData.routing || state.routing; state.routeSummary = accData.routeSummary || state.routeSummary; } catch { poolAccounts = []; }
     const pol = data.policy || {};
@@ -105,7 +108,25 @@ import { routingForAccount, routeStatusBadge } from '../components/account-card.
       if (prev) prev.disabled = riskEventPage <= 1;
       if (next) next.disabled = riskEventPage >= pages;
     }
-    const scopes = Object.entries(pol.codeScopes || {}).map(([k, v]) => `"${k}": "${v}"`).join(',\n  ');
+    const scopesObj = pol.codeScopes || riskSchema.defaults?.codeScopes || {};
+    const scopes = Object.entries(scopesObj).map(([k, v]) => `"${k}": "${v}"`).join(',\n  ');
+    const renderPolicyField = (f) => {
+      const value = pol[f.key] !== undefined && pol[f.key] !== null ? pol[f.key] : f.default;
+      if (f.type === 'checkbox') {
+        return `<label class="chip-check"${f.help ? ` title="${esc(f.help)}"` : ''}><input id="${f.id}" type="checkbox" ${value !== false ? 'checked' : ''}> ${esc(f.label)}</label>`;
+      }
+      if (f.type === 'number') {
+        return `<div class="field"><label for="${f.id}">${esc(f.label)}</label><input id="${f.id}" type="number" min="${esc(f.min)}" max="${esc(f.max)}" step="${esc(f.step ?? 1)}" value="${esc(value ?? '')}">${f.help ? `<div class="help">${esc(f.help)}</div>` : ''}</div>`;
+      }
+      if (f.type === 'json') {
+        return `<div class="field"><label for="${f.id}">${esc(f.label)}</label><textarea id="${f.id}" spellcheck="false">{\n  ${esc(scopes)}\n}</textarea>${f.help ? `<div class="help">${esc(f.help)}</div>` : ''}</div>`;
+      }
+      return '';
+    };
+    const policyFields = riskSchema.fields;
+    const topFieldsHtml = policyFields.filter((f) => f.layout === 'top').map(renderPolicyField).join('');
+    const gridFieldsHtml = policyFields.filter((f) => f.layout === 'grid').map(renderPolicyField).join('');
+    const bottomFieldsHtml = policyFields.filter((f) => f.layout !== 'top' && f.layout !== 'grid').map(renderPolicyField).join('');
     c.innerHTML = `<div class="stack">
       ${banner}
       <div class="card">
@@ -123,20 +144,9 @@ import { routingForAccount, routeStatusBadge } from '../components/account-card.
       <div class="card">
         <div class="card-head"><div><h2>动态风控策略</h2><div class="desc">所有参数存在 SQLite 的 risk_policies 表，保存后下一次请求立即生效，无需改代码或重启</div></div></div>
         <form id="riskPolicyForm" class="stack" novalidate>
-          <label class="chip-check"><input id="riskEnabled" type="checkbox" ${pol.enabled !== false ? 'checked' : ''}> 启用风控记录与通道冷却</label>
-          <div class="form-grid">
-            <div class="field"><label for="riskWindow">共享失败关联窗口（ms）</label><input id="riskWindow" type="number" min="1000" max="3600000" value="${esc(pol.correlationWindowMs)}"><div class="help">窗口内不同账号同码/同通道失败达到阈值，自动升级通道冷却并撤销误伤的账号冷却</div></div>
-            <div class="field"><label for="riskThreshold">共享失败账号阈值</label><input id="riskThreshold" type="number" min="1" max="100" value="${esc(pol.sharedFailureThreshold)}"></div>
-            <div class="field"><label for="riskAccBase">账号冷却基准（ms）</label><input id="riskAccBase" type="number" min="1000" max="86400000" value="${esc(pol.accountCooldownBaseMs)}"></div>
-            <div class="field"><label for="riskAccMax">账号冷却上限（ms）</label><input id="riskAccMax" type="number" min="1000" max="86400000" value="${esc(pol.accountCooldownMaxMs)}"></div>
-            <div class="field"><label for="riskChBase">通道冷却基准（ms）</label><input id="riskChBase" type="number" min="1000" max="86400000" value="${esc(pol.channelCooldownBaseMs)}"></div>
-            <div class="field"><label for="riskChMax">通道冷却上限（ms）</label><input id="riskChMax" type="number" min="1000" max="86400000" value="${esc(pol.channelCooldownMaxMs)}"></div>
-            <div class="field"><label for="riskMult">连续命中倍率</label><input id="riskMult" type="number" min="1" max="10" step="1" value="${esc(pol.cooldownMultiplier)}"></div>
-            <div class="field"><label for="riskRetention">事件保留天数</label><input id="riskRetention" type="number" min="1" max="365" value="${esc(pol.eventRetentionDays)}"></div>
-            <div class="field"><label for="riskMaxConc">每通道最大并发</label><input id="riskMaxConc" type="number" min="1" max="100" value="${esc(pol.maxConcurrentPerChannel)}"><div class="help">跨账号共享的通道闸门，建议 1；防止同一出口并发打多个账号触发场景级风控</div></div>
-            <div class="field"><label for="riskMinGap">每通道最小请求间隔（ms）</label><input id="riskMinGap" type="number" min="0" max="600000" value="${esc(pol.channelMinIntervalMs)}"></div>
-          </div>
-          <div class="field"><label for="riskScopes">错误码作用域映射（JSON）</label><textarea id="riskScopes" spellcheck="false">{\n  ${esc(scopes)}\n}</textarea><div class="help">profile=账号+通道线路独立冷却（推荐，不整号冷却）；channel=按通道冷却；account=按账号冷却；off=不冷却但仍记录事件</div></div>
+          <div class="row" style="gap:14px;flex-wrap:wrap">${topFieldsHtml}</div>
+          <div class="form-grid">${gridFieldsHtml}</div>
+          ${bottomFieldsHtml}
           <div class="row"><button class="btn primary" type="submit">保存动态策略</button><span class="muted small">保存后立即生效</span></div>
         </form>
       </div>
@@ -160,25 +170,17 @@ import { routingForAccount, routeStatusBadge } from '../components/account-card.
     };
     $('#riskPolicyForm').addEventListener('submit', async (e) => {
       e.preventDefault();
-      let codeScopes;
-      try { codeScopes = JSON.parse($('#riskScopes').value || '{}'); } catch { toast('错误码作用域必须是合法 JSON', true); return; }
-      const body = {
-        policy: {
-          enabled: $('#riskEnabled').checked,
-          correlationWindowMs: Number($('#riskWindow').value),
-          sharedFailureThreshold: Number($('#riskThreshold').value),
-          accountCooldownBaseMs: Number($('#riskAccBase').value),
-          accountCooldownMaxMs: Number($('#riskAccMax').value),
-          channelCooldownBaseMs: Number($('#riskChBase').value),
-          channelCooldownMaxMs: Number($('#riskChMax').value),
-          cooldownMultiplier: Number($('#riskMult').value),
-          eventRetentionDays: Number($('#riskRetention').value),
-          maxConcurrentPerChannel: Number($('#riskMaxConc').value),
-          channelMinIntervalMs: Number($('#riskMinGap').value),
-          codeScopes,
-        },
-      };
-      try { await api('/risk/policy', { method: 'PUT', body }); toast('风控策略已保存并立即生效'); await loadTab('risk'); } catch (err) { showToastError(err); }
+      const policy = {};
+      for (const f of policyFields) {
+        const el = $('#' + f.id);
+        if (!el) continue;
+        if (f.type === 'checkbox') policy[f.key] = el.checked;
+        else if (f.type === 'number') policy[f.key] = Number(el.value);
+        else if (f.type === 'json') {
+          try { policy[f.key] = JSON.parse(el.value || '{}'); } catch { toast('错误码作用域必须是合法 JSON', true); return; }
+        }
+      }
+      try { await api('/risk/policy', { method: 'PUT', body: { policy } }); toast('风控策略已保存并立即生效'); await loadTab('risk'); } catch (err) { showToastError(err); }
     });
   }
 

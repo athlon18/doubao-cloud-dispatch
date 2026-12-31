@@ -93,7 +93,7 @@ curl http://127.0.0.1:18787/readyz
 - 登录：使用 `dcd setup` 打印的管理员令牌；服务端仅保存令牌的 scrypt 哈希和 HMAC 会话，Cookie 为 `HttpOnly; SameSite=Strict`，24 小时过期
 - 默认只监听 `127.0.0.1`；对外监听时请配置防火墙 / 反向代理 / HTTPS，不要直接裸露到公网
 
-后台采用原生 ES 模块组件 + Vite 打包（运行时无 React/Vue 依赖），源码位于 `src/admin/web/`（`core/`、`components/`、`dialogs/`、`pages/`、`panels/`、`styles/`），构建产物 `src/admin/web-dist/admin.js` 与 `admin.css` 由 `/api/admin/ui.js`、`/api/admin/ui.css` 提供。UI 为中性色 shadcn/ui 风格，顶栏主题菜单可在浅色 / 深色 / 跟随系统间切换并持久化（默认跟随系统 `prefers-color-scheme`），支持 `#/<tab>` 哈希深链与 `⌘K` / `Ctrl+K` 命令面板（快速搜索跳转页面、刷新、复制地址、切换主题、退出登录），页面切换带骨架屏，确认与输入操作统一使用后台弹窗；桌面与移动端自适应。提供概览、版本中心、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态 9 个页签；「版本中心」集中展示桌面客户端适配器、跨端版本态势、客户端画像包与版本巡检，画像包面板可按端查看历史版本表、新增/编辑/删除/切换/灰度/回滚。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
+后台采用原生 ES 模块组件 + Vite 打包（运行时无 React/Vue 依赖），源码位于 `src/admin/web/`（`core/`、`components/`、`dialogs/`、`pages/`、`panels/`、`styles/`），构建产物 `src/admin/web-dist/admin.js` 与 `admin.css` 由 `/api/admin/ui.js`、`/api/admin/ui.css` 提供。UI 为中性色 shadcn/ui 风格，顶栏主题菜单可在浅色 / 深色 / 跟随系统间切换并持久化（默认跟随系统 `prefers-color-scheme`），支持 `#/<tab>` 哈希深链与 `⌘K` / `Ctrl+K` 命令面板（快速搜索跳转页面、刷新、复制地址、切换主题、退出登录），页面切换带骨架屏，确认与输入操作统一使用后台弹窗；桌面与移动端自适应。提供概览、版本中心、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态 9 个页签；「版本中心」集中展示桌面客户端适配器、跨端版本态势、客户端画像包与版本巡检，画像包面板可按端查看历史版本表、新增/编辑/删除/切换/灰度/回滚。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；网关配置、快速测试协议与风控策略表单由 `GET /api/admin/meta` 下发的字段 schema / 枚举动态驱动（后端新增配置项只需补元数据与校验，前端自动渲染并参与 CLI 预览、保存 payload 与摘要），页面注册表与前端路由仍由组件模块静态注册。扫码登录、管理接口与元数据 schema 见 [docs/admin-api.md](docs/admin-api.md)。
 
 ## 运行与健康检查
 
@@ -113,7 +113,7 @@ npm test
 npm run secret:scan
 npm run check:legacy
 npm run build:admin            # 重建管理后台前端产物（改 src/admin/web/ 后执行）
-npm run smoke:admin            # 真实 Chromium 渲染冒烟（逐页渲染检查、主题切换、弹窗、移动端）
+npm run smoke:admin            # 真实 Chromium 渲染冒烟（逐页渲染、主题、弹窗、元数据 schema 渲染与保存、移动端，60 项）
 ```
 
 离线包自检默认在启动 10 秒后首检、之后每 10 分钟检查一次，检查结果写入 `/health.selfCheck` 和后台概览；`expiresAt` 是本地保护期，到期后先延长并用真实请求验证，只有上游拒绝或登录态失效才需要重新导出会话材料。账号池路由、线路冷却与签到策略见 [docs/account-routing-and-checkin.md](docs/account-routing-and-checkin.md)。
