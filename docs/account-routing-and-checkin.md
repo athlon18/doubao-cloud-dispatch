@@ -8,7 +8,7 @@
 
 ### 1.1 一个账号 = 多条独立线路
 
-旧模型把账号池理解成「一个账号 = 一个 profile」。现在是「账号 + 线路」：每个账号可在 `accounts.json` 的 `routes` 中声明多条线路，每条线路有独立的 `profile`、`identity`、可选 `offlineFile`、可选 `cookieHeader` 与启用开关。`resolveAccountRoutes()`（`src/cloud/account-routes.mjs`）按声明顺序展开线路；没有配置 `routes` 的老账号保持单线路兼容。
+旧模型把账号池理解成「一个账号 = 一个 profile」。现在是「账号 + 线路」：每个账号可在 `accounts.json` 的 `routes` 中声明多条线路，每条线路有独立的 `profile`、`identity`、可选 `offlineFile`、可选 `cookieHeader`、可选 `clientPack`（固定该线路使用的客户端版本画像，见 [client-profile-packs.md](client-profile-packs.md)）与启用开关。`resolveAccountRoutes()`（`src/cloud/account-routes.mjs`）按声明顺序展开线路；没有配置 `routes` 的老账号保持单线路兼容。
 
 ```json
 {

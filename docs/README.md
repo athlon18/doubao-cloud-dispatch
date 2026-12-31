@@ -28,6 +28,7 @@
 | [known-limitations.md](known-limitations.md) | 当前能力边界、风控冷却语义与已知限制 | 评估适用范围或排查预期外行为 |
 | [desktop-client-adapters.md](desktop-client-adapters.md) | **桌面客户端适配器（Windows / macOS）**：版本矩阵、surface/通道/接口映射、动态画像与同步清单、升级 Runbook、验证状态与未验证项 | 维护 Windows/Mac 官方客户端适配、升级客户端版本或排查桌面 Samantha 通道 |
 | [client-version-sensing.md](client-version-sensing.md) | **跨端客户端版本态势（iOS / Android / Windows / macOS）**：统一 version schema、四端采集口径、基线、漂移检测、`versions:status` / `check:version` 与管理后台概览；P3 升级验证闭环（生命周期账本、证据验收、准入与回滚，`versions:upgrade`） | 新客户端版本发布、版本漂移排查、更新基线、验收晋升或回滚版本 |
+| [client-profile-packs.md](client-profile-packs.md) | **客户端画像包（Client Profile Pack）**：同一 surface 多版本共存、能力矩阵（如 `context_length` 256k/1m）、公开指纹、配置目录热加载、active 切换、key 分桶灰度、失效回退与回滚；CLI `packs` 与管理后台接口/面板 | 新增客户端版本画像、灰度切版、回退/回滚或排查请求实际使用的版本与指纹 |
 
 ## 移动端文档的权威来源
 

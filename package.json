@@ -34,7 +34,9 @@
     "versions:status": "node scripts/client-versions.mjs",
     "versions:history": "node scripts/client-versions.mjs history",
     "versions:diff": "node scripts/client-versions.mjs diff",
-    "versions:upgrade": "node scripts/version-upgrade.mjs"
+    "versions:upgrade": "node scripts/version-upgrade.mjs",
+    "packs": "node scripts/client-packs.mjs",
+    "packs:list": "node scripts/client-packs.mjs list"
   },
   "engines": {
     "node": ">=22"

@@ -461,6 +461,7 @@ export function createAccountPoolChat({
             cookies: route.cookieHeader || '',
             accountId: account.id,
             ...(identity ? { accountIdentity: identity } : {}),
+            ...(route.clientPack ? { clientPack: route.clientPack } : {}),
             ...(originalOnEvent ? { onEvent: wrappedOnEvent } : {}),
             // 账号绑定登录端时，逐条尝试该账号的通道线路；每条线路都用自己的设备身份/离线包，禁止同 Cookie 跨端串用。
             ...(accountProfile ? {

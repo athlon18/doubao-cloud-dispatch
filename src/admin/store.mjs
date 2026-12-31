@@ -410,6 +410,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
         identityBound: Boolean(route.identity && (route.identity.deviceId || route.identity.fp)),
         hasCookie: Boolean(route.cookieHeader),
         offlineConfigured: Boolean(route.offlineFile),
+        clientPack: route.clientPack || '',
       })),
       autoCheckin: false,
       cookieCount,

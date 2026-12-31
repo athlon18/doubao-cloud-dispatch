@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **客户端画像包（Client Profile Pack，`dcd.client-profile-pack/v1` / `dcd.client-profile-catalog/v1`）**：新增 `src/cloud/client-profile-pack.mjs`，把 macOS / Windows / Android / iOS 的客户端版本画像升级为同一 surface 多版本共存的可热加载目录。每个 pack 声明版本字段、协议入口、`capabilities`（如 `context_length` 支持与 `256k`/`1m` 档位）、`requires`、`state`（`supported` / `deprecated` / `blocked`）与公开 `fingerprint`（`cp_` + sha256 摘要）；仅接受公开版本元数据，拒绝含 cookie/token/device_id/iid/fp 等凭据字段的文件，非法文件记入 `warnings` 且不泄露绝对路径。
+- **active / 灰度 / 回退 / 回滚**：配置目录 `client-packs/active.json` 原子保存 active 指针、回滚栈与 canary 灰度配置；`resolveClientProfilePack` 按「显式指定 → canary 稳定 key 分桶 → active 指针 → 内置基线/最高可用 supported」解析，并在 active 指向 blocked/deprecated/不存在/能力不满足时自动回退并返回 `fallbackReason`；灰度按 `sha256(surface:key) % 100 < percent` 确定性分桶，目标失效自动忽略。
+- **版本态势与派发接入**：`client-versions.mjs` 提取共享基线模块 `src/cloud/client-version-baselines.mjs`，快照以当前解析 pack 为基线并新增 `clientPack`（id/source/state/selection/fingerprint/capabilities），总览新增 `clientProfilePacks` 目录。桌面 `dispatch()` 在显式 pack 或 active 指针存在时把 pack 的 `pcVersion` / `runtimeVersion` / `chromiumVersion` / `channel` / `userAgent` 叠加到账号身份副本并显式传入 Samantha query（不被本机 hot-profile 覆盖），不改动设备 DID/IID/fp/Cookie；结果与 `cloudChat` meta 回传实际使用的 `clientPack`。`accounts.json` 的 `routes[]` 支持可选 `clientPack`（`account-routes.mjs` / `account-pool.mjs`）。
+- **CLI / 管理后台**：新增 `scripts/client-packs.mjs`（`npm run packs -- list|show|activate|canary|rollback`）；`GET /api/admin/client-packs`、`POST /api/admin/client-packs/activate|canary|rollback`，概览新增 `clientVersionPacks` 与「客户端画像包」面板（当前生效 pack / 来源 / 指纹 / 全部版本 / 能力 / 灰度 / 告警）；`npm run versions:status` 输出 pack 与指纹。
+- **文档与测试**：新增 [`docs/client-profile-packs.md`](docs/client-profile-packs.md)，同步 README、文档索引、`docs/client-version-sensing.md`、`docs/configuration.md`、`docs/admin-api.md`、`docs/cli.md`、`docs/account-routing-and-checkin.md`；新增 `test/cloud-client-profile-packs.test.mjs`（9 项：内置目录/指纹、多版本能力选择、热加载与 blocked 回退、灰度分桶/清除/失效、回滚栈、非法凭据隔离、桌面派发覆盖与 `meta.clientPack`、CLI 全链路、管理后台 HTTP 鉴权与 activate/canary/rollback/overview 同源）。
+
 ## [0.7.0] - 2026-12-31
 
 ### Added

@@ -16,6 +16,7 @@ import { createQrLoginManager } from '../cloud/qr-login.mjs';
 import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
 import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
 import { getClientVersionOverview } from '../cloud/client-versions.mjs';
+import { getClientProfileCatalog, activateClientProfilePack, rollbackClientProfilePack, setClientProfileCanary } from '../cloud/client-profile-pack.mjs';
 import { getVersionTimeline, queryVersionHistory } from '../cloud/client-version-history.mjs';
 import { createReleaseVersionChecker } from '../cloud/release-version.mjs';
 import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
@@ -986,6 +987,9 @@ export function createAdminHandler({
       }
       if (!authenticated(req)) return sendJson(res, 401, { error: { message: 'admin authentication required' } }), true;
 
+      // 画像包 / 版本态势按后台实际配置目录热读取，与管理后台 store 保持同一权威源。
+      const versionEnv = store.configDir ? { ...process.env, DCD_CONFIG_DIR: store.configDir } : process.env;
+
       if (req.method === 'GET' && sub === '/overview') {
         const accountList = store.listAccounts();
         const keyData = store.listKeys();
@@ -994,7 +998,7 @@ export function createAdminHandler({
         const availability = summarizeAccountAvailability(store);
         const routeSummary = summarizeRouteAvailability(store, { file: store.paths.rateLimit, now: Date.now() });
         const activeCooldowns = rateLimitEntries(store).filter((x) => x.active).length;
-        const clientVersionsOverview = getClientVersionOverview({ env: process.env });
+        const clientVersionsOverview = getClientVersionOverview({ env: versionEnv });
         return sendJson(res, 200, {
           ok: true,
           version: packageVersion(),
@@ -1010,6 +1014,7 @@ export function createAdminHandler({
           configDir: store.configDir,
           desktopAdapters: getDesktopAdapterOverview({ env: process.env }),
           clientVersions: clientVersionsOverview,
+          clientVersionPacks: clientVersionsOverview.clientProfilePacks,
           qrDiagnostics: qrLogin.diagnostics(10),
           clientVersionTimeline: getVersionTimeline({
             env: process.env,
@@ -1046,6 +1051,54 @@ export function createAdminHandler({
         const surface = url?.searchParams?.get('surface') || '';
         const limit = Number(url?.searchParams?.get('limit')) || 50;
         return sendJson(res, 200, { ok: true, events: queryVersionHistory({ env: process.env, configDir: store.configDir, surface, limit }) }), true;
+      }
+
+      if (req.method === 'GET' && sub === '/client-packs') {
+        const surface = url?.searchParams?.get('surface') || '';
+        return sendJson(res, 200, { ok: true, ...getClientProfileCatalog({ env: versionEnv, surface }) }), true;
+      }
+      if (req.method === 'POST' && sub === '/client-packs/activate') {
+        const body = await readBody(req);
+        try {
+          const result = activateClientProfilePack({
+            surface: body.surface || '',
+            packId: body.packId || body.pack || body.version || '',
+            env: versionEnv,
+            allowDeprecated: body.allowDeprecated === true,
+          });
+          return sendJson(res, 200, { ok: true, ...result, catalog: getClientProfileCatalog({ env: versionEnv }) }), true;
+        } catch (err) {
+          const code = err?.code || '';
+          const status = code === 'CLIENT_PACK_NOT_FOUND' ? 404 : 400;
+          return sendJson(res, status, { error: { message: err?.message || String(err), code } }), true;
+        }
+      }
+      if (req.method === 'POST' && sub === '/client-packs/canary') {
+        const body = await readBody(req);
+        try {
+          const result = setClientProfileCanary({
+            surface: body.surface || '',
+            packId: body.packId || body.pack || body.version || '',
+            percent: body.percent,
+            env: versionEnv,
+          });
+          return sendJson(res, 200, { ok: true, ...result, catalog: getClientProfileCatalog({ env: versionEnv }) }), true;
+        } catch (err) {
+          const code = err?.code || '';
+          const status = code === 'CLIENT_PACK_NOT_FOUND' ? 404 : 400;
+          return sendJson(res, status, { error: { message: err?.message || String(err), code } }), true;
+        }
+      }
+      if (req.method === 'POST' && sub === '/client-packs/rollback') {
+        const body = await readBody(req);
+        try {
+          const result = rollbackClientProfilePack({ surface: body.surface || '', env: versionEnv });
+          return sendJson(res, 200, { ok: true, ...result, catalog: getClientProfileCatalog({ env: versionEnv }) }), true;
+        } catch (err) {
+          const code = err?.code || '';
+          const status = code === 'CLIENT_PACK_NO_ROLLBACK_TARGET' ? 409 : 400;
+          return sendJson(res, status, { error: { message: err?.message || String(err), code } }), true;
+        }
       }
 
       if (req.method === 'GET' && sub === '/config') {

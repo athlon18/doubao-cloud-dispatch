@@ -61,4 +61,15 @@ npm run version:monitor:status   # 查看版本巡检状态（加 -- --json 输�
 npm run version:monitor:check    # 立即执行一次版本巡检并落盘
 npm run versions:status          # 跨端客户端版本态势
 npm run versions:upgrade         # 客户端升级验证闭环
+
+# 客户端画像包（Client Profile Pack）
+npm run packs -- list                                  # 四端目录：active / 指纹 / 全部版本 / 能力
+npm run packs -- list --json --surface mac-client      # 机器可读目录
+npm run packs -- show --surface mac-client             # 当前生效 pack + 指纹 + selection
+npm run packs -- show --surface mac-client --require-capability context_length --capability-value 1m
+npm run packs -- activate mac-client@2.42.13           # 切 active（热生效）
+npm run packs -- canary mac-client@2.42.14 --percent 20  # 灰度 20%；--percent 0 清除
+npm run packs -- rollback --surface mac-client         # 回滚历史栈上一个可用版本
 ```
+
+画像包目录、schema、能力/指纹与灰度语义见 [client-profile-packs.md](client-profile-packs.md)。
