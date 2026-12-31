@@ -63,14 +63,14 @@
   <main class="main">
     <header class="topbar">
       <div class="topbar-left">
-        <button class="btn icon-only menu-toggle" id="menuBtn" aria-label="打开菜单"></button>
+        <button class="btn icon-only menu-toggle" id="menuBtn" aria-label="打开菜单" aria-controls="side" aria-expanded="false"></button>
         <div>
           <h1 id="pageTitle">概览</h1>
           <div class="sub" id="pageSub">管理本机网关的账号、密钥和运行参数</div>
         </div>
       </div>
       <div class="top-actions">
-        <button class="btn sm command-trigger" id="commandBtn" type="button" aria-label="快速跳转" aria-haspopup="dialog">
+        <button class="btn sm command-trigger" id="commandBtn" type="button" aria-label="快速跳转" aria-haspopup="dialog" aria-controls="commandDialog" aria-expanded="false">
           <span id="commandBtnIcon"></span><span class="command-trigger-label">快速跳转</span><kbd id="commandKbd">⌘K</kbd>
         </button>
         <div class="theme-picker" id="themePicker">

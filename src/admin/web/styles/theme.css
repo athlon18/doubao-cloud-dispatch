@@ -226,12 +226,13 @@ dialog::backdrop{background:rgba(9,9,11,.45)}
 
 /* theme polish 2 */
 .sidebar{width:244px;flex:0 0 244px}
+.sidebar-backdrop{display:none}
 .acc-summary .stat-icon{display:none}
 .acc-actions{border-top-color:var(--line);gap:5px}
 .acc-actions .spacer{display:none}
 .acc-actions .btn{margin-right:0}
 .acc-actions .btn{padding:0 8px;font-size:11px;height:29px}
-@media (max-width:900px){.sidebar{left:-256px}}
+@media (max-width:900px){.sidebar{left:-256px}.sidebar-backdrop{display:none}.sidebar-backdrop.open{display:block;position:fixed;inset:0;z-index:35;background:rgba(9,9,11,.4)}}
 
 /* client packs table fit */
 .cp-table-wrap{overflow-x:auto}
