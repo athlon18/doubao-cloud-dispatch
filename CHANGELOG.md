@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+生产基线发布：固化 2026-12-27 线上网关交付状态，作为容器化改造前的可回滚基线版本。
+
 ### Added
 
 - **Jarvis 版本巡检 Phase 1（`VersionMonitor`）**：新增 [`src/gateway/version-monitor.mjs`](src/gateway/version-monitor.mjs)，随网关进程内定时循环（默认 30 分钟周期、60 秒启动延迟），状态原子写入 `version-monitor.json`；新增 `GET /api/admin/version-monitor`、`POST /api/admin/version-monitor/check`、`POST /api/client/version/report`（公开版本字段白名单）、后台「版本巡检」卡片与 `npm run version:monitor:status|check` CLI。
