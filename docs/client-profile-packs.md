@@ -151,7 +151,7 @@ client-packs/ 目录（热加载）
 
 ```json
 {
-  "id": "cp_5ec81ec86376651f",
+  "id": "cp_626139746c178227",
   "algorithm": "sha256",
   "components": {
     "surface": "mac-client",
@@ -164,12 +164,14 @@ client-packs/ 目录（热加载）
     "userAgentHash": "<sha256 of UA or empty>",
     "signerProfile": "samantha",
     "signerVersion": "",
-    "protocol": { "profile": "mac", "endpoint": "/samantha/chat/completion", "transport": "samantha", "signing": "none (samantha)" }
+    "protocol": { "profile": "mac", "endpoint": "/samantha/chat/completion", "transport": "samantha", "signing": "none (samantha)" },
+    "capabilities": { "chat_completion": true, "streaming": true, "samantha_chat": true },
+    "requires": {}
   }
 }
 ```
 
-`id = "cp_" + sha256(JSON(components)).slice(0, 16)`。子字段变化会生成不同指纹，便于审计“当前到底用的哪份画像”。
+`id = "cp_" + sha256(stableJson(components)).slice(0, 16)`（对象键排序后序列化）。版本字段、UA、协议、能力与依赖任一变化都会生成不同指纹，便于审计“当前到底用的哪份画像”。
 
 ## 4. 运行时接入
 
@@ -205,15 +207,20 @@ npm run packs -- rollback --surface mac-client     # 回滚到历史栈上一个
 
 （等价于 `node scripts/client-packs.mjs ...`；全部命令支持 `--json`，只输出公开元数据。）
 
-### 5.2 管理后台接口
+### 5.2 管理后台接口（CRUD）
 
 - `GET /api/admin/client-packs?surface=<surface>`：返回 `dcd.client-profile-catalog/v1` 目录（`summary` / `surfaces[].activePackId` / `activeFingerprint` / `canary` / `packs[]` / `warnings`）。
+- `POST /api/admin/client-packs`：**新增**外部 pack，body 如 `{ "surface": "mac-client", "appVersion": "2.43.0", "state": "supported", "capabilities": { "context_length": { "supported": true, "options": ["256k", "1m"] } } }`。未提供字段继承该端当前 active/基线 pack 的公开画像；返回 `201`，重复/与内置同 id 返回 `409 CLIENT_PACK_ALREADY_EXISTS`，含凭据字段返回 `400 CLIENT_PACK_FORBIDDEN_FIELD`。
+- `PUT /api/admin/client-packs/<packId>`：**更新**已有外部 pack 的版本字段、状态、能力、依赖、UA/协议等；内置 pack 不可改（`409 CLIENT_PACK_BUILTIN_IMMUTABLE`），`surface`/`appVersion` 不可变（`409 CLIENT_PACK_IDENTITY_IMMUTABLE`）。
+- `DELETE /api/admin/client-packs/<packId>`：**删除**外部 pack 文件；若 `active`/`canary`/`history` 引用它则自动清理并回落内置基线；内置 pack 不可删。
 - `POST /api/admin/client-packs/activate`：body `{ "surface": "mac-client", "packId": "mac-client@2.42.13" }`（`packId` 也可只传版本号，由 `surface` 推断）。
 - `POST /api/admin/client-packs/canary`：body `{ "surface": "mac-client", "packId": "mac-client@2.42.14", "percent": 20 }`；`percent: 0` 清除。
 - `POST /api/admin/client-packs/rollback`：body `{ "surface": "mac-client" }`。
 - `GET /api/admin/overview` 新增 `clientVersionPacks`（同时保留 `clientVersions.clientProfilePacks`）。
 
-管理后台概览页在「桌面客户端适配器」「跨端版本态势」下方新增「客户端画像包（Client Profile Pack）」卡片：显示每端当前生效 pack / 来源（active / 内置基线 / fallback） / 指纹 / 全部版本与状态 / 当前能力 / 灰度配置与告警。
+管理后台概览页在「桌面客户端适配器」「跨端版本态势」下方展示「客户端画像包（Client Profile Pack）」卡片：
+- 显示每端当前生效 pack / 来源（active / 内置基线 / fallback） / 指纹 / 全部版本与状态 / 当前能力 / 灰度配置与告警；
+- 提供 **新增版本**（表单含版本字段、协议、能力 JSON、依赖 JSON、状态/原因）、**编辑**、**删除**（仅外部 file pack，内置只读）、**设为当前**、**灰度**、**回滚** 按钮，操作完成即热更新面板；错误（重复版本、非法 JSON、凭据字段等）在面板内提示。
 
 ## 6. 验证与测试
 
@@ -223,4 +230,4 @@ node --test test/cloud-client-versions.test.mjs test/cloud-version-lifecycle.tes
 npm test
 ```
 
-`test/cloud-client-profile-packs.test.mjs`（9 项）覆盖：内置四端基线 pack 与指纹、多版本共存与能力过滤、热加载/blocked 回退、灰度分桶/100%/清除/失效忽略、回滚栈、非法与含凭据 pack 隔离、桌面派发版本字段/UA 覆盖与 `meta.clientPack`、CLI 全链路、管理后台 HTTP（鉴权、目录/activate/canary/rollback、overview 同源且按 `store.configDir` 读取）。
+`test/cloud-client-profile-packs.test.mjs`（11 项）覆盖：内置四端基线 pack 与指纹、多版本共存与能力过滤、热加载/blocked 回退、灰度分桶/100%/清除/失效忽略、回滚栈、非法与含凭据 pack 隔离、桌面派发版本字段/UA 覆盖与 `meta.clientPack`、CLI 全链路、管理后台 HTTP（鉴权、目录/CRUD/activate/canary/rollback、overview 同源且按 `store.configDir` 读取）、外部 pack CRUD（继承基线、状态/能力更新、指纹变化、删除清理 active/canary/history、内置只读、凭据字段拒绝），以及管理后台面板 DOM 端到端（点击新增/编辑/删除并落盘真实外部 pack 文件）。

@@ -14,6 +14,9 @@ import {
   activateClientProfilePack,
   rollbackClientProfilePack,
   setClientProfileCanary,
+  createClientProfilePack,
+  updateClientProfilePack,
+  deleteClientProfilePack,
   packSupportsCapability,
 } from '../src/cloud/client-profile-pack.mjs';
 import { getClientVersion, getClientVersionOverview } from '../src/cloud/client-versions.mjs';
@@ -475,7 +478,188 @@ test('管理后台 HTTP：登录鉴权后 client-packs 目录/激活/灰度/回�
     });
     assert.equal(rolled.status, 200);
     assert.equal((await rolled.json()).activePackId, 'mac-client@2.42.12');
+
+    // CRUD：create → update → list/detail → delete；内置 pack 不可改删
+    const created = await fetch(base + '/api/admin/client-packs', {
+      method: 'POST', headers,
+      body: JSON.stringify({ surface: 'mac-client', appVersion: '2.42.15', state: 'supported', capabilities: { context_length: { supported: true, options: ['256k', '1m'] } } }),
+    });
+    assert.equal(created.status, 201);
+    const createdBody = await created.json();
+    assert.equal(createdBody.pack.id, 'mac-client@2.42.15');
+    assert.equal(createdBody.pack.runtimeVersion, '3.51.3', '新版本默认继承基线版本画像字段');
+    const duplicate = await fetch(base + '/api/admin/client-packs', {
+      method: 'POST', headers, body: JSON.stringify({ surface: 'mac-client', appVersion: '2.42.15', state: 'supported' }),
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal((await duplicate.json()).error.code, 'CLIENT_PACK_ALREADY_EXISTS');
+
+    const updated = await fetch(base + '/api/admin/client-packs/' + encodeURIComponent('mac-client@2.42.15'), {
+      method: 'PUT', headers, body: JSON.stringify({ state: 'blocked', stateReason: '回归测试阻断' }),
+    });
+    assert.equal(updated.status, 200);
+    const updatedBody = await updated.json();
+    assert.equal(updatedBody.pack.state, 'blocked');
+    assert.equal(updatedBody.pack.stateReason, '回归测试阻断');
+    assert.equal(updatedBody.catalog.surfaces[0].packs.find((p) => p.id === 'mac-client@2.42.15').state, 'blocked');
+
+    const forbidden = await fetch(base + '/api/admin/client-packs', {
+      method: 'POST', headers, body: JSON.stringify({ surface: 'mac-client', appVersion: '2.42.16', state: 'supported', capabilities: { token: 'secret' } }),
+    });
+    assert.equal(forbidden.status, 400);
+    assert.equal((await forbidden.json()).error.code, 'CLIENT_PACK_FORBIDDEN_FIELD');
+
+    const delBuiltin = await fetch(base + '/api/admin/client-packs/' + encodeURIComponent('mac-client@2.42.12'), { method: 'DELETE', headers });
+    assert.equal(delBuiltin.status, 409);
+    assert.equal((await delBuiltin.json()).error.code, 'CLIENT_PACK_BUILTIN_IMMUTABLE');
+
+    const deleted = await fetch(base + '/api/admin/client-packs/' + encodeURIComponent('mac-client@2.42.15'), { method: 'DELETE', headers });
+    assert.equal(deleted.status, 200);
+    const deletedBody = await deleted.json();
+    assert.equal(deletedBody.deletedPackId, 'mac-client@2.42.15');
+    assert.equal(deletedBody.catalog.surfaces[0].packs.some((p) => p.id === 'mac-client@2.42.15'), false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+
+test('CRUD：外部 pack 新增继承基线/更新状态与能力/删除清理 active/canary，内置只读且拒绝凭据字段', (t) => {
+  const { dir, cfg, env } = tempEnv('dcd-packs-crud-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // 新建：继承基线版本字段，仅覆盖能力声明
+  const created = createClientProfilePack({
+    env, surface: 'mac-client', appVersion: '2.43.0', state: 'supported',
+    capabilities: { chat_completion: true, context_length: { supported: true, options: ['256k', '1m'] } },
+  });
+  assert.equal(created.created, true);
+  assert.equal(created.pack.id, 'mac-client@2.43.0');
+  assert.equal(created.pack.runtimeVersion, '3.51.3');
+  assert.equal(created.pack.source, 'file');
+  assert.equal(created.sourceRef, 'mac-client/2.43.0.json');
+  const file = path.join(cfg, 'client-packs', 'mac-client', '2.43.0.json');
+  assert.equal(fs.existsSync(file), true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).capabilities.context_length.options, ['256k', '1m']);
+
+  // 重复新增 / 内置只读 / 凭据字段拒绝
+  assert.throws(() => createClientProfilePack({ env, surface: 'mac-client', appVersion: '2.43.0', state: 'supported' }), (e) => e.code === 'CLIENT_PACK_ALREADY_EXISTS');
+  assert.throws(() => updateClientProfilePack({ env, packId: 'mac-client@2.42.12', state: 'blocked' }), (e) => e.code === 'CLIENT_PACK_BUILTIN_IMMUTABLE');
+  assert.throws(() => deleteClientProfilePack({ env, packId: 'mac-client@2.42.12' }), (e) => e.code === 'CLIENT_PACK_BUILTIN_IMMUTABLE');
+  assert.throws(() => createClientProfilePack({ env, surface: 'mac-client', appVersion: '2.43.1', state: 'supported', capabilities: { nested: { deviceId: 'x' } } }), (e) => e.code === 'CLIENT_PACK_FORBIDDEN_FIELD');
+
+  // 更新：改 state/能力，指纹随内容变化；不可改版本
+  const beforeFp = created.fingerprint.id;
+  const updated = updateClientProfilePack({
+    env, packId: 'mac-client@2.43.0', state: 'deprecated', stateReason: '等待新基线验收',
+    capabilities: { context_length: { supported: true, options: ['1m'] } },
+  });
+  assert.equal(updated.updated, true);
+  assert.equal(updated.pack.state, 'deprecated');
+  assert.notEqual(updated.fingerprint.id, beforeFp);
+  assert.throws(() => updateClientProfilePack({ env, packId: 'mac-client@2.43.0', appVersion: '2.43.9' }), (e) => e.code === 'CLIENT_PACK_IDENTITY_IMMUTABLE');
+
+  // 激活并设置灰度后再删除：active/canary/history 清理，回落内置基线
+  updateClientProfilePack({ env, packId: 'mac-client@2.43.0', state: 'supported', stateReason: '' });
+  activateClientProfilePack({ env, surface: 'mac-client', packId: 'mac-client@2.43.0' });
+  setClientProfileCanary({ env, surface: 'mac-client', packId: 'mac-client@2.43.0', percent: 30 });
+  const activeBefore = getClientProfileCatalog({ env, surface: 'mac-client' }).surfaces[0];
+  assert.equal(activeBefore.activePackId, 'mac-client@2.43.0');
+  assert.equal(activeBefore.canary.packId, 'mac-client@2.43.0');
+
+  const deleted = deleteClientProfilePack({ env, packId: 'mac-client@2.43.0' });
+  assert.equal(deleted.deleted, true);
+  assert.equal(deleted.activeCleared, true);
+  assert.equal(fs.existsSync(file), false);
+  const after = getClientProfileCatalog({ env, surface: 'mac-client' }).surfaces[0];
+  assert.equal(after.activePackId, 'mac-client@2.42.12');
+  assert.equal(after.activeSource, 'default');
+  assert.equal(after.canary, undefined);
+  assert.equal(after.packs.some((p) => p.id === 'mac-client@2.43.0'), false);
+  assert.throws(() => deleteClientProfilePack({ env, packId: 'mac-client@2.43.0' }), (e) => e.code === 'CLIENT_PACK_NOT_FOUND');
+});
+
+test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM + 真实 pack 存储）', async () => {
+  const { JSDOM } = await import('jsdom');
+  const { dir, cfg, env } = tempEnv('dcd-packs-ui-');
+  const dom = new JSDOM('<!doctype html><html><body><div id="content">连接信息 命令行快速开始</div></body></html>', {
+    url: 'http://127.0.0.1:18787/admin',
+    runScripts: 'dangerously',
+  });
+  const { window } = dom;
+  window.confirm = () => true;
+  const respond = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
+  const calls = [];
+  window.fetch = async (url, options = {}) => {
+    const method = (options.method || 'GET').toUpperCase();
+    const body = options.body ? JSON.parse(options.body) : null;
+    calls.push({ method, url, body });
+    try {
+      if (url === '/api/admin/overview') {
+        return respond({ desktopAdapters: { adapters: [] }, clientVersions: { surfaces: [] }, clientVersionPacks: getClientProfileCatalog({ env }) });
+      }
+      if (url === '/api/admin/client-packs' && method === 'POST') {
+        const result = createClientProfilePack({ env, ...body });
+        return respond({ ok: true, ...result, catalog: getClientProfileCatalog({ env }) }, 201);
+      }
+      if (url.startsWith('/api/admin/client-packs/') && method === 'PUT') {
+        const id = decodeURIComponent(url.split('/').pop());
+        const result = updateClientProfilePack({ env, packId: id, ...body });
+        return respond({ ok: true, ...result, catalog: getClientProfileCatalog({ env }) });
+      }
+      if (url.startsWith('/api/admin/client-packs/') && method === 'DELETE') {
+        const id = decodeURIComponent(url.split('?')[0].split('/').pop());
+        deleteClientProfilePack({ env, packId: id });
+        return respond({ ok: true, catalog: getClientProfileCatalog({ env }) });
+      }
+      return respond({ error: { message: `unexpected ${method} ${url}` } }, 500);
+    } catch (err) {
+      const status = /ALREADY_EXISTS|IMMUTABLE/.test(err.code || '') ? 409 : 400;
+      return respond({ error: { message: err.message } }, status);
+    }
+  };
+  window.eval(fs.readFileSync(path.join(root, 'src/admin/desktop-adapters-ui.js'), 'utf8'));
+  const waitFor = async (fn, label) => {
+    for (let i = 0; i < 100; i += 1) {
+      const v = fn();
+      if (v) return v;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`waitFor timeout: ${label}`);
+  };
+  const panel = await waitFor(() => window.document.querySelector('[data-client-packs-panel]'), 'panel');
+  assert.match(panel.textContent, /客户端画像包/);
+  // 新增
+  panel.querySelector('[data-pack-add]').click();
+  const form = panel.querySelector('[data-pack-form]');
+  assert.ok(form);
+  form.elements.appVersion.value = '2.43.0';
+  form.elements.label.value = 'Mac 客户端 2.43.0';
+  form.elements.capabilities.value = JSON.stringify({ chat_completion: true, context_length: { supported: true, options: ['256k', '1m'] } });
+  form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => calls.find((c) => c.method === 'POST' && c.url === '/api/admin/client-packs'), 'POST call');
+  assert.equal(calls.find((c) => c.method === 'POST').body.surface, 'mac-client');
+  await waitFor(() => window.document.querySelector('[data-pack-row="mac-client@2.43.0"]'), 'new pack row');
+  assert.equal(fs.readFileSync(path.join(cfg, 'client-packs', 'mac-client', '2.43.0.json'), 'utf8').includes('"256k"'), true);
+  assert.match(window.document.querySelector('[data-pack-msg]').textContent, /已创建 mac-client@2\.43\.0/);
+  // 编辑
+  window.document.querySelector('[data-pack-row="mac-client@2.43.0"] [data-pack-action="edit"]').click();
+  const editPanel = window.document.querySelector('[data-client-packs-panel]');
+  const editForm = editPanel.querySelector('[data-pack-form]');
+  assert.equal(editForm.elements.mode.value, 'edit');
+  assert.equal(editForm.elements.surface.disabled, true);
+  assert.equal(editForm.elements.appVersion.disabled, true);
+  editForm.elements.label.value = 'Mac 客户端 2.43.0 修订';
+  editForm.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => calls.find((c) => c.method === 'PUT'), 'PUT call');
+  await waitFor(() => window.document.querySelector('[data-client-packs-panel]')?.textContent.includes('已更新 mac-client@2.43.0'), 'update notice');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(cfg, 'client-packs', 'mac-client', '2.43.0.json'), 'utf8')).label, 'Mac 客户端 2.43.0 修订');
+  // 删除
+  window.document.querySelector('[data-pack-row="mac-client@2.43.0"] [data-pack-action="delete"]').click();
+  await waitFor(() => calls.find((c) => c.method === 'DELETE'), 'DELETE call');
+  await waitFor(() => !window.document.querySelector('[data-pack-row="mac-client@2.43.0"]'), 'pack row removed');
+  assert.equal(fs.existsSync(path.join(cfg, 'client-packs', 'mac-client', '2.43.0.json')), false);
+  assert.match(window.document.querySelector('[data-pack-msg]').textContent, /已删除 mac-client@2\.43\.0/);
+  dom.window.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });
