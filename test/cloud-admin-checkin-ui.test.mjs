@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const checkinSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'core', 'checkin.js'), 'utf8');
 const usageDialogSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'dialogs', 'account-usage.js'), 'utf8');
-const usageSectionsSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'accounts', 'usage-sections.js'), 'utf8');
+const usageSectionsSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'accounts', 'usage-checkin-section.js'), 'utf8');
 const frontendSource = [
   checkinSource, usageDialogSource, usageSectionsSource,
   fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'account-card.js'), 'utf8'),

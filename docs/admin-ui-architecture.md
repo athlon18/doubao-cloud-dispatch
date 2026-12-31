@@ -49,10 +49,10 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 
 已完成组件化的部分：
 
-- 配置页：`components/config/` 四个有状态组件 + `/api/admin/meta` schema 驱动；`pages/config.js` 只做取数、保存与模式编排。
+- 配置页：`components/config/config-field-renderer.js` 按 `/api/admin/meta` schema 纯渲染字段、分组与模式页签，`gateway-config-form.js` 只做挂载、备用模型编辑器组合与 payload/CLI 收集，`config-summary-card.js` / `cli-preview-card.js` / `fallback-models-editor.js` 各自独立；`pages/config.js` 只做取数、保存与模式编排。
 - 风控页：`components/risk/risk-policy-form.js`（schema 策略表单）、`components/risk/risk-tables.js`（横幅/通道/线路池/冷却记录纯渲染）、`components/risk/risk-events.js`（每页 20 条分页事件组件，页码状态内聚）；`pages/risk.js` 只做取数与清除动作编排。
 - 版本中心：`panels/desktop-adapters-ui.js` 与 `panels/version-monitor-ui.js` 作为显式 `mount*` 入口，由 `pages/versions.js` 挂载；巡检视图与面板组件在 `components/version-center/`。
-- 账号池：`components/account-card.js`（单卡/路由概览/汇总/批量栏）、`components/accounts/accounts-panel.js`（页面骨架/工具栏/空态）、`components/accounts/account-actions.js`（批量与单卡动作事件委托）、`components/accounts/manual-cookie-form.js`（手动 Cookie 导入有状态表单）、`components/accounts/usage-sections.js`（用量弹窗额度/签到/Token 纯展示区）；`pages/accounts.js` 只保留筛选/选择状态与数据重绘编排，`dialogs/account-usage.js` 只保留取数与开关弹窗流程。
+- 账号池：`components/account-card.js`（单卡/路由概览/汇总/批量栏）、`components/accounts/accounts-panel.js`（页面骨架/工具栏/空态）、`components/accounts/account-actions.js`（批量与单卡动作事件委托）、`components/accounts/manual-cookie-form.js`（手动 Cookie 导入有状态表单）、`components/accounts/usage-quota-section.js` / `usage-checkin-section.js` / `usage-token-section.js`（用量弹窗额度、签到、Token 三个纯展示区块，`usage-sections.js` 只做聚合）；`pages/accounts.js` 只保留筛选/选择状态与数据重绘编排，`dialogs/account-usage.js` 只保留取数与开关弹窗流程。
 - 快速测试：`components/test/test-form.js`（协议/模型/上下文窗口表单与上下文档位同步、忙碌态）、`components/test/test-result.js`（元信息徽标、错误/SSE 增量渲染、原始响应、复制/清空）；`pages/test.js` 只编排请求与 SSE 读取。
 - 版本中心面板：`panels/desktop-adapters-ui.js` 只保留 `mountDesktopVersionPanels(host)` 拉取与挂载编排；`components/version-center/desktop-adapters-panel.js`、`client-versions-panel.js`、`client-packs-panel.js`（控制）、`client-pack-view.js`（列表纯渲染）、`client-pack-detail.js`（详情/单元格纯渲染）、`client-pack-form-view.js`（表单模板）、`client-pack-form.js`（表单预填/收集）分别承担展示与交互。
 - 扫码/手机号登录弹窗：`dialogs/qr.js` 缩为装配入口（组合登录弹窗组件 + 手动 Cookie 更新弹窗，33 行）；`components/login/login-dialog.js` 的 `createLoginDialog()` 负责登录端选择、扫码/手机号模式切换、目标账号上下文、扫码会话轮询与约 50 秒自动刷新；二维码画布重绘在 `components/login/qr-canvas.js`，手机号验证码发送/冷却/验证/确认状态机在 `components/login/sms-login.js` 的 `createSmsLogin()`。
