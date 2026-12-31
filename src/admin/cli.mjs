@@ -26,8 +26,8 @@ Usage:
   dcd keys rename <id|label> <new label>
   dcd config show [--json]
   dcd config set [--host <host>] [--port <port>] [--default-model <id>] [--fallback-models <csv>] [--profile <auto|desktop|mac|ios|android>] [--fallback-profiles <csv>] [--timeout <seconds>]
-                 [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
-                 [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>] [--account-min-interval-ms <ms>]
+                 [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--first-byte-timeout-sec <sec>] [--stream-idle-timeout-sec <sec>] [--chat-stream-include-usage <bool>]
+                 [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--zero-quota-weight <n>] [--cooldown-sec <sec>] [--account-min-interval-ms <ms>]
                  [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
   dcd admin status
   dcd admin reset-token
@@ -493,8 +493,11 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
       if (!Object.keys(patch).length) throw new ArgError('nothing to set');
       const saved = store.saveGatewayConfig(patch);
       stdout(`已保存配置到 ${store.paths.config}`);
-      stdout(`host=${saved.host} port=${saved.port} defaultModel=${saved.defaultModel || '(catalog first)'} fallbackModels=${(saved.fallbackModels || []).join(',') || '(disabled)'} profile=${saved.profile} fallback=${(saved.fallbackProfiles || []).join(',') || '(default)'} timeout=${saved.timeoutSec}s`);
-      stdout(`stream=${saved.streamEnabled !== false}/${saved.nonStreamEnabled !== false} keepalive=${saved.streamKeepaliveMs}ms routing=${saved.routingStrategy} failover=${saved.failoverEnabled !== false} maxAttempts=${saved.maxAccountAttempts} cooldown=${saved.cooldownSec}s minInterval=${saved.accountMinIntervalMs}ms`);
+      stdout(`host=${saved.host} port=${saved.port} defaultModel=${saved.defaultModel || '(catalog first)'} fallbackModels=${(saved.fallbackModels || []).join(',') || '(disabled)'} profile=${saved.profile} fallback=${(saved.fallbackProfiles || []).join(',') || '(default)'}`);
+      stdout(`timeout=${saved.timeoutSec}s firstByteTimeout=${saved.firstByteTimeoutSec}s streamIdleTimeout=${saved.streamIdleTimeoutSec}s`);
+      stdout(`stream=${saved.streamEnabled !== false}/${saved.nonStreamEnabled !== false} keepalive=${saved.streamKeepaliveMs}ms chatUsage=${saved.chatStreamIncludeUsage === true} routing=${saved.routingStrategy} zeroQuotaWeight=${saved.zeroQuotaWeight}`);
+      stdout(`failover=${saved.failoverEnabled !== false} maxAttempts=${saved.maxAccountAttempts} sessionSticky=${saved.sessionStickyEnabled !== false} contextReuse=${saved.contextReuseEnabled !== false} cooldown=${saved.cooldownSec}s minInterval=${saved.accountMinIntervalMs}ms`);
+      stdout(`protocols: responses=${saved.enableResponses !== false} chat=${saved.enableChatCompletions !== false} anthropic=${saved.enableAnthropic !== false} maxBodyMb=${saved.maxBodyMb}`);
       stdout('提示：host/port 需要重启网关进程生效；其它配置热生效。');
       return 0;
     }

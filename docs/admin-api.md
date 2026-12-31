@@ -16,7 +16,7 @@
 | 版本中心 | 桌面客户端适配器、跨端版本态势、客户端画像包（历史版本表格、详情展开、新增/编辑/删除/设为当前/灰度/回滚）、版本巡检 |
 | 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、自动签到状态（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）与最近检查时间，停用账号仍会自动签到且状态未决时提供手动检查/签到按钮；展示账号池分流策略、主/备角色、日常池权重/占比与每账号线路配置；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与签到判断（可签时后台自动脱机签到，无需手动点）；以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
-| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`、超时；高级含流式/非流式开关、SSE 心跳、强制 usage、路由策略、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令；`host/port` 保存后需重启网关，其余热生效 |
+| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`（仅作用于未绑定账号线路的账号）、超时；高级含流式/非流式开关、SSE 心跳、首包 / 流空闲超时、强制 usage、路由策略、零额度权重、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令（清空默认模型 / 备用模型 / 后备通道也会输出对应的空值参数）；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照；模型声明 `context_length_config` 时在「上下文窗口」列展示全部档位并标出默认档 |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道；带多档上下文的模型会显示「上下文窗口」选择器并通过 `contextLength` 透传 |
 | 风控中心 | 通道级熔断、24h 延迟/响应字节遥测、事件流水、动态风控策略编辑与清除；识别「秒拒不费流量」与共享出口风控 |
@@ -94,8 +94,8 @@ dcd keys rename <id|label> <new-label>
 dcd config show [--json]
 dcd config set [--host <host>] [--port <port>] [--default-model <id>]
                [--fallback-models <csv>] [--profile auto|desktop|mac|ios|android] [--fallback-profiles <csv>] [--timeout <seconds>]
-               [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--chat-stream-include-usage <bool>]
-               [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--cooldown-sec <sec>]
+               [--stream-enabled <bool>] [--non-stream-enabled <bool>] [--stream-keepalive-ms <ms>] [--first-byte-timeout-sec <sec>] [--stream-idle-timeout-sec <sec>] [--chat-stream-include-usage <bool>]
+               [--routing-strategy <round_robin|priority|balanced>] [--failover-enabled <bool>] [--session-sticky-enabled <bool>] [--context-reuse-enabled <bool>] [--max-account-attempts <n>] [--zero-quota-weight <n>] [--cooldown-sec <sec>] [--account-min-interval-ms <ms>]
                [--enable-responses <bool>] [--enable-chat-completions <bool>] [--enable-anthropic <bool>] [--max-body-mb <mb>]
 
 # 限流冷却

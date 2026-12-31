@@ -8,7 +8,7 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `fallbackModels` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `sessionStickyEnabled` / `contextReuseEnabled` / `maxAccountAttempts` / `cooldownSec` / `accountMinIntervalMs` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
+| `config.json` | `gateway`: `host` / `port` / `defaultModel` / `fallbackModels` / `profile` / `fallbackProfiles` / `timeoutSec`，以及高级字段 `firstByteTimeoutSec` / `streamIdleTimeoutSec` / `zeroQuotaWeight` / `streamEnabled` / `nonStreamEnabled` / `streamKeepaliveMs` / `chatStreamIncludeUsage` / `routingStrategy` / `failoverEnabled` / `sessionStickyEnabled` / `contextReuseEnabled` / `maxAccountAttempts` / `cooldownSec` / `accountMinIntervalMs` / `enableResponses` / `enableChatCompletions` / `enableAnthropic` / `maxBodyMb`；`admin`: 管理员令牌哈希与签名密钥 |
 | `accounts.json` | 豆包账号池：`id` / `label` / `cookieHeader` / `enabled` / `primary` / `priority` / `profile` / `identity` / `routes[]` / `createdAt` / `updatedAt`；`routes` 每项含 `profile`、`label`、`enabled`、自己的 `identity`、可选 `offlineFile`（iOS 独立会话包）与可选 `clientPack`（固定客户端版本画像），按声明顺序尝试 |
 | `keys.json` | 网关 API 密钥：`keys[]`（`id` / `label` / `key` / `enabled` / 时间戳）与 `activeKeyId` |
 | `cookies.json` | 旧版 Cookie 文件（若存在会被 `dcd setup` 导入） |
@@ -28,6 +28,9 @@
 | `streamEnabled` | `true` | 允许流式输出；关闭后 `stream: true` 请求返回 400 `streaming_disabled` |
 | `nonStreamEnabled` | `true` | 允许非流式输出；关闭后 `stream: false` / 未传 stream 返回 400 `non_streaming_disabled` |
 | `streamKeepaliveMs` | `15000` | SSE `: keepalive` 心跳间隔（0–300000，0 关闭） |
+| `firstByteTimeoutSec` | `45` | 单账号尝试首包超时秒数（0–600，0 关闭）；流式与非流式均从尝试开始计时，收到首个事件后切换为流空闲计时 |
+| `streamIdleTimeoutSec` | `60` | 流式输出期间相邻事件最长空闲秒数（0–600，0 关闭）；超时按账号输出前失败处理，可切换账号 |
+| `zeroQuotaWeight` | `0.1` | `balanced` 路由下零额度账号的参与权重（0–20，0 表示不参与）；调高后零额度账号仍能分到请求 |
 | `chatStreamIncludeUsage` | `false` | 为 true 时 Chat Completions 流式强制附带 usage 统计块 |
 | `routingStrategy` | `round_robin` | `round_robin` 轮询启用账号；`priority` 按主账号与排序顺位优先；`balanced` 按额度快照加权抽签（余额占比×4 + 闲置小时封顶 5 + 72h 内临期 +2，1.0 基线不饿死低额度号）；有备用账号时主账号仅作最后兜底 |
 | `failoverEnabled` | `true` | 账号在输出前失败时是否切换下一个账号；单请求连续 2 个账号触发人机验证会提前熔断 |
@@ -39,6 +42,8 @@
 | `enableResponses` / `enableChatCompletions` / `enableAnthropic` | `true` | 对应协议端点开关；关闭后返回 404 `endpoint_disabled` |
 | `maxBodyMb` | `20` | 网关请求体上限（1–200 MB），超限返回 413 |
 
+`profile` / `fallbackProfiles` 是未绑定账号线路时的默认通道配置：账号自身已绑定客户端身份（`identity` / `profile`）或配置了 `routes[]` 线路时，始终按账号自身线路派发，不会因为这里的全局默认值跨端串用身份。
+
 环境变量作为兼容/兜底配置保留，推荐优先使用 `dcd setup`、`dcd config set` 或管理后台页面：
 
 | 变量 | 默认 | 说明 |
@@ -49,7 +54,10 @@
 | `DCD_FALLBACK_MODELS`（或 `DOUBAO_GATEWAY_FALLBACK_MODELS`） | 空 | 模型排队回退链，逗号分隔（Web 配置亦可） |
 | `DOUBAO_GATEWAY_PROFILE` | `auto` | `auto\|desktop\|mac\|ios\|android` |
 | `DCD_FALLBACK_PROFILES` | `desktop,mac,ios,android` | auto 模式 profile 顺序 |
-| `DOUBAO_GATEWAY_TIMEOUT_SEC` / `DCD_TIMEOUT_SEC` | `600` | 单次云端请求超时秒数 |
+| `DOUBAO_GATEWAY_TIMEOUT_SEC` / `DCD_TIMEOUT_SEC` | `0` | 单次云端请求超时秒数；0 表示不限制总时长（默认） |
+| `DCD_FIRST_BYTE_TIMEOUT_SEC` | `45` | 单账号尝试首包超时秒数；0 关闭 |
+| `DCD_STREAM_IDLE_TIMEOUT_SEC` | `60` | 流式输出相邻事件空闲超时秒数；0 关闭 |
+| `DCD_ZERO_QUOTA_WEIGHT` | `0.1` | `balanced` 路由下零额度账号权重 |
 | `DCD_COOKIE_FILE` / `DCD_COOKIE` | — | 旧版 Cookie 文件/字符串兜底 |
 | `DCD_STATE_FILE` | `~/.config/doubao-cloud-dispatch/sessions.json` | 续聊状态文件 |
 | `DCD_CONFIG_DIR` | `~/.config/doubao-cloud-dispatch` | 管理配置目录 |
