@@ -24,6 +24,7 @@ import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 import { chinaDateKey, sameChinaDate, nextChinaDayStartMs } from '../cloud/checkin-time.mjs';
 import { createCheckinScheduler, checkinSchedulerConfig } from '../gateway/checkin-scheduler.mjs';
 import { getAdminUiMeta } from './ui-meta.mjs';
+import { handleQoderAdminRequest } from './qoder-api.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
@@ -823,6 +824,7 @@ export function createAdminHandler({
   versionMonitor = null,
   getVersionMonitor = null,
   releaseVersionChecker = null,
+  qoder = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
@@ -979,6 +981,12 @@ export function createAdminHandler({
       // 管理后台元数据：配置/风控字段 schema、协议选项与固定枚举，前端按此渲染，避免前后端重复硬编码。
       if (req.method === 'GET' && sub === '/meta') {
         return sendJson(res, 200, getAdminUiMeta({ version: packageVersion() })), true;
+      }
+
+      // Qoder 签到：独立限界上下文，管理员会话鉴权之后统一挂载；不读取/改写豆包账号池。
+      if (sub === '/qoder' || sub.startsWith('/qoder/')) {
+        await handleQoderAdminRequest({ qoder, req, res, sub, url, readBody, sendJson });
+        return true;
       }
 
       // 画像包 / 版本态势按后台实际配置目录热读取，与管理后台 store 保持同一权威源。
