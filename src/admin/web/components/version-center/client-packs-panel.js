@@ -1,7 +1,8 @@
 // 客户端画像包面板组件：多版本明细、详情展开、新增/编辑/删除、设为当前、灰度与回滚。
 import { esc } from '../../core/shared.js';
 import { confirmAction, promptAction } from '../../core/dialog.js';
-import { clientPacksRowsHtml, packFormHtml } from './client-pack-view.js';
+import { clientPacksRowsHtml } from './client-pack-view.js';
+import { packFormHtml } from './client-pack-form-view.js';
 import { fillPackForm, collectPackForm } from './client-pack-form.js';
 
 function packErrorText(err) {
