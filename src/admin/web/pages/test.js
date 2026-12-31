@@ -1,6 +1,7 @@
 // 快速测试页：流式/非流式对话测试与工具调用预览。
 import { $, api, esc, icon, toast, copyText, fmtDuration, fmtInt, state, notifyUnauthorized } from '../core/shared.js';
 import { comboboxHtml, initCombobox } from '../components/combobox.js';
+import { loadMeta } from '../core/meta.js';
 
   async function renderTest(c) {
     let models = state.models;
@@ -8,11 +9,10 @@ import { comboboxHtml, initCombobox } from '../components/combobox.js';
     const defaultModel = state.overview?.gateway?.defaultModel || models[0]?.id || '';
     const selectedModel = models.some((m) => m.id === defaultModel) ? defaultModel : (models[0]?.id || '');
     const gw = state.overview?.gateway || {};
-    const protocolOptions = [
-      ['openai-chat-completions', 'OpenAI Chat Completions', '/v1/chat/completions'],
-      ['openai-responses', 'OpenAI Responses', '/v1/responses'],
-      ['anthropic-messages', 'Anthropic Messages', '/v1/messages'],
-    ];
+    const meta = await loadMeta();
+    const protocols = meta?.protocols || [];
+    if (!protocols.length) throw new Error('管理后台元数据不可用（缺少协议选项）');
+    const protocolOptions = protocols.map((p) => [p.value, p.label, p.endpoint]);
     c.innerHTML = `
       <div class="grid two-even">
         <div class="card">

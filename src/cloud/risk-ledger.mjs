@@ -34,7 +34,7 @@ export const DEFAULT_RISK_POLICY = Object.freeze({
 });
 
 const VALID_SCOPES = new Set(['channel', 'account', 'profile', 'off']);
-const INT_LIMITS = {
+export const RISK_POLICY_INT_LIMITS = Object.freeze({
   sharedFailureThreshold: [1, 100],
   correlationWindowMs: [1000, 3600000],
   accountCooldownBaseMs: [1000, 86400000],
@@ -45,7 +45,7 @@ const INT_LIMITS = {
   maxConcurrentPerChannel: [1, 100],
   channelMinIntervalMs: [0, 600000],
   eventRetentionDays: [1, 365],
-};
+});
 
 function clampInt(value, [min, max], name) {
   const n = Number(value);
@@ -73,7 +73,7 @@ export function normalizeRiskPolicy(input = {}, base = DEFAULT_RISK_POLICY) {
     eventRetentionDays: merged.eventRetentionDays,
     autoClearAccountsOnShared: merged.autoClearAccountsOnShared !== false,
   };
-  for (const [k, lim] of Object.entries(INT_LIMITS)) out[k] = clampInt(out[k], lim, k);
+  for (const [k, lim] of Object.entries(RISK_POLICY_INT_LIMITS)) out[k] = clampInt(out[k], lim, k);
   const rawScopes = merged.codeScopes;
   if (!rawScopes || typeof rawScopes !== 'object' || Array.isArray(rawScopes)) {
     throw new Error('codeScopes must be an object like {"710022004":"channel"}');

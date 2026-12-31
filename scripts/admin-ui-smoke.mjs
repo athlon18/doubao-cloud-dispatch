@@ -385,6 +385,12 @@ async function main() {
         const requiredFlags = ['--host', '--port', '--timeout', '--stream-keepalive-ms', '--first-byte-timeout-sec', '--stream-idle-timeout-sec', '--zero-quota-weight', '--routing-strategy', '--enable-responses', '--max-body-mb'];
         const missingFlags = requiredFlags.filter((f) => !cliCopy.text.includes(f));
         check('配置页复制 CLI 命令可用且包含全部网关参数', cliCopy.hasCopyBtn && cliCopy.text.startsWith('dcd config set') && missingFlags.length === 0, missingFlags.join(',') || cliCopy.text.slice(0, 80));
+        const cfgSchema = await page.eval(`(async () => {
+          const meta = await fetch('/api/admin/meta').then((r) => r.json());
+          const fields = meta.gatewayConfig.sections.flatMap((s) => s.blocks).flatMap((b) => b.fields);
+          return { total: fields.length, missing: fields.filter((f) => !document.getElementById(f.id)).map((f) => f.id), protocols: (meta.protocols || []).length };
+        })()`);
+        check('配置页字段由 /api/admin/meta schema 渲染且无遗漏', cfgSchema.total >= 25 && cfgSchema.missing.length === 0 && cfgSchema.protocols === 3, JSON.stringify(cfgSchema));
 
         const cfgOrig = await page.eval(`fetch('/api/admin/config').then((r) => r.json()).then((d) => d.gateway)`);
         await page.eval(`(() => {
@@ -432,6 +438,26 @@ async function main() {
           };
         })()`);
         check('配置页 CLI 预览保留清空项且与保存等效', clearPreview.model && clearPreview.fallbackModels && clearPreview.fallbackProfiles, JSON.stringify(clearPreview));
+
+        // 风控页：策略表单由 meta schema 渲染，保存后接口回显一致，再恢复原策略
+        await page.eval(`document.querySelector('#nav [data-tab="risk"]').click()`);
+        await waitForTab('risk');
+        await settle(1000);
+        const riskMeta = await page.eval(`(async () => {
+          const meta = await fetch('/api/admin/meta').then((r) => r.json());
+          const ids = meta.riskPolicy.fields.map((f) => f.id);
+          const orig = await fetch('/api/admin/risk?limit=1').then((r) => r.json()).then((d) => d.policy);
+          window.__riskOrigPolicy = orig;
+          const el = document.querySelector('#riskAutoClear');
+          if (!el) return { total: ids.length, missing: ids, saved: false };
+          el.checked = !el.checked;
+          document.querySelector('#riskPolicyForm').requestSubmit();
+          await new Promise((r) => setTimeout(r, 800));
+          const saved = await fetch('/api/admin/risk?limit=1').then((r) => r.json()).then((d) => d.policy);
+          await fetch('/api/admin/risk/policy', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ policy: orig }) });
+          return { total: ids.length, missing: ids.filter((id) => !document.getElementById(id)), expected: !orig.autoClearAccountsOnShared, saved: saved.autoClearAccountsOnShared };
+        })()`);
+        check('风控策略表单由 /api/admin/meta schema 渲染并保存生效', riskMeta.total >= 13 && riskMeta.missing.length === 0 && riskMeta.saved === riskMeta.expected, JSON.stringify(riskMeta));
 
         // 快速测试页：流式结果渲染、耗时/Token 统计、复制结果与 401 回登录页
         await page.eval(`document.querySelector('#nav [data-tab="test"]').click()`);

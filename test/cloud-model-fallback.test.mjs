@@ -171,14 +171,20 @@ test('DCD 配置与 CLI/Web：fallbackModels 可保存、去重、页面可见',
     const html = await page.text();
     assert.match(html, /\/api\/admin\/ui\.js/);
     const ui = await (await fetch(base + '/api/admin/ui.js')).text();
-    assert.match(ui, /cfgFallbackModels/);
-    assert.match(ui, /备用模型/);
+    assert.match(ui, /gatewayConfig/);
 
     const login = await fetch(base + '/api/admin/login', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ token: adminToken }),
     });
     const cookie = String(login.headers.get('set-cookie') || '').split(';')[0];
+    const metaRes = await fetch(base + '/api/admin/meta', { headers: { cookie } });
+    assert.equal(metaRes.status, 200);
+    const meta = await metaRes.json();
+    const metaFields = meta.gatewayConfig.sections.flatMap((s) => s.blocks).flatMap((b) => b.fields);
+    const fallbackField = metaFields.find((f) => f.key === 'fallbackModels');
+    assert.equal(fallbackField.id, 'cfgFallbackModels');
+    assert.match(fallbackField.label, /备用模型/);
     const put = await fetch(base + '/api/admin/config', {
       method: 'PUT', headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ gateway: { fallbackModels: ['model-b', 'model-c'] } }),

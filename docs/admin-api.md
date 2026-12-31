@@ -16,10 +16,10 @@
 | 版本中心 | 桌面客户端适配器、跨端版本态势、客户端画像包（历史版本表格、详情展开、新增/编辑/删除/设为当前/灰度/回滚）、版本巡检 |
 | 账号池 | 扫码/手机号登录添加账号或续期；账号统计卡、搜索与状态筛选（全部/启用/停用/需关注）、多选批量启停/删除、排序上下移动（序号即尝试顺位，首位为主账号）、账号编辑弹窗（备注/优先级/启用/设主账号/通道 profile 覆盖）、清除该账号冷却、测试连通；账号卡片外显本地缓存额度总数与套餐/赠送分项（默认只读缓存，点刷新才请求上游）、自动签到状态（已签到 / 今日可签·待自动领取 / 暂不可领 / 无活动 / 异常）与最近检查时间，停用账号仍会自动签到且状态未决时提供手动检查/签到按钮；展示账号池分流策略、主/备角色、日常池权重/占比与每账号线路配置；「积分 · Token」弹窗默认读缓存，点刷新显式读取额度/签到/资料，展示上游套餐/额度使用百分比与签到判断（可签时后台自动脱机签到，无需手动点）；以及按账号持久化的 Token 消耗估算（成功请求数、输入/输出/合计、近 7 天与最近调用）；手动粘贴 Cookie 收在「高级」折叠区；展示登录态、统计与冷却状态，不回显 Cookie 原文 |
 | API 密钥 | 生成、复制、显示/隐藏、设为当前、停用、重命名、删除 |
-| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`（仅作用于未绑定账号线路的账号）、超时；高级含流式/非流式开关、SSE 心跳、首包 / 流空闲超时、强制 usage、路由策略、零额度权重、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。右侧实时展示配置摘要与等效 `dcd config set` CLI 命令（清空默认模型 / 备用模型 / 后备通道也会输出对应的空值参数）；`host/port` 保存后需重启网关，其余热生效 |
+| 网关配置 | 分「基础设置 / 高级设置」两种模式：基础含网络、默认模型（可搜索模型选择器）、备用模型（`fallbackModels`，主模型返回排队提示时按顺序自动切换）、`profile`、`fallbackProfiles`（仅作用于未绑定账号线路的账号）、超时；高级含流式/非流式开关、SSE 心跳、首包 / 流空闲超时、强制 usage、路由策略、零额度权重、故障切换开关、最大尝试账号数、限流冷却基准时间、同账号最小请求间隔、三协议端点开关、请求体上限。字段标签、顺序、类型、范围、默认值、选项与 CLI 参数均由 `GET /api/admin/meta` 下发，前端 schema 驱动渲染并生成等效 `dcd config set` CLI 预览、摘要与保存 payload（清空默认模型 / 备用模型 / 后备通道也会输出对应的空值参数）；`host/port` 保存后需重启网关，其余热生效 |
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照；模型声明 `context_length_config` 时在「上下文窗口」列展示全部档位并标出默认档 |
-| 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道；带多档上下文的模型会显示「上下文窗口」选择器并通过 `contextLength` 透传 |
-| 风控中心 | 通道级熔断、24h 延迟/响应字节遥测、事件流水、动态风控策略编辑与清除；识别「秒拒不费流量」与共享出口风控 |
+| 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道；协议下拉选项来自 `/api/admin/meta` 的 `protocols`；带多档上下文的模型会显示「上下文窗口」选择器并通过 `contextLength` 透传 |
+| 风控中心 | 通道级熔断、24h 延迟/响应字节遥测、事件流水、动态风控策略编辑与清除；策略表单字段、数值范围、默认值与 JSON 字段布局由 `/api/admin/meta` 的 `riskPolicy` schema 下发（含共享失败升级时自动撤销误伤账号冷却开关）；识别「秒拒不费流量」与共享出口风控 |
 | 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、通道/账号冷却/验证台账；710022004 按通道冷却自动恢复 |
 
 管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
@@ -63,6 +63,15 @@
 
 - `GET /api/admin/models`：每个模型条目在原有 `id / name / modeName / contextWindow` 外，若解析到上下文档位则附带 `contextLength: { defaultKey, options: [{ key, name, contextWindow, default }] }`（未声明档位的模型不含该字段，保持兼容）。
 - `POST /api/admin/test`：请求体新增可选 `contextLength`（也接受 `context_length` / `memory_profile_key`）；快速测试构造的 Responses / Chat / Anthropic 请求都会透传 `context_length`，经本机网关校验后下发。
+
+管理后台元数据接口：
+
+- `GET /api/admin/meta`：返回管理后台动态元数据（需登录会话），供配置页、风控策略表单与快速测试页渲染；不包含任何账号凭据。字段：
+  - `protocols[]`：协议端点选项 `{ value, label, endpoint, desc }`（`openai-chat-completions` / `openai-responses` / `anthropic-messages`）；
+  - `profiles` / `fallbackProfiles` / `routingStrategies[]` / `surfaces[]`：profile、后备通道、路由策略（含展示标签）与客户端登录端标签；
+  - `gatewayConfig.sections[]`：按 `group: basic|advanced` 分组的配置表单 schema，每组含 `blocks[]`（布局 `form-grid` / `stack` / `setting-grid`）与 `fields[]`（`key` / `id` / `type` / `label` / `cliFlag` / `help` / `placeholder` / `min` / `max` / `step` / `default` / `unit` / `options` / `endpoint` 等）；字段 key 与 `GET/PUT /api/admin/config` 的 `gateway` 键一一对应；
+  - `riskPolicy.fields[]` / `defaults` / `scopes[]`：风控策略表单字段（`layout: top|grid|bottom`、`type: checkbox|number|json`、`min` / `max` / `step` / `default` / `help`）、后端默认策略与错误码作用域枚举。
+- 配置页按 schema 渲染全部字段并自动生成 CLI 预览、摘要与 `PUT /api/admin/config` payload；新增配置项时只需在后端 `src/admin/ui-meta.mjs` 补充字段定义并在 store 校验/默认值中支持，前端无需改模板。风控策略提交仍使用 `PUT /api/admin/risk/policy`（body `{ policy: { ... } }`），JSON 字段 `codeScopes` 在页面内校验后提交。
 
 ## CLI
 

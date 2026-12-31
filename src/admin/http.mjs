@@ -23,6 +23,7 @@ import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuota
 import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 import { chinaDateKey, sameChinaDate, nextChinaDayStartMs } from '../cloud/checkin-time.mjs';
 import { createCheckinScheduler, checkinSchedulerConfig } from '../gateway/checkin-scheduler.mjs';
+import { getAdminUiMeta } from './ui-meta.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
@@ -974,6 +975,11 @@ export function createAdminHandler({
         return sendJson(res, 503, { error: { message: 'admin is not initialized; run `dcd setup` first' } }), true;
       }
       if (!authenticated(req)) return sendJson(res, 401, { error: { message: 'admin authentication required' } }), true;
+
+      // 管理后台元数据：配置/风控字段 schema、协议选项与固定枚举，前端按此渲染，避免前后端重复硬编码。
+      if (req.method === 'GET' && sub === '/meta') {
+        return sendJson(res, 200, getAdminUiMeta({ version: packageVersion() })), true;
+      }
 
       // 画像包 / 版本态势按后台实际配置目录热读取，与管理后台 store 保持同一权威源。
       const versionEnv = store.configDir ? { ...process.env, DCD_CONFIG_DIR: store.configDir } : process.env;
