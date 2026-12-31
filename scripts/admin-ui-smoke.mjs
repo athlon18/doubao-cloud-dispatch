@@ -298,6 +298,66 @@ async function main() {
         check('账号池扫码弹窗可打开', qrOpened && qrOpen);
         await page.eval(`document.querySelector('#qrDialog')?.close()`);
 
+        // 配置页：复制 CLI 命令可用，且包含全部网关参数（含首包/流空闲超时与零额度权重）
+        await page.eval(`document.querySelector('#nav button[data-tab="config"]').click()`);
+        await waitForTab('config');
+        await settle(1000);
+        await page.eval(`(() => {
+          window.__copiedText = '';
+          Object.defineProperty(navigator, 'clipboard', {
+            configurable: true,
+            value: { writeText: (t) => { window.__copiedText = String(t); return Promise.resolve(); } },
+          });
+          document.querySelector('#cfgCopyCli')?.click();
+        })()`);
+        await settle(250);
+        const cliCopy = await page.eval(`({ text: window.__copiedText || '', hasCopyBtn: Boolean(document.querySelector('#cfgCopyCli')) })`);
+        const requiredFlags = ['--host', '--port', '--timeout', '--stream-keepalive-ms', '--first-byte-timeout-sec', '--stream-idle-timeout-sec', '--zero-quota-weight', '--routing-strategy', '--enable-responses', '--max-body-mb'];
+        const missingFlags = requiredFlags.filter((f) => !cliCopy.text.includes(f));
+        check('配置页复制 CLI 命令可用且包含全部网关参数', cliCopy.hasCopyBtn && cliCopy.text.startsWith('dcd config set') && missingFlags.length === 0, missingFlags.join(',') || cliCopy.text.slice(0, 80));
+
+        // 快速测试页：流式结果渲染、耗时/Token 统计、复制结果与 401 回登录页
+        await page.eval(`document.querySelector('#nav button[data-tab="test"]').click()`);
+        await waitForTab('test');
+        await settle(1000);
+        await page.eval(`(() => {
+          window.__copiedText = '';
+          window.__testMode = 'ok';
+          window.__origFetch = window.fetch;
+          window.fetch = async (url, opts) => {
+            if (String(url).includes('/api/admin/test')) {
+              if (window.__testMode === '401') return new Response(JSON.stringify({ error: { message: '登录已过期' } }), { status: 401, headers: { 'content-type': 'application/json' } });
+              const events = [
+                { type: 'start', protocol: 'openai-chat-completions', label: 'OpenAI Chat Completions', endpoint: '/v1/chat/completions' },
+                { type: 'delta', text: '你好' },
+                { type: 'done', ok: true, protocol: 'openai-chat-completions', label: 'OpenAI Chat Completions', endpoint: '/v1/chat/completions', stream: true, status: 200, model: 'smoke-model', text: '你好，我是测试响应', usage: { promptTokens: 1234, completionTokens: 56, totalTokens: 1290 }, durationMs: 2345, meta: { profile: 'desktop', accountLabel: 'smoke' }, raw: '{"ok":true}' },
+              ];
+              const body = events.map((e) => 'data: ' + JSON.stringify(e) + '\\n\\n').join('');
+              return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+            }
+            return window.__origFetch(url, opts);
+          };
+        })()`);
+        await page.eval(`document.querySelector('#testForm')?.requestSubmit()`);
+        await settle(700);
+        const testResult = await page.eval(`({
+          text: document.querySelector('#testResult')?.textContent || '',
+          meta: document.querySelector('#testMeta')?.textContent || '',
+          copyDisabled: document.querySelector('#testCopyBtn')?.disabled,
+        })`);
+        check('快速测试页可渲染流式结果与耗时/Token 统计', testResult.text.includes('你好，我是测试响应') && testResult.meta.includes('Token') && testResult.copyDisabled === false, JSON.stringify(testResult));
+        await page.eval(`document.querySelector('#testCopyBtn')?.click()`);
+        await settle(200);
+        const testCopy = await page.eval(`window.__copiedText || ''`);
+        check('快速测试页复制结果可用', testCopy === '你好，我是测试响应', testCopy.slice(0, 40));
+        await page.eval(`(() => { window.__testMode = '401'; document.querySelector('#testMessage').value = '再来一次'; document.querySelector('#testForm').requestSubmit(); })()`);
+        await settle(500);
+        const unauthorized = await page.eval(`({
+          loginVisible: !document.querySelector('#loginView')?.classList.contains('hidden'),
+          appHidden: document.querySelector('#appView')?.classList.contains('hidden'),
+        })`);
+        check('快速测试页 401 会切回登录页', unauthorized.loginVisible && unauthorized.appHidden, JSON.stringify(unauthorized));
+
         // 移动端 390px：概览与账号池无横向溢出
         await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
         await page.send('Page.navigate', { url: `${base}/admin` });

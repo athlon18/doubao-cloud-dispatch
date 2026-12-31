@@ -1,11 +1,10 @@
 // 账号池页面：搜索筛选、批量操作、账号卡片交互与手动 Cookie 导入。
 import {
   $, $$, api, esc, icon, toast, showToastError, state, loadTab,
-  isManualCooldown, cooldownSummary,
+  isManualCooldown,
 } from '../core/shared.js';
 import { quotaOverviewParts } from '../core/checkin.js';
 import {
-  statLine, routingForAccount, routingStrategyText, routeStatusBadge,
   renderRouteOverview, renderAccountSummary, renderBulkBar, renderAccountCard,
 } from '../components/account-card.js';
 import { openQrDialog } from '../dialogs/qr.js';

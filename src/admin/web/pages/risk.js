@@ -1,6 +1,6 @@
-// 风控中心页：动态策略表单与最近风控事件分页台账。
-import { $, $$, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab } from '../core/shared.js';
-import { routingForAccount, routingStrategyText, routeStatusBadge } from '../components/account-card.js';
+// 风控中心页：动态策略表单与最近风控事件分页记录。
+import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab } from '../core/shared.js';
+import { routingForAccount, routeStatusBadge } from '../components/account-card.js';
 
   async function renderRisk(c) {
     const data = await api('/risk?limit=100');
@@ -116,13 +116,13 @@ import { routingForAccount, routingStrategyText, routeStatusBadge } from '../com
         <div class="table-wrap"><table class="pool-route-table"><thead><tr><th>账号</th><th>线路</th><th>通道</th><th>状态</th><th>最近使用 / 请求</th><th>操作</th></tr></thead><tbody>${poolRows || '<tr><td colspan="6"><div class="empty">暂无账号线路</div></td></tr>'}</tbody></table></div>
       </div>
       <div class="card">
-        <div class="card-head"><div><h2>冷却 / 挂起台账</h2><div class="desc">通道键 <span class="mono">channel:场景</span>；线路键 <span class="mono">账号ID:profile</span>；账号键 <span class="mono">账号ID:*</span>；数据持久化在 SQLite：${esc('~/.config/doubao-cloud-dispatch/risk-ledger.sqlite3')}</div></div></div>
+        <div class="card-head"><div><h2>冷却 / 挂起记录</h2><div class="desc">通道键 <span class="mono">channel:场景</span>；线路键 <span class="mono">账号ID:profile</span>；账号键 <span class="mono">账号ID:*</span>；数据持久化在 SQLite：${esc('~/.config/doubao-cloud-dispatch/risk-ledger.sqlite3')}</div></div></div>
         <div class="table-wrap"><table><thead><tr><th>条目</th><th>作用域</th><th>状态</th><th>通道</th><th>账号</th><th>错误码</th><th>剩余</th><th>标记时间</th><th>操作</th></tr></thead><tbody>${blockRows}</tbody></table></div>
       </div>
       <div class="card">
         <div class="card-head"><div><h2>动态风控策略</h2><div class="desc">所有参数存在 SQLite 的 risk_policies 表，保存后下一次请求立即生效，无需改代码或重启</div></div></div>
         <form id="riskPolicyForm" class="stack" novalidate>
-          <label class="chip-check"><input id="riskEnabled" type="checkbox" ${pol.enabled !== false ? 'checked' : ''}> 启用风控台账与通道冷却</label>
+          <label class="chip-check"><input id="riskEnabled" type="checkbox" ${pol.enabled !== false ? 'checked' : ''}> 启用风控记录与通道冷却</label>
           <div class="form-grid">
             <div class="field"><label for="riskWindow">共享失败关联窗口（ms）</label><input id="riskWindow" type="number" min="1000" max="3600000" value="${esc(pol.correlationWindowMs)}"><div class="help">窗口内不同账号同码/同通道失败达到阈值，自动升级通道冷却并撤销误伤的账号冷却</div></div>
             <div class="field"><label for="riskThreshold">共享失败账号阈值</label><input id="riskThreshold" type="number" min="1" max="100" value="${esc(pol.sharedFailureThreshold)}"></div>
@@ -149,7 +149,7 @@ import { routingForAccount, routingStrategyText, routeStatusBadge } from '../com
     $('#riskEventNext').addEventListener('click', () => { riskEventPage += 1; paintRiskEvents(); });
     $('#riskRefresh').addEventListener('click', () => loadTab('risk'));
     $('#riskClearChannels').addEventListener('click', async () => {
-      if (!confirm('确认清除全部通道冷却记录？仅清除本地台账。')) return;
+      if (!confirm('确认清除全部通道冷却记录？仅清除本地记录。')) return;
       try { const r = await api('/risk/clear', { method: 'POST', body: { scope: 'channel' } }); toast('已清除 ' + (r.cleared || 0) + ' 条通道冷却'); await loadTab('risk'); } catch (err) { showToastError(err); }
     });
     c.onclick = async (e) => {

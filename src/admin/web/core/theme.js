@@ -2,7 +2,7 @@
 const STORAGE_KEY = 'dcd_admin_theme';
 const VALID = new Set(['light', 'dark']);
 
-export function getInitialTheme() {
+function getInitialTheme() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (VALID.has(saved)) return saved;
@@ -13,7 +13,7 @@ export function getInitialTheme() {
   return 'light';
 }
 
-export function applyTheme(theme) {
+function applyTheme(theme) {
   const next = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.dataset.theme = next;
   document.documentElement.style.colorScheme = next;
