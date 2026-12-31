@@ -129,7 +129,7 @@
       </div>
       <div id="qrStage" class="qr-stage hidden">
         <div class="qr-steps">
-          <span class="qr-step" data-step="scan">1 · 手机扫码</span>
+          <span class="qr-step" data-step="scan" aria-current="step">1 · 手机扫码</span>
           <span class="qr-step" data-step="confirm">2 · 手机确认</span>
           <span class="qr-step" data-step="done">3 · 自动保存</span>
         </div>
@@ -146,7 +146,7 @@
           </div>
         </div>
         <div id="qrStatusBadge" class="status-pill waiting">等待扫码</div>
-        <div id="qrStatusText" class="qr-text">请使用豆包 App 扫码登录</div>
+        <div id="qrStatusText" class="qr-text" role="status" aria-live="polite" aria-atomic="true">请使用豆包 App 扫码登录</div>
         <div id="qrHint" class="qr-hint">登录成功后会自动保存到账号池，Cookie 只留存在服务端，不会回传浏览器。</div>
         <div class="qr-switch">
           <button class="btn-link" type="button" id="qrUseSmsBtn">改用手机号登录</button>
@@ -156,11 +156,11 @@
       </div>
       <div id="smsStage" class="qr-stage hidden">
         <div class="qr-steps">
-          <span class="qr-step active" data-sms-step="send">1 · 发送验证码</span>
+          <span class="qr-step active" data-sms-step="send" aria-current="step">1 · 发送验证码</span>
           <span class="qr-step" data-sms-step="verify">2 · 输入验证码</span>
           <span class="qr-step" data-sms-step="done">3 · 自动保存</span>
         </div>
-        <div id="smsStatusText" class="qr-text">正在发送验证码…</div>
+        <div id="smsStatusText" class="qr-text" role="status" aria-live="polite" aria-atomic="true">正在发送验证码…</div>
         <div class="field" style="width:100%;max-width:330px;text-align:left">
           <label for="smsCode">短信验证码</label>
           <input id="smsCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code">

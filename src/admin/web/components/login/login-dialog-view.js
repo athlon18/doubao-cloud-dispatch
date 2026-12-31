@@ -30,8 +30,43 @@ export function renderQrStepsView(dialog, step) {
   $$('.qr-step', dialog).forEach((el) => {
     if (!el.dataset.step) return;
     const idx = order.indexOf(el.dataset.step), cur = order.indexOf(step);
-    el.classList.toggle('active', idx === cur);
+    const on = idx === cur;
+    el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
   });
+}
+
+export function renderLoginTitleView(text) {
+  const title = $('#qrTitle');
+  if (title) title.textContent = text;
+}
+
+export function setQrStatusMessage(text) {
+  const status = $('#qrStatusText');
+  if (status) status.textContent = text;
+}
+
+export function renderSmsSetupStageView({ accountId = '', label = '' } = {}) {
+  $('#qrStage').classList.add('hidden');
+  $('#smsStage').classList.add('hidden');
+  $('#qrSetup').classList.remove('hidden');
+  $('#qrLabel').value = label || '';
+  renderLoginTitleView(accountId ? '手机号登录更新账号 · ' + (label || '') : '手机号登录豆包账号');
+}
+
+export function renderQrStageOpenView({ accountId = '', label = '', manualText = '' } = {}) {
+  $('#smsMobile').value = '';
+  renderLoginTitleView(accountId ? '扫码更新登录态 · ' + (label || '') : '扫码登录豆包账号');
+  $('#qrSetup').classList.add('hidden');
+  $('#smsStage').classList.add('hidden');
+  $('#qrStage').classList.remove('hidden');
+  if (manualText) $('#qrManualBtn').textContent = manualText;
+}
+
+export function renderQrSetupCollapsedView() {
+  $('#qrStage').classList.add('hidden');
+  $('#qrSetup').classList.remove('hidden');
+  $('#qrLabel').value = '';
 }
 
 export function resetQrStageView() {
