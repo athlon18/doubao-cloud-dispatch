@@ -12,6 +12,7 @@ import { usageFromResult } from './token-estimate.mjs';
 import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 import { streamGatewayChat } from './streaming.mjs';
 import { createAdminHandler } from '../admin/http.mjs';
+import { createQoderService } from '../qoder/index.mjs';
 import { checkinSchedulerConfig } from './checkin-scheduler.mjs';
 import { createSelfCheckMonitor, selfCheckConfig } from './offline-bundle-monitor.mjs';
 import { createAccountPoolChat, createAccountStats } from './account-pool.mjs';
@@ -143,7 +144,7 @@ function createClientAbortSignal(res) {
   return ac.signal;
 }
 
-export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, deviceRegistrar = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null, versionMonitor = null, releaseVersionChecker = null } = {}) {
+export function createGatewayServer({ cfg = gatewayConfig(), logger = console, chat = cloudChat, catalogClient = null, adminStore = null, accountStats = null, qrFetch = null, qrSigner = null, deviceRegistrar = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null, versionMonitor = null, releaseVersionChecker = null, qoder = null } = {}) {
   const legacyApiKey = loadApiKey(cfg);
   const boundCfg = { host: cfg.host, port: cfg.port };
   const stats = accountStats || createAccountStats();
@@ -296,6 +297,8 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   });
   if (monitor.enabled) monitor.start();
 
+  const qoderService = qoder || (adminStore && configDir ? createQoderService({ configDir, logger }) : null);
+
   const adminHandler = adminStore ? createAdminHandler({
     store: adminStore,
     getLiveConfig,
@@ -315,6 +318,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     ...(getAccountProfile ? { getAccountProfile } : {}),
     getVersionMonitor: () => monitor,
     ...(releaseVersionChecker ? { releaseVersionChecker } : {}),
+    qoder: qoderService,
     logger,
   }) : null;
 
@@ -680,11 +684,11 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   server.headersTimeout = 30000;
   server.keepAliveTimeout = 65000;
   server.on('close', () => monitor.stop());
-  return { server, apiKey: legacyApiKey, adminHandler, versionMonitor: monitor };
+  return { server, apiKey: legacyApiKey, adminHandler, versionMonitor: monitor, qoderService };
 }
 
 export async function startGateway({ cfg = gatewayConfig(), logger = console, adminStore = null, chat = cloudChat, catalogClient = null, accountStats = null, getAccountQuota = null, getAccountCheckin = null, runAccountCheckin = null, getAccountProfile = null } = {}) {
-  const { server, apiKey, adminHandler } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats, getAccountQuota, getAccountCheckin, runAccountCheckin, getAccountProfile });
+  const { server, apiKey, adminHandler, qoderService } = createGatewayServer({ cfg, logger, adminStore, chat, catalogClient, accountStats, getAccountQuota, getAccountCheckin, runAccountCheckin, getAccountProfile });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(cfg.port, cfg.host, () => resolve());
@@ -697,6 +701,10 @@ export async function startGateway({ cfg = gatewayConfig(), logger = console, ad
     server.once('close', () => adminHandler.checkinScheduler?.stop());
   } else {
     logger.log('[checkin] scheduler disabled (DCD_CHECKIN_SCHEDULER=0)');
+  }
+  if (qoderService) {
+    if (process.env.DCD_QODER_SCHEDULER === '0') logger.log('[qoder] scheduler disabled (DCD_QODER_SCHEDULER=0)');
+    else { qoderService.start(); server.once('close', () => qoderService.stop()); }
   }
   if (adminHandler && selfCheckConfig().enabled) {
     const selfCheck = createSelfCheckMonitor({ store: adminStore, logger });

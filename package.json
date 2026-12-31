@@ -1,6 +1,6 @@
 {
   "name": "doubao-cloud-dispatch",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Independent Doubao cloud runtime with OpenAI Responses, OpenAI Chat Completions and Anthropic Messages gateway",
   "type": "module",
   "bin": {
@@ -44,7 +44,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "jsdom": "31.3.0"
+    "jsdom": "31.3.0",
+    "qrcode": "1.5.4"
   },
   "keywords": [
     "doubao",

@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
+- **新增 Qoder 每日签到模块（0.14.0）**：移植 `athlon18/qoder-checkin` 核心签到域并用纯 Node ESM 重写为 `src/qoder/`（常量/脱敏/存储/客户端/调度/重试/通知/设备 OAuth 登录/runner/scheduler/index），与豆包网关、账号池、风控台账零耦合；数据落在 `<configDir>/qoder/`（`config.json`、`accounts.json`、`state.json`、`checkin.log`、`machine_id_<realm>`，含凭据文件 `0600`），CLI 仍为纯 JSON 账号文件（字段保持 snake_case）；覆盖 CN/INTL 双站点契约、活动过滤、领取分类、401/403 刷新重试、`BLOCKED`/`SAME_PERSON_ALREADY_CLAIMED` 不重试、`NO_CAMPAIGN` 60 分钟开窗重试、令牌轮换立即回写、额度解析与日志/接口凭证脱敏；`profile`（本机客户端档案切换）与 `capture`（Chrome 抓包）因绑定桌面环境不合并。新增 `/api/admin/qoder/*` 管理接口（复用 DCD 管理员鉴权）、`dcd qoder` CLI 子命令，以及管理后台独立「Qoder 签到」页（`components/qoder/` 视图/模型/弹窗 + `pages/qoder.js` 编排 + `styles/qoder.css` 深浅色与移动端适配），支持扫码登录、添加 PAT、立即/批量签到、启停、重命名、删除与日志复制；新增 4 个测试文件共 24 项（客户端契约、runner 状态机、HTTP API 契约、UI 组件化）并把真实 Chromium 冒烟扩展到 73 项；新增 [docs/qoder-checkin.md](docs/qoder-checkin.md)，版本从 `0.13.0` 升至 `0.14.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.13.0] - 2027-01-01
 
 - **登录弹窗视图收口与状态播报（0.13.0）**：`login-dialog.js` 剩余的标题、扫码/手机号阶段切换、二维码状态文案与弹窗打开视图组装全部收敛到 `login-dialog-view.js`（新增 `renderLoginTitleView` / `setQrStatusMessage` / `renderSmsSetupStageView` / `renderQrStageOpenView` / `renderQrSetupCollapsedView`），控制器不再直接改写 `#qrTitle` / `#qrStatusText`；扫码与手机号状态文本补 `role="status"` / `aria-live="polite"` / `aria-atomic="true"`，扫码与短信步骤当前项补 `aria-current="step"` 并随步骤切换同步；新增静态回归断言，版本从 `0.12.0` 升至 `0.13.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。

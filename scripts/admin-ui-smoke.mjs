@@ -257,6 +257,7 @@ async function main() {
           ['overview', '概览'],
           ['versions', '版本中心'],
           ['accounts', '账号池'],
+          ['qoder', 'Qoder 签到'],
           ['keys', 'API 密钥'],
           ['config', '网关配置'],
           ['models', '模型目录'],
@@ -279,6 +280,79 @@ async function main() {
             check('版本中心挂载四个子面板', missing.length === 0, missing.join(','));
           }
         }
+
+        // Qoder 签到页：空态、添加 PAT 弹窗校验与脱敏渲染、扫码登录弹窗、停用/改名/删除
+        await page.eval(`document.querySelector('#nav [data-tab="qoder"]').click()`);
+        await waitForTab('qoder');
+        await settle(900);
+        const qoderEmpty = await page.eval(`({
+          page: Boolean(document.querySelector('[data-qoder-page]')),
+          empty: (document.querySelector('#content')?.innerText || '').includes('还没有 Qoder 账号'),
+          cards: document.querySelectorAll('.qoder-stats .stat-card').length,
+          hasLogBox: Boolean(document.querySelector('[data-qoder-logs]')),
+        })`);
+        check('Qoder 签到页空态渲染与统计卡完整', qoderEmpty.page && qoderEmpty.empty && qoderEmpty.cards === 4 && qoderEmpty.hasLogBox, JSON.stringify(qoderEmpty));
+
+        await page.eval(`document.querySelector('[data-qoder-action="add"]').click()`);
+        await settle(250);
+        const qoderDialogOpen = await page.eval(`Boolean(document.querySelector('dialog.qoder-dialog[open]'))`);
+        await page.eval(`document.querySelector('#qoderAccountSubmit')?.click()`);
+        await settle(180);
+        const qoderValidation = await page.eval(`({
+          open: Boolean(document.querySelector('dialog.qoder-dialog[open]')),
+          error: document.querySelector('#qoderAccountError')?.textContent || '',
+        })`);
+        check('Qoder 添加账号弹窗校验必填项', qoderDialogOpen && qoderValidation.open && qoderValidation.error.includes('请填写账号名称'), JSON.stringify(qoderValidation));
+
+        await page.eval(`(() => {
+          document.querySelector('#qoderAccName').value = 'smoke-qoder';
+          document.querySelector('#qoderAccPat').value = 'pt-smoketest1234567890';
+          document.querySelector('#qoderAccountSubmit').click();
+        })()`);
+        await settle(900);
+        const qoderAdded = await page.eval(`({
+          openDialogs: document.querySelectorAll('dialog[open]').length,
+          row: Boolean(document.querySelector('[data-qoder-account="smoke-qoder"]')),
+          text: document.querySelector('#content')?.innerText || '',
+          html: document.querySelector('#content')?.innerHTML || '',
+        })`);
+        check('Qoder 添加 PAT 账号后列表渲染且凭证脱敏', qoderAdded.openDialogs === 0 && qoderAdded.row && qoderAdded.text.includes('PAT 令牌') && qoderAdded.text.includes('pt-smo***7890') && !qoderAdded.html.includes('pt-smoketest1234567890'), JSON.stringify({ openDialogs: qoderAdded.openDialogs, row: qoderAdded.row, masked: qoderAdded.text.includes('pt-smo***7890') }));
+
+        await page.eval(`document.querySelector('[data-qoder-action="login"]').click()`);
+        await settle(250);
+        const qoderLoginOpen = await page.eval(`Boolean(document.querySelector('dialog.qoder-dialog[open] #qoderLoginStart'))`);
+        await page.eval(`document.querySelector('#qoderLoginStart').click()`);
+        await settle(800);
+        const qoderLoginReady = await page.eval(`({
+          panel: !document.querySelector('[data-login-panel]')?.classList.contains('hidden'),
+          src: document.querySelector('#qoderLoginQr')?.getAttribute('src') || '',
+          url: document.querySelector('[data-login-url]')?.textContent || '',
+          badge: document.querySelector('[data-login-badge]')?.textContent || '',
+          expire: document.querySelector('[data-login-expire]')?.textContent || '',
+        })`);
+        check('Qoder 扫码登录弹窗可生成二维码与授权链接', qoderLoginOpen && qoderLoginReady.panel && qoderLoginReady.src.startsWith('data:image/png;base64,') && qoderLoginReady.url.startsWith('https://qoder.com.cn/device/selectAccounts?') && qoderLoginReady.badge === '等待授权' && qoderLoginReady.expire.includes('有效期至'), JSON.stringify({ open: qoderLoginOpen, panel: qoderLoginReady.panel, qr: qoderLoginReady.src.slice(0, 22), badge: qoderLoginReady.badge }));
+        await page.eval(`document.querySelector('dialog.qoder-dialog[open] [data-qoder-dialog-close]')?.click()`);
+        await settle(300);
+        check('Qoder 扫码登录弹窗可关闭', await page.eval(`document.querySelectorAll('dialog[open]').length === 0`));
+
+        await page.eval(`document.querySelector('[data-qoder-account="smoke-qoder"] [data-qoder-action="toggle"]').click()`);
+        await settle(800);
+        const qoderDisabled = await page.eval(`Boolean(document.querySelector('[data-qoder-account="smoke-qoder"].qoder-row-off'))`);
+        check('Qoder 账号可停用并刷新列表', qoderDisabled);
+
+        await page.eval(`document.querySelector('[data-qoder-account="smoke-qoder"] [data-qoder-action="rename"]').click()`);
+        await settle(250);
+        await page.eval(`(() => { const dlg = document.querySelector('dialog[open]'); const input = dlg?.querySelector('input'); if (input) input.value = 'smoke-qoder-renamed'; dlg?.querySelector('form')?.requestSubmit(); })()`);
+        await settle(800);
+        const qoderRenamed = await page.eval(`Boolean(document.querySelector('[data-qoder-account="smoke-qoder-renamed"]')) && !document.querySelector('[data-qoder-account="smoke-qoder"]')`);
+        check('Qoder 账号可重命名并刷新列表', qoderRenamed);
+
+        await page.eval(`document.querySelector('[data-qoder-account="smoke-qoder-renamed"] [data-qoder-action="delete"]').click()`);
+        await settle(250);
+        await page.eval(`document.querySelector('dialog[open] [data-dialog-ok]')?.click()`);
+        await settle(800);
+        const qoderDeleted = await page.eval(`!document.querySelector('[data-qoder-account]') && (document.querySelector('#content')?.innerText || '').includes('还没有 Qoder 账号')`);
+        check('Qoder 账号可删除并回到空态', qoderDeleted);
 
         // 哈希深链：直接改 hash、刷新保持与浏览器后退
         await page.eval(`location.hash = '#/keys'`);
@@ -522,6 +596,11 @@ async function main() {
         await settle(1200);
         const mobileAccounts = await pageDiag();
         check('移动端账号池无横向溢出', mobileAccounts.scrollW <= mobileAccounts.clientW + 2, `${mobileAccounts.scrollW} > ${mobileAccounts.clientW}`);
+        await page.eval(`document.querySelector('#nav [data-tab="qoder"]')?.click()`);
+        await waitForTab('qoder');
+        await settle(1000);
+        const mobileQoder = await pageDiag();
+        check('移动端 Qoder 签到页无横向溢出', mobileQoder.tab === 'qoder' && mobileQoder.scrollW <= mobileQoder.clientW + 2, `${mobileQoder.scrollW} > ${mobileQoder.clientW}`);
 
         check('渲染过程中无控制台错误或未捕获异常', page.errors.length === 0, page.errors.slice(0, 5).join(' | '));
       }
