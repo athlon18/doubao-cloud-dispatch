@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
+- **主题菜单键盘导航与静态弹窗可访问性语义补齐（0.11.0）**：顶栏主题菜单支持触发按钮 `ArrowDown` / `ArrowUp` 展开并聚焦首项/末项，菜单内 `ArrowDown` / `ArrowUp` / `Home` / `End` 循环移动选项、`Escape` / `Tab` 关闭并归还焦点到触发按钮，`Enter`/`Space` 仍走原生按钮选中；触发按钮补 `aria-controls="themeMenu"`；扫码、Cookie、账号编辑、账号用量弹窗补 `aria-modal="true"`，登录方式/登录端/账号 profile 分段控件补初始 `aria-selected` / `aria-checked`；新增静态回归测试，版本从 `0.10.0` 升至 `0.11.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.10.0] - 2027-01-01
 
 - **应用壳导航路由拆分与组合框外部点击收口（0.10.0）**：哈希页签解析、history 同步与侧栏高亮从 `main.js` 拆到 `components/shell/nav-router.js`（`tabFromHash` / `syncRoute` / `syncNavActive`），`main.js` 从 176 行降到 147 行只负责壳装配与页面调度；模型组合框抽出 `closeComboboxes()` 统一外部点击/互斥关闭逻辑，关闭时同步复位触发按钮与搜索框的 `aria-expanded` / `aria-activedescendant`，触发按钮支持 `ArrowDown` 直接展开并聚焦搜索框；版本从 `0.9.0` 升至 `0.10.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
