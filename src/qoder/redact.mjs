@@ -1,13 +1,17 @@
 // 日志与错误摘要统一脱敏：禁止 PAT / job token / device token / Bearer 凭证明文落盘或回传前端。
 const SECRET_RE = /(pt-|jt-|jrt-|dt-|drt-|bearer\s+)[A-Za-z0-9._-]{6,}/gi;
 
+export function redactSecrets(text) {
+  return String(text ?? '').replace(SECRET_RE, (_m, prefix) => `${prefix}***`);
+}
+
 export function safeSnippet(data, limit = 0) {
   let text;
   if (Buffer.isBuffer(data)) text = data.toString('utf8');
   else if (typeof data === 'string') text = data;
   else if (data === null || data === undefined) text = '';
   else text = JSON.stringify(data);
-  text = text.replace(SECRET_RE, (_m, prefix) => `${prefix}***`).replace(/\s+/g, ' ').trim();
+  text = redactSecrets(text).replace(/\s+/g, ' ').trim();
   if (limit > 0) {
     const chars = Array.from(text);
     if (chars.length > limit) text = `${chars.slice(0, limit).join('')}...`;

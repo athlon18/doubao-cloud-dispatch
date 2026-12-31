@@ -1,0 +1,8 @@
+/* 签到中心：多提供方页签条（Qoder 及后续 WorkBuddy 等共用） */
+.checkin-hub{display:flex;flex-direction:column;gap:14px}
+.checkin-provider-tabs{display:flex;flex-wrap:wrap;gap:8px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--panel);width:fit-content;max-width:100%}
+.checkin-provider-tab{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;font-weight:600;padding:7px 12px;border-radius:9px;cursor:pointer;white-space:nowrap}
+.checkin-provider-tab:hover{color:var(--text);background:var(--hover)}
+.checkin-provider-tab.active{color:var(--text);background:var(--panel-2);box-shadow:inset 0 0 0 1px var(--line)}
+.checkin-provider-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (max-width:760px){.checkin-provider-tabs{width:100%;overflow-x:auto}}

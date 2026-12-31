@@ -24,7 +24,8 @@ import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 import { chinaDateKey, sameChinaDate, nextChinaDayStartMs } from '../cloud/checkin-time.mjs';
 import { createCheckinScheduler, checkinSchedulerConfig } from '../gateway/checkin-scheduler.mjs';
 import { getAdminUiMeta } from './ui-meta.mjs';
-import { handleQoderAdminRequest } from './qoder-api.mjs';
+import { handleCheckinAdminRequest } from './checkin-api.mjs';
+import { createCheckinHub } from '../checkin/hub.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
@@ -825,10 +826,12 @@ export function createAdminHandler({
   getVersionMonitor = null,
   releaseVersionChecker = null,
   qoder = null,
+  checkinHub = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
   const monitorRef = () => (typeof getVersionMonitor === 'function' ? getVersionMonitor() : versionMonitor);
+  const checkin = checkinHub || (qoder ? createCheckinHub({ logger, overrides: { qoder } }) : null);
   const releaseChecker = releaseVersionChecker || createReleaseVersionChecker({
     cacheFile: store.configDir ? path.join(store.configDir, 'release-version-cache.json') : '',
     logger,
@@ -983,9 +986,9 @@ export function createAdminHandler({
         return sendJson(res, 200, getAdminUiMeta({ version: packageVersion() })), true;
       }
 
-      // Qoder 签到：独立限界上下文，管理员会话鉴权之后统一挂载；不读取/改写豆包账号池。
-      if (sub === '/qoder' || sub.startsWith('/qoder/')) {
-        await handleQoderAdminRequest({ qoder, req, res, sub, url, readBody, sendJson });
+      // 通用签到中心：按 provider 分发（当前内置 Qoder），旧 /qoder/* 作为兼容别名；不读取/改写豆包账号池。
+      if (sub === '/checkin' || sub.startsWith('/checkin/') || sub === '/qoder' || sub.startsWith('/qoder/')) {
+        await handleCheckinAdminRequest({ checkinHub: checkin, req, res, sub, url, readBody, sendJson });
         return true;
       }
 

@@ -139,18 +139,19 @@ test('Qoder 前端组件化契约：纯视图/控制器/弹窗分层，不跨层
   assert.match(dialogs, /setTimeout\(/);
   assert.match(page, /from '\.\.\/components\/qoder\/qoder-view\.js'/);
   assert.match(page, /from '\.\.\/components\/qoder\/qoder-dialogs\.js'/);
-  assert.match(page, /api\('\/qoder\/status'\)/);
-  assert.match(page, /api\('\/qoder\/logs'\)/);
-  assert.match(page, /api\('\/qoder\/login\/sites'\)/);
+  assert.match(page, /const base = '\/checkin\/qoder'/);
+  assert.match(page, /\$\{base\}\/status/);
+  assert.match(page, /\$\{base\}\/logs/);
+  assert.match(page, /\$\{base\}\/login\/sites/);
   assert.match(page, /openQoderAccountDialog\(/);
   assert.match(page, /openQoderLoginDialog\(/);
-  assert.match(page, /\/qoder\/run', \{ method: 'POST'/);
-  assert.match(page, /\/qoder\/accounts\/toggle'/);
-  assert.match(page, /\/qoder\/accounts\/rename'/);
-  assert.match(page, /\/qoder\/accounts\/delete'/);
+  assert.match(page, /\$\{base\}\/run`, \{ method: 'POST'/);
+  assert.match(page, /\$\{base\}\/accounts\/toggle`/);
+  assert.match(page, /\$\{base\}\/accounts\/rename`/);
+  assert.match(page, /\$\{base\}\/accounts\/delete`/);
   assert.match(page, /promptAction\(/);
   assert.match(page, /confirmAction\(/);
-  assert.match(page, /state\.tab === 'qoder'/);
+  assert.match(page, /state\.tab === 'checkin' && state\.checkinProvider === 'qoder'/);
 });
 
 test('Qoder 前端接线：导航/标题/图标/样式/构建入口完整', () => {
@@ -158,12 +159,14 @@ test('Qoder 前端接线：导航/标题/图标/样式/构建入口完整', () =
   const state = read('src/admin/web/core/state.js');
   const icons = read('src/admin/web/core/icons.js');
   const css = read('src/admin/web/styles/qoder.css');
-  assert.match(main, /renderQoder/);
-  assert.match(main, /next === 'qoder'/);
+  assert.match(main, /renderCheckin/);
+  assert.match(main, /next === 'checkin'/);
   assert.match(main, /import '\.\/styles\/qoder\.css'/);
-  assert.match(state, /qoder:\s*\['Qoder 签到'/);
-  assert.match(state, /\['qoder',\s*'Qoder 签到',\s*'qoder'\]/);
+  assert.match(main, /import '\.\/styles\/checkin\.css'/);
+  assert.match(state, /checkin:\s*\['自动签到'/);
+  assert.match(state, /\['checkin',\s*'自动签到',\s*'checkin'\]/);
   assert.match(icons, /qoder:/);
+  assert.match(icons, /checkin:/);
   assert.match(css, /\.qoder-accounts-table/);
   assert.match(css, /\.qoder-log/);
   assert.match(css, /@media \(max-width:\s*760px\)/);
@@ -175,11 +178,27 @@ test('Qoder 前端接线：导航/标题/图标/样式/构建入口完整', () =
     'src/admin/web/components/qoder/qoder-dialogs.js',
     'src/admin/web/pages/qoder.js',
     'src/admin/web/styles/qoder.css',
+    'src/admin/web/pages/checkin.js',
+    'src/admin/web/components/checkin/provider-registry.js',
+    'src/admin/web/components/checkin/checkin-tabs.js',
+    'src/admin/web/styles/checkin.css',
   ]) assert.equal(fs.existsSync(path.join(root, rel)), true, rel + ' 应存在');
+  const registry = read('src/admin/web/components/checkin/provider-registry.js');
+  const checkinPage = read('src/admin/web/pages/checkin.js');
+  const tabs = read('src/admin/web/components/checkin/checkin-tabs.js');
+  assert.match(registry, /CHECKIN_PROVIDER_VIEWS/);
+  assert.match(registry, /id: 'qoder'/);
+  assert.match(registry, /render: renderQoder/);
+  assert.match(checkinPage, /renderCheckinTabs\(/);
+  assert.match(checkinPage, /active\.render\(body/);
+  assert.match(checkinPage, /CHECKIN_PROVIDER_VIEWS/);
+  assert.match(tabs, /data-checkin-provider/);
+  assert.match(tabs, /role="tab"/);
 });
 
 test('Qoder 冒烟脚本覆盖：admin-ui-smoke 包含 Qoder 页签并检查页面渲染', () => {
   const smoke = read('scripts/admin-ui-smoke.mjs');
-  assert.match(smoke, /\['?qoder'?\s*,\s*['"]Qoder 签到['"]\]/);
-  assert.match(smoke, /qoder-page|Qoder 签到|qoder/i);
+  assert.match(smoke, /\['checkin',\s*'自动签到'\]/);
+  assert.match(smoke, /data-checkin-provider/);
+  assert.match(smoke, /data-qoder-page|qoder-page/);
 });
