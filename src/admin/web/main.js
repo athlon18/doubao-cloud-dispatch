@@ -13,6 +13,8 @@ import { $, $$, esc, icon, copyText, state, titles, NAV, setTabLoader, setUnauth
 import { initTheme, setThemePreference } from './core/theme.js';
 import { createAuthPanel } from './components/shell/auth-panel.js';
 import { setupThemeMenu } from './components/shell/theme-menu.js';
+import { tabFromHash, syncRoute, syncNavActive } from './components/shell/nav-router.js';
+import { closeComboboxes } from './components/combobox.js';
 import { renderSkeleton } from './core/skeleton.js';
 import { initCommandPalette } from './components/command-palette.js';
 import { stopQrPolling } from './dialogs/qr.js';
@@ -27,32 +29,6 @@ import { renderModels } from './pages/models.js';
 import { renderTest } from './pages/test.js';
 import { renderRisk } from './pages/risk.js';
 import { renderStatus } from './pages/status.js';
-
-function tabFromHash() {
-  const raw = String(location.hash || '').replace(/^#\/?/, '').split(/[?&]/)[0].replace(/\/+$/, '');
-  return Object.prototype.hasOwnProperty.call(titles, raw) ? raw : '';
-}
-
-function syncRoute(tab) {
-  const nextHash = '#/' + tab;
-  if (location.hash === nextHash) return;
-  try {
-    const url = location.pathname + location.search + nextHash;
-    if (!location.hash || !tabFromHash()) window.history.replaceState({ tab }, '', url);
-    else window.history.pushState({ tab }, '', url);
-  } catch {
-    location.hash = nextHash;
-  }
-}
-
-function syncNavActive(tab) {
-  $$('#nav [data-tab]').forEach((el) => {
-    const active = el.dataset.tab === tab;
-    el.classList.toggle('active', active);
-    if (active) el.setAttribute('aria-current', 'page');
-    else el.removeAttribute('aria-current');
-  });
-}
 
 async function loadTab(tab, force = false) {
   const next = Object.prototype.hasOwnProperty.call(titles, tab) ? tab : 'overview';
@@ -155,12 +131,7 @@ function initShell() {
     if (goto) { loadTab(goto.dataset.gotoTab); return; }
     const copy = e.target.closest('[data-copy]');
     if (copy) copyText(copy.dataset.copy);
-    if (!e.target.closest('[data-combobox]')) {
-      $$('.combobox.open').forEach((el) => {
-        el.classList.remove('open');
-        $('.combobox-menu', el)?.classList.add('hidden');
-      });
-    }
+    if (!e.target.closest('[data-combobox]')) closeComboboxes();
   });
   const onLocationChange = () => {
     const tab = tabFromHash() || 'overview';

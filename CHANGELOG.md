@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-01
+
+- **应用壳导航路由拆分与组合框外部点击收口（0.10.0）**：哈希页签解析、history 同步与侧栏高亮从 `main.js` 拆到 `components/shell/nav-router.js`（`tabFromHash` / `syncRoute` / `syncNavActive`），`main.js` 从 176 行降到 147 行只负责壳装配与页面调度；模型组合框抽出 `closeComboboxes()` 统一外部点击/互斥关闭逻辑，关闭时同步复位触发按钮与搜索框的 `aria-expanded` / `aria-activedescendant`，触发按钮支持 `ArrowDown` 直接展开并聚焦搜索框；版本从 `0.9.0` 升至 `0.10.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.9.0] - 2027-01-01
 
 - **管理后台手机号登录视图拆分与模型组合框键盘导航（0.9.0）**：手机号登录的 DOM 渲染抽到 `components/login/sms-login-view.js`（验证步骤、验证码状态、冷却/按钮状态、返回设置视图），`sms-login.js` 只保留会话状态机、冷却计时与 API 调用；模型组合框补齐 `role=combobox` / `aria-controls` / `aria-autocomplete` / `aria-activedescendant` 语义，支持 `ArrowDown` / `ArrowUp` / `Home` / `End` 高亮选项、`Enter` 选中当前项、`Escape` 关闭并把焦点还给触发按钮，每个选项带稳定 `id` 与 `.highlight` 视觉反馈；版本从 `0.8.0` 升至 `0.9.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。

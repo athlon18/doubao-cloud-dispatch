@@ -36,4 +36,18 @@ test('模型选择组合框：combobox 语义与方向键/Home/End/Enter/Escape 
   assert.match(src, /e\.key === 'Escape'[\s\S]*close\(\); trigger\.focus\(\)/);
   assert.match(src, /const target = opts\[run\.active\] \|\| opts\[0\];/);
   assert.match(src, /el\.classList\.toggle\('highlight', i === index\)/);
+  assert.match(src, /function closeComboboxes\(except = null\)/);
+  assert.match(src, /export \{ comboboxHtml, initCombobox, closeComboboxes \};/);
+  assert.match(src, /e\.key === 'ArrowDown'[^\n]*!box\.classList\.contains\('open'\)\) open\(\)/);
+});
+
+test('应用壳导航路由拆分与组合框外部点击收口', () => {
+  const router = read('src/admin/web/components/shell/nav-router.js');
+  const main = read('src/admin/web/main.js');
+  assert.match(router, /export function tabFromHash\(\)/);
+  assert.match(router, /export function syncRoute\(tab\)/);
+  assert.match(router, /export function syncNavActive\(tab\)/);
+  assert.match(main, /from '\.\/components\/shell\/nav-router\.js'/);
+  assert.match(main, /closeComboboxes\(\)/);
+  assert.doesNotMatch(main, /function tabFromHash\(\)/);
 });
