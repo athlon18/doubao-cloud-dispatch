@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+var
+samples
+test
+docs
+data
+cache
+deploy/docker/gateway.env.example
+.env
+.env.*
+*.log

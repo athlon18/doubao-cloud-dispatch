@@ -4,6 +4,27 @@
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-31
+
+### Added
+
+- **单镜像容器部署（`Dockerfile` / `compose.yaml` / `deploy/docker/`）**：Node 24 固定 digest 基础镜像，多阶段构建、非 root 用户 `dcd`（UID 10001）运行、只读根文件系统与 `no-new-privileges`；`/data` 持久化配置/账号/设备身份/离线包/风控库/快照，`/cache` 持久化缓存；镜像构建时预拉取并校验 BDMS SDK，首次启动复制到缓存卷，运行期不依赖 CDN。
+- **统一运行路径**：新增 `src/cloud/paths.mjs`，`DCD_CONFIG_DIR` 统一驱动配置、会话、Cookie、离线包、风控库与迁移路径；`offlineFile` 支持相对 `DCD_CONFIG_DIR` 解析；新增 `scripts/migrate-config.mjs`（默认 dry-run，`--apply` 复制并改写旧绝对路径，`0600` 权限）。
+- **容器探针与版本可见性**：新增无鉴权 `GET /healthz`（存活）与 `GET /readyz`（账号池可派发线路检查，非 ready 返回 503）；`GET /health` 与 `/api/admin/overview` 返回统一版本号；健康根路径不依赖 API Key，适配 Docker `HEALTHCHECK`。
+- **容器文档**：新增 [`docs/container.md`](docs/container.md)，覆盖数据卷布局、环境变量、迁移、systemd 切换与回滚、验收清单。
+
+### Changed
+
+- `/health` 的鉴权行为保持不变；新增的 `/healthz`、`/readyz` 不要求 API Key，且不返回账号 ID、Cookie、Token 等敏感信息。
+- `risk-ledger.mjs`、`failover.mjs`、`sessions.mjs`、`cookies.mjs`、`model-catalog.mjs`、`mobile-offline.mjs`、`admin/cli.mjs` 的默认路径统一收敛到 `DCD_CONFIG_DIR`，容器无需挂载宿主 HOME。
+- CI 新增容器构建与冒烟 job；README 增加容器运行入口与文档索引。
+
+### Verification
+
+- `npm test` 全量通过；新增 `test/cloud-container-runtime.test.mjs` 覆盖路径统一、`/healthz` `/readyz` `/health` 与配置迁移。
+- 本地镜像验收：容器内进程 UID `10001`；空数据卷 `/healthz` 200、`/readyz` 503 `no_accounts`；迁移副本后 `/readyz` 200（4 个可用账号），容器内真实 `/v1/chat/completions` 返回 200。
+- 容器内管理端真实扫码接口验收：`POST /api/admin/accounts/qr` 返回 `waiting_scan` 与 PNG data URL 二维码，`GET` 轮询与 `DELETE` 取消正常（设备注册与扫码协议均在容器内完成，无宿主机客户端依赖）。
+
 ## [0.5.0] - 2026-12-31
 
 生产基线发布：固化 2026-12-27 线上网关交付状态，作为容器化改造前的可回滚基线版本。

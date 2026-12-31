@@ -2,7 +2,7 @@
 // 在过期前/已过期时输出脱敏告警，并把最近一次结果挂到 /health 与 /api/admin/overview。
 // 只读本地文件，不发起上游请求，不打印 Cookie/x-Tt-Token/PB 模板。
 import fs from 'node:fs';
-import { defaultMobileOfflineFile, mobileBundleLifecycle } from '../cloud/mobile-offline.mjs';
+import { resolveMobileOfflineFile, mobileBundleLifecycle } from '../cloud/mobile-offline.mjs';
 import { resolveAccountRoutes } from '../cloud/account-routes.mjs';
 
 function parseMs(value, fallback) {
@@ -21,9 +21,9 @@ export function selfCheckConfig(env = process.env) {
   };
 }
 
-function issueForRoute(account, route, { now, expiringSoonDays }) {
+function issueForRoute(account, route, { now, expiringSoonDays, env }) {
   if (route.profile !== 'ios' && route.profile !== 'android') return null;
-  const file = route.offlineFile || defaultMobileOfflineFile(route.profile);
+  const file = resolveMobileOfflineFile(route.offlineFile, route.profile, env);
   const base = { accountId: account.id, label: account.label || account.id, profile: route.profile, file };
   let bundle;
   try {
@@ -81,7 +81,7 @@ export function createSelfCheckMonitor({
         for (const route of resolveAccountRoutes(account)) {
           let issue = null;
           try {
-            issue = issueForRoute(account, route, { now: now(), expiringSoonDays: cfg.expiringSoonDays });
+            issue = issueForRoute(account, route, { now: now(), expiringSoonDays: cfg.expiringSoonDays, env });
           } catch (err) {
             issue = { accountId: account.id, label: account.label || account.id, profile: route.profile, code: 'MOBILE_OFFLINE_PROFILE_UNREADABLE', severity: 'error' };
           }

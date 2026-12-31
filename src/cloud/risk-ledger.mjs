@@ -89,9 +89,9 @@ export function normalizeRiskPolicy(input = {}, base = DEFAULT_RISK_POLICY) {
   return out;
 }
 
-export function resolveRiskDbFile(file) {
+export function resolveRiskDbFile(file, env = process.env) {
   const raw = String(file || '').trim();
-  if (!raw) return path.join(process.env.HOME || '.', '.config', 'doubao-cloud-dispatch', 'risk-ledger.sqlite3');
+  if (!raw) return env.DCD_RATE_LIMIT_FILE || path.join(env.DCD_CONFIG_DIR ? path.resolve(env.DCD_CONFIG_DIR) : path.join(env.HOME || '.', '.config', 'doubao-cloud-dispatch'), 'risk-ledger.sqlite3');
   if (/\.(sqlite3|sqlite|db)$/i.test(raw)) return raw;
   return `${raw}.sqlite3`;
 }

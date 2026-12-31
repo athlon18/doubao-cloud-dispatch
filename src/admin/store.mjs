@@ -8,14 +8,10 @@ import { normalizeCookieInput } from '../cloud/cookies.mjs';
 import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
 import { normalizeAccountRouteList, resolveAccountRoutes } from '../cloud/account-routes.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
+import { APP_CONFIG_DIR_NAME, resolveConfigDir } from '../cloud/paths.mjs';
 
-export const APP_CONFIG_DIR_NAME = 'doubao-cloud-dispatch';
+export { APP_CONFIG_DIR_NAME, resolveConfigDir };
 export const CONFIG_VERSION = 1;
-
-export function resolveConfigDir(env = process.env) {
-  if (env.DCD_CONFIG_DIR) return path.resolve(env.DCD_CONFIG_DIR);
-  return path.join(env.HOME || os.homedir(), '.config', APP_CONFIG_DIR_NAME);
-}
 
 export function configPaths(configDir = resolveConfigDir()) {
   const dir = path.resolve(configDir);

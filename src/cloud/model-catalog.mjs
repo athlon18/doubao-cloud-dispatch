@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeCookieInput } from './cookies.mjs';
 import { buildAccountMetadataHeaders, buildAccountMetadataQuery, resolveAccountRequestContext } from './account-request.mjs';
+import { configFile } from './paths.mjs';
 
 export const MODEL_CATALOG_BASE_URL = 'https://www.doubao.com';
 export const DEFAULT_CATALOG_TTL_MS = 5 * 60 * 1000;
@@ -25,7 +26,7 @@ function cookieHeaderFor({ account, cookies } = {}, env = process.env) {
     return normalizeCookieInput(cookies).header;
   }
   if (env.DCD_COOKIE) return normalizeCookieInput(env.DCD_COOKIE).header;
-  const file = env.DCD_COOKIE_FILE || path.join(os.homedir(), '.config', 'doubao-cloud-dispatch', 'cookies.json');
+  const file = env.DCD_COOKIE_FILE || configFile('cookies.json', env);
   if (!fs.existsSync(file)) throw new Error(`cookie file not found: ${file}`);
   return normalizeCookieInput(fs.readFileSync(file, 'utf8')).header;
 }

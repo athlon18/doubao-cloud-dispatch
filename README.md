@@ -38,7 +38,7 @@ SDK / Codex / CLI / Admin UI
 ## 环境要求
 
 - Node.js >= 22
-- Linux / macOS / Windows 均可运行网关与 CLI（systemd 部署见配置文档）
+- Linux / macOS / Windows 均可运行网关与 CLI（systemd 部署见配置文档；容器部署见 [docs/container.md](docs/container.md)）
 
 ## 快速开始
 
@@ -69,6 +69,20 @@ curl http://127.0.0.1:18787/v1/chat/completions \
 ```
 
 Codex / OpenAI SDK 将 `base_url` 指向 `http://127.0.0.1:18787/v1` 即可；Anthropic SDK 使用 `http://127.0.0.1:18787` 并携带对应 API 密钥。端点、流式事件、工具桥与模型目录细节见 [docs/gateway-protocol.md](docs/gateway-protocol.md)。
+
+## 容器运行
+
+仓库提供单镜像 `Dockerfile` 与 `compose.yaml`。扫码登录、桌面设备身份注册、管理后台、账号池、自动签到与风控台账全部在容器内脱机完成，不依赖宿主机官方客户端或 GUI：
+
+```bash
+node scripts/migrate-config.mjs --from ~/.config/doubao-cloud-dispatch --to ./data --apply
+cp deploy/docker/gateway.env.example .env.gateway
+docker compose up -d --build
+curl http://127.0.0.1:18787/healthz
+curl http://127.0.0.1:18787/readyz
+```
+
+数据卷 `/data` 保存配置、账号身份、离线包与风控库，`/cache` 保存预校验 SDK 缓存；`/healthz` 为存活探针，`/readyz` 检查账号池可用性。完整迁移与回滚步骤见 [docs/container.md](docs/container.md)。
 
 ## 管理后台
 
@@ -106,6 +120,7 @@ npm run check:legacy
 | [docs/README.md](docs/README.md) | 文档索引与维护规则 |
 | [docs/admin-api.md](docs/admin-api.md) | 管理后台页签、扫码登录与账号管理接口 |
 | [docs/configuration.md](docs/configuration.md) | 配置目录、数据文件、环境变量、systemd 部署 |
+| [docs/container.md](docs/container.md) | 单镜像容器部署、数据卷迁移、探针与 systemd 切换回滚 |
 | [docs/gateway-protocol.md](docs/gateway-protocol.md) | 三协议端点、SSE、工具调用桥、客户端接入 |
 | [docs/cli.md](docs/cli.md) | `dcd` CLI 完整命令 |
 | [docs/account-routing-and-checkin.md](docs/account-routing-and-checkin.md) | 账号池线路、分流、冷却、自动签到 |

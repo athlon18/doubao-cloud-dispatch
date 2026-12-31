@@ -24,6 +24,11 @@ import { createVersionMonitor } from './version-monitor.mjs';
 import path from 'node:path';
 
 const SUPPORTED_PROTOCOLS = ['openai-responses', 'openai-chat-completions', 'anthropic-messages'];
+const PACKAGE_JSON_URL = new URL('../../package.json', import.meta.url);
+
+function gatewayVersion() {
+  try { return JSON.parse(fs.readFileSync(PACKAGE_JSON_URL, 'utf8')).version || '0.0.0'; } catch { return '0.0.0'; }
+}
 
 function loadApiKey(cfg) {
   if (cfg.apiKey) return cfg.apiKey;
@@ -257,6 +262,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     return {
       ok: availability ? usable > 0 : true,
       status,
+      version: gatewayVersion(),
       model: live.defaultModel || '',
       profile: live.profile || 'auto',
       routingStrategy: live.routingStrategy || 'round_robin',
@@ -343,6 +349,31 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         }
       }
 
+      if (req.method === 'GET' && path === '/healthz') {
+        return sendJson(res, 200, {
+          ok: true,
+          service: 'doubao-cloud-gateway',
+          version: gatewayVersion(),
+          status: 'live',
+          uptimeSec: Math.round(process.uptime()),
+        });
+      }
+      if (req.method === 'GET' && path === '/readyz') {
+        const availability = adminStore ? summarizeAccountAvailability(adminStore) : null;
+        const usable = availability ? availability.usable : 0;
+        const ready = availability ? usable > 0 : true;
+        const status = !availability ? 'ok' : (usable > 0 ? 'ok' : (availability.total === 0 ? 'no_accounts' : 'all_accounts_unavailable'));
+        return sendJson(res, ready ? 200 : 503, {
+          ok: ready,
+          service: 'doubao-cloud-gateway',
+          version: gatewayVersion(),
+          status,
+          ready,
+          usableAccounts: availability ? usable : null,
+          uptimeSec: Math.round(process.uptime()),
+        });
+      }
+
       const liveCfg = getLiveConfig();
       const liveTimeoutSec = Math.max(0, Number(liveCfg.timeoutSec ?? cfg.timeoutSec ?? 0) || 0);
       server.requestTimeout = liveTimeoutSec > 0 ? Math.max(60000, liveTimeoutSec * 1000 + 30000) : 0;
@@ -356,7 +387,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         return sendJson(res, 200, {
           ok: availability ? availableAccounts > 0 : true,
           status: availability ? (availableAccounts > 0 ? 'ok' : (accountsTotal === 0 ? 'no_accounts' : 'all_accounts_unavailable')) : 'ok',
-          service: 'doubao-cloud-gateway', model: liveCfg.defaultModel || null, catalog: 'local-snapshot',
+          service: 'doubao-cloud-gateway', version: gatewayVersion(), model: liveCfg.defaultModel || null, catalog: 'local-snapshot',
           protocols: SUPPORTED_PROTOCOLS.filter((p) => {
             if (p === 'openai-responses') return liveCfg.enableResponses !== false;
             if (p === 'openai-chat-completions') return liveCfg.enableChatCompletions !== false;

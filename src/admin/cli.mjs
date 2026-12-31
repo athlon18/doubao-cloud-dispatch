@@ -127,7 +127,7 @@ async function resolveCookieInput(flags) {
 }
 
 function defaultLegacyCookieFile(env = process.env) {
-  return env.DCD_COOKIE_FILE || path.join(env.HOME || process.env.HOME || '', '.config', 'doubao-cloud-dispatch', 'cookies.json');
+  return env.DCD_COOKIE_FILE || path.join(env.DCD_CONFIG_DIR ? path.resolve(env.DCD_CONFIG_DIR) : path.join(env.HOME || process.env.HOME || '', '.config', 'doubao-cloud-dispatch'), 'cookies.json');
 }
 
 const CONFIG_FLAG_MAP = {

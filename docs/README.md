@@ -21,6 +21,7 @@
 | [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
 | [admin-api.md](admin-api.md) | 管理后台页签、扫码登录与账号管理接口 | 使用网页后台或调用 `/api/admin/*` |
 | [configuration.md](configuration.md) | 配置目录、数据文件、网关配置、环境变量与 systemd 部署 | 部署、迁移或调整网关参数 |
+| [container.md](container.md) | 单镜像容器部署：`/data` 与 `/cache` 布局、`/healthz` `/readyz`、扫码/设备身份、配置迁移、systemd 切换与回滚 | 用 Docker/Compose 部署、迁移旧配置或做容器验收 |
 | [gateway-protocol.md](gateway-protocol.md) | 三协议网关端点、SSE 事件、工具调用桥、模型目录与客户端接入 | 接入 OpenAI / Anthropic SDK、Codex 或排查协议差异 |
 | [cli.md](cli.md) | `dcd` CLI 完整命令参考 | 使用命令行初始化、管理账号、密钥与配置 |
 | [cloud-dispatch.md](cloud-dispatch.md) | 云工作任务派单（`dcd` / `doubao-ext`） | 向已登录账号下的在线设备派发云任务 |

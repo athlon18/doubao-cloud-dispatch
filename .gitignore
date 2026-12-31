@@ -16,3 +16,8 @@ raw-*.txt
 !test/fixtures/*.sse
 # 抓包原始归档（含会话文本与本地工具 schema，仅留本地；结构摘要已脱敏入库）
 /samples/work-task-38461155419538946/
+
+# 容器本地数据卷与运行时环境
+/data/
+/cache/
+/.env.gateway

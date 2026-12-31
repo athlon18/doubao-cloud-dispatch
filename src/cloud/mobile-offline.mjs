@@ -41,6 +41,7 @@ import { prepareAndroidOfflineRequest, validateAndroidMaterial, chacha20XorAtByt
 import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
 import { DcdHttpError, DcdTimeoutError, clientAbortError } from './dispatch.mjs';
 import { redactSensitiveText } from './redact.mjs';
+import { resolveConfigDir } from './paths.mjs';
 
 export const DEFAULT_MOBILE_ENDPOINT = 'https://api-normal.doubao.com/chat/completion';
 
@@ -88,7 +89,14 @@ export function defaultMobileOfflineFile(profile, env = process.env) {
   const key = `DCD_${String(profile).toUpperCase()}_OFFLINE_PROFILE`;
   if (env[key]) return env[key];
   if (env.DCD_MOBILE_OFFLINE_PROFILE) return env.DCD_MOBILE_OFFLINE_PROFILE;
-  return path.join(env.HOME || os.homedir(), '.config', 'doubao-cloud-dispatch', `mobile-${profile}.json`);
+  return path.join(resolveConfigDir(env), `mobile-${profile}.json`);
+}
+
+/** 相对 offlineFile 统一相对 DCD_CONFIG_DIR 解析，容器数据目录迁移后无需改账号配置。 */
+export function resolveMobileOfflineFile(file, profile, env = process.env) {
+  if (!file) return defaultMobileOfflineFile(profile, env);
+  const raw = String(file);
+  return path.isAbsolute(raw) ? raw : path.join(resolveConfigDir(env), raw);
 }
 
 function normalizeQueryEntries(profile, bundle, opts = {}) {
@@ -344,7 +352,7 @@ export function validateMobileOfflineBundle(profile, parsed, { file = '' } = {})
 
 export function loadMobileOfflineBundle(profile, { file, env = process.env, now = Date.now(), allowExpired = false } = {}) {
   if (profile !== 'ios' && profile !== 'android') throw new Error(`mobile offline profile must be ios/android, got: ${profile}`);
-  const target = file || defaultMobileOfflineFile(profile, env);
+  const target = resolveMobileOfflineFile(file, profile, env);
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
@@ -368,7 +376,7 @@ export function loadMobileOfflineBundle(profile, { file, env = process.env, now 
 export function saveMobileOfflineBundle(bundle, { file, env = process.env } = {}) {
   const profile = bundle?.profile;
   if (profile !== 'ios' && profile !== 'android') throw new Error('saveMobileOfflineBundle: profile must be ios/android');
-  const target = file || defaultMobileOfflineFile(profile, env);
+  const target = resolveMobileOfflineFile(file, profile, env);
   fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(bundle, null, 2) + '\n', { mode: 0o600 });
