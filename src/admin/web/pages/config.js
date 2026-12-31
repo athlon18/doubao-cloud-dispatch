@@ -3,7 +3,8 @@
 import { $, api, toast, showToastError, state, loadTab } from '../core/shared.js';
 import { loadMeta } from '../core/meta.js';
 import { Alert, Card } from '../components/ui/index.js';
-import { configModeTabsHtml, mountGatewayConfigForm } from '../components/config/gateway-config-form.js';
+import { configModeTabsHtml } from '../components/config/config-field-renderer.js';
+import { mountGatewayConfigForm } from '../components/config/gateway-config-form.js';
 import { mountConfigSummaryCard } from '../components/config/config-summary-card.js';
 import { mountCliPreviewCard } from '../components/config/cli-preview-card.js';
 
