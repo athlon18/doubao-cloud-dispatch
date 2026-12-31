@@ -16,7 +16,7 @@
 - **自动签到与生命周期自检**：后台自动执行脱机签到；离线会话包到期、临期、缺失或损坏会进入 `/health` 与后台概览。
 - **进程内版本巡检**：`VersionMonitor` 默认每 30 分钟检查一次客户端/网关版本漂移，状态落盘 `version-monitor.json`，后台可查看并手动触发，客户端可上报公开版本元数据。
 - **客户端画像包（Client Profile Pack）**：macOS / Windows / Android / iOS 同一端多版本共存，每版声明版本字段、协议入口、能力（如 `context_length` 档位）、依赖、状态与公开指纹；配置目录 `client-packs/` 热加载，支持管理后台/API 新增/编辑/删除外部 pack、active 切换、key 分桶灰度、失效自动回退与回滚，派发结果回传实际使用的 pack/指纹。见 [docs/client-profile-packs.md](docs/client-profile-packs.md)。
-- **管理后台与 CLI**：`/admin` 覆盖概览、版本中心、账号池、密钥、配置、模型目录、快速测试、风控中心与运行状态，支持浅色/深色主题切换；前端按「`components/ui/` 无状态基础组件 + `components/<domain>/` 有状态功能组件 + `pages/` 编排」组织（配置/风控/账号池/快速测试/版本中心/登录弹窗均已完成组件化，版本中心面板在 `components/version-center/`，登录画布与短信状态机在 `components/login/`，见 [docs/admin-ui-architecture.md](docs/admin-ui-architecture.md)）；`dcd` 提供完整命令行入口。
+- **管理后台与 CLI**：`/admin` 覆盖概览、版本中心、账号池、密钥、配置、模型目录、快速测试、风控中心与运行状态，支持浅色/深色主题切换；前端按「`components/ui/` 无状态基础组件 + `components/<domain>/` 有状态功能组件 + `pages/` 编排」组织（配置/风控/账号池/快速测试/版本中心/登录弹窗均已完成组件化，风控表格与分页事件表在 `components/risk/`，版本中心面板在 `components/version-center/`，登录画布与短信状态机在 `components/login/`，见 [docs/admin-ui-architecture.md](docs/admin-ui-architecture.md)）；`dcd` 提供完整命令行入口。
 
 ## 架构
 
