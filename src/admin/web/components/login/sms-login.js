@@ -1,5 +1,6 @@
 // 手机号登录组件：短信验证码发送、冷却倒计时、验证与登录成功收尾的状态机与事件绑定。
 import { $, api, toast, loadTab } from '../../core/shared.js';
+import { setSmsResendState, setSmsVerifyState, setSmsSendState, resetSmsStageView, renderSmsOpeningView, renderSmsConfirmedView, renderSmsCodeSentView, renderSmsFailedView, renderSmsErrorFallbackView, renderSmsBackToSetupView } from './sms-login-view.js';
 
 export function createSmsLogin({ dialog, onModeChange }) {
   const state = { id: '', targetId: '', targetLabel: '', label: '', surface: 'mac-client', active: false, cooldownTimer: null, cooldownUntil: 0, mobileRaw: '' };
@@ -12,13 +13,12 @@ export function createSmsLogin({ dialog, onModeChange }) {
 
   function stopSmsCooldown() {
     if (state.cooldownTimer) { clearInterval(state.cooldownTimer); state.cooldownTimer = null; }
-    const btn = $('#smsResendBtn'); if (btn) { btn.disabled = false; btn.textContent = '重新发送验证码'; }
+    setSmsResendState('重新发送验证码', false);
   }
   function tickSmsCooldown() {
-    const btn = $('#smsResendBtn'); if (!btn) return;
     const left = Math.ceil((state.cooldownUntil - Date.now()) / 1000);
-    if (left > 0) { btn.disabled = true; btn.textContent = '重新发送验证码（' + left + 's）'; }
-    else { stopSmsCooldown(); }
+    if (left > 0) setSmsResendState('重新发送验证码（' + left + 's）', true);
+    else stopSmsCooldown();
   }
   function startSmsCooldown(seconds = 60) {
     if (state.cooldownTimer) { clearInterval(state.cooldownTimer); state.cooldownTimer = null; }
@@ -34,43 +34,27 @@ export function createSmsLogin({ dialog, onModeChange }) {
   }
   function resetStage() {
     cancelActive();
-    $('#smsStage').classList.add('hidden');
-    $('#smsCode').value = ''; $('#smsCode').disabled = false;
-    $('#smsVerifyBtn').disabled = false; $('#smsVerifyBtn').textContent = '验证并登录';
-    $('#smsResendBtn').disabled = false; $('#smsResendBtn').textContent = '重新发送验证码';
-  }
-  function smsSetSteps(step) {
-    const order = ['send', 'verify', 'done'];
-    const root = $('#qrDialog');
-    const els = [...root.querySelectorAll('[data-sms-step]')];
-    for (const el of els) {
-      const idx = order.indexOf(el.dataset.smsStep), cur = order.indexOf(step);
-      el.classList.toggle('active', idx === cur);
-    }
+    resetSmsStageView();
   }
   function smsApply(view) {
     state.id = view.id || state.id;
     const status = view.status || 'code_sent';
-    const text = $('#smsStatusText');
-    text.textContent = view.message || '验证码已发送';
+    $('#smsStatusText').textContent = view.message || '验证码已发送';
     if (status === 'confirmed') {
-      stopSmsCooldown(); state.active = false; state.id = ''; smsSetSteps('done');
-      $('#smsVerifyBtn').disabled = true; $('#smsVerifyBtn').textContent = '登录成功';
+      stopSmsCooldown(); state.active = false; state.id = '';
+      renderSmsConfirmedView();
       const label = view.account?.label || state.targetLabel || $('#qrLabel').value.trim() || '账号';
       setTimeout(async () => { if (dialog.open) dialog.close(); toast('登录成功，已保存账号「' + label + '」'); await loadTab('accounts'); }, 700);
       return;
     }
     if (status === 'code_sent') {
-      state.active = true; smsSetSteps('verify');
-      $('#smsCode').disabled = false; $('#smsCode').focus();
-      $('#smsVerifyBtn').disabled = false; $('#smsVerifyBtn').textContent = '验证并登录';
+      state.active = true;
+      renderSmsCodeSentView();
       if (state.cooldownTimer || Date.now() < state.cooldownUntil) tickSmsCooldown();
       return;
     }
     stopSmsCooldown(); state.active = false; state.id = '';
-    smsSetSteps('send');
-    $('#smsVerifyBtn').disabled = true; $('#smsVerifyBtn').textContent = '验证并登录';
-    $('#smsResendBtn').disabled = false; $('#smsResendBtn').textContent = '重新发送验证码';
+    renderSmsFailedView(view.message);
     toast(view.message || '验证码登录失败，请重新发送', true);
   }
   async function startSession(payload) {
@@ -79,19 +63,14 @@ export function createSmsLogin({ dialog, onModeChange }) {
     state.surface = payload.surface;
     state.active = true; state.id = '';
     state.label = payload.label || ''; state.targetId = payload.accountId || ''; state.targetLabel = payload.label || ''; state.mobileRaw = payload.mobile || '';
-    $('#qrSetup').classList.add('hidden'); $('#qrStage').classList.add('hidden'); $('#smsStage').classList.remove('hidden');
-    $('#qrTitle').textContent = payload.accountId ? '手机号登录更新账号 · ' + (payload.label || '') : '手机号登录豆包账号';
-    $('#smsStatusText').textContent = '正在发送验证码…'; $('#smsCode').value = ''; $('#smsCode').disabled = true;
-    $('#smsVerifyBtn').disabled = true; $('#smsVerifyBtn').textContent = '验证并登录';
-    $('#smsResendBtn').disabled = true; $('#smsResendBtn').textContent = '重新发送验证码';
-    smsSetSteps('send');
+    renderSmsOpeningView({ accountId: payload.accountId, label: payload.label });
     try {
       const view = await api('/accounts/sms', { method: 'POST', body: payload });
       smsApply(view);
       if (view.status === 'code_sent') startSmsCooldown(60);
     } catch (err) {
       state.active = false; state.id = '';
-      $('#smsStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden'); onModeChange?.('sms');
+      renderSmsErrorFallbackView(); onModeChange?.('sms');
       toast(String(err?.message || err), true);
     }
   }
@@ -100,13 +79,13 @@ export function createSmsLogin({ dialog, onModeChange }) {
     if (!id) { toast('请先发送验证码', true); return; }
     const code = $('#smsCode').value.replace(/\s+/g, '');
     if (!/^\d{4,8}$/.test(code)) { toast('请输入正确的短信验证码', true); $('#smsCode').focus(); return; }
-    const btn = $('#smsVerifyBtn'); btn.disabled = true; btn.textContent = '验证中…';
+    setSmsVerifyState('验证中…', true);
     try {
       const view = await api('/accounts/sms/' + encodeURIComponent(id) + '/verify', { method: 'POST', body: { code } });
       smsApply(view);
     } catch (err) {
       toast(String(err?.message || err), true);
-      btn.disabled = false; btn.textContent = '验证并登录';
+      setSmsVerifyState('验证并登录', false);
       $('#smsCode').focus(); $('#smsCode').select();
     }
   }
@@ -117,11 +96,11 @@ export function createSmsLogin({ dialog, onModeChange }) {
       if (!/^(\+?86[\s-]?)?1\d{10}$/.test(mobile.replace(/[\s-]/g, ''))) {
         toast('请输入正确的中国大陆 11 位手机号', true); $('#smsMobile').focus(); return;
       }
-      const btn = $('#smsSendBtn'); btn.disabled = true; btn.textContent = '发送中…';
+      setSmsSendState('发送中…', true);
       const payload = { label, mobile, enabled: true };
       if (state.targetId) payload.accountId = state.targetId;
       try { await startSession(payload); }
-      finally { btn.disabled = false; btn.textContent = '发送验证码'; }
+      finally { setSmsSendState('发送验证码', false); }
     });
     $('#smsVerifyBtn').addEventListener('click', verifySession);
     $('#smsCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); verifySession(); } });
@@ -130,14 +109,13 @@ export function createSmsLogin({ dialog, onModeChange }) {
       if (!mobile) { toast('请先填写手机号', true); return; }
       const payload = { label: state.label || $('#qrLabel').value.trim(), mobile, enabled: true };
       if (state.targetId) payload.accountId = state.targetId;
-      $('#smsResendBtn').disabled = true; $('#smsResendBtn').textContent = '发送中…';
+      setSmsResendState('发送中…', true);
       await startSession(payload);
     });
     $('#smsBackBtn').addEventListener('click', () => {
       const targetId = state.targetId, targetLabel = state.targetLabel;
       resetStage();
-      $('#smsStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden');
-      $('#qrTitle').textContent = targetId ? '手机号登录更新账号 · ' + targetLabel : '手机号登录豆包账号';
+      renderSmsBackToSetupView(targetId, targetLabel);
       onModeChange?.('sms');
       $('#smsMobile').focus();
     });
