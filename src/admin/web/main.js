@@ -9,8 +9,10 @@ import './styles/packs.css';
 import './styles/theme.css';
 import './styles/palette.css';
 
-import { $, $$, api, icon, copyText, state, titles, NAV, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
+import { $, $$, esc, icon, copyText, state, titles, NAV, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
 import { initTheme, setThemePreference } from './core/theme.js';
+import { createAuthPanel } from './components/shell/auth-panel.js';
+import { setupThemeMenu } from './components/shell/theme-menu.js';
 import { renderSkeleton } from './core/skeleton.js';
 import { initCommandPalette } from './components/command-palette.js';
 import { stopQrPolling } from './dialogs/qr.js';
@@ -41,21 +43,6 @@ function syncRoute(tab) {
   } catch {
     location.hash = nextHash;
   }
-}
-
-function showLogin() {
-  stopQrPolling();
-  $('#themeMenu')?.classList.add('hidden');
-  $('#themeBtn')?.setAttribute('aria-expanded', 'false');
-  const commandDialog = $('#commandDialog');
-  if (commandDialog?.open) commandDialog.close();
-  $('#appView').classList.add('hidden');
-  $('#loginView').classList.remove('hidden');
-}
-
-function showApp() {
-  $('#loginView').classList.add('hidden');
-  $('#appView').classList.remove('hidden');
 }
 
 function syncNavActive(tab) {
@@ -93,9 +80,23 @@ async function loadTab(tab, force = false) {
     else if (next === 'risk') await renderRisk(c);
     else if (next === 'status') await renderStatus(c);
   } catch (err) {
-    c.innerHTML = '<div class="alert danger">加载失败：' + String(err?.message || err) + '</div>';
+    c.innerHTML = '<div class="alert danger">加载失败：' + esc(String(err?.message || err)) + ' <button class="btn sm" type="button" data-goto-tab="' + esc(next) + '">重试</button></div>';
   }
 }
+
+function beforeShowLogin() {
+  stopQrPolling();
+  $('#themeMenu')?.classList.add('hidden');
+  $('#themeBtn')?.setAttribute('aria-expanded', 'false');
+  const commandDialog = $('#commandDialog');
+  if (commandDialog?.open) commandDialog.close();
+}
+
+const auth = createAuthPanel({
+  loadTab,
+  resolveTab: () => tabFromHash() || state.tab,
+  onBeforeShowLogin: beforeShowLogin,
+});
 
 function buildCommands() {
   return [
@@ -113,37 +114,9 @@ function buildCommands() {
   ];
 }
 
-function setupThemeMenu() {
-  const btn = $('#themeBtn');
-  const menu = $('#themeMenu');
-  if (!btn || !menu) return;
-  const closeMenu = () => {
-    menu.classList.add('hidden');
-    btn.setAttribute('aria-expanded', 'false');
-  };
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const opening = menu.classList.contains('hidden');
-    menu.classList.toggle('hidden', !opening);
-    btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-  });
-  menu.addEventListener('click', (e) => {
-    const option = e.target.closest('[data-theme-choice]');
-    if (!option) return;
-    setThemePreference(option.dataset.themeChoice);
-    closeMenu();
-  });
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('#themePicker')) closeMenu();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeMenu();
-  });
-}
-
 function initShell() {
   setTabLoader(loadTab);
-  setUnauthorizedHandler(showLogin);
+  setUnauthorizedHandler(() => auth.showLogin());
 
   $('#nav').innerHTML = NAV.map(([id, label, ic]) => `<a href="#/${id}" data-tab="${id}" class="nav-item${id === state.tab ? ' active' : ''}">${icon(ic)}<span>${label}</span></a>`).join('');
   $('#loginLogo').innerHTML = icon('shield', 'lg');
@@ -165,33 +138,7 @@ function initShell() {
   initTheme();
   setupThemeMenu();
   initCommandPalette({ getCommands: buildCommands });
-
-  $('#loginForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = $('#loginBtn');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> 登录中';
-    try {
-      await api('/login', { method: 'POST', body: { token: $('#adminToken').value.trim() } });
-      $('#adminToken').value = '';
-      $('#loginError').classList.add('hidden');
-      showApp();
-      await loadTab(tabFromHash() || state.tab);
-    } catch (err) {
-      const el = $('#loginError');
-      el.textContent = String(err?.message || err);
-      el.classList.remove('hidden');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '登录';
-    }
-  });
-  $('#copySetupBtn').addEventListener('click', () => copyText('dcd setup'));
-  $('#setupRefreshBtn').addEventListener('click', () => init());
-  $('#logoutBtn').addEventListener('click', async () => {
-    try { await api('/logout', { method: 'POST' }); } catch { /* 退出失败也回到登录页 */ }
-    showLogin();
-  });
+  auth.bind();
   $('#refreshBtn').addEventListener('click', () => loadTab(state.tab, true));
   $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
   $('#nav').addEventListener('click', (e) => {
@@ -223,27 +170,6 @@ function initShell() {
   window.addEventListener('hashchange', onLocationChange);
 }
 
-async function init() {
-  try {
-    const s = await api('/session');
-    if (s.setupRequired) {
-      $('#loginSetup').classList.remove('hidden');
-      $('#loginForm').classList.add('hidden');
-    } else {
-      $('#loginSetup').classList.add('hidden');
-      $('#loginForm').classList.remove('hidden');
-    }
-    if (!s.authenticated) return showLogin();
-    showApp();
-    await loadTab(tabFromHash() || state.tab);
-  } catch (err) {
-    showLogin();
-    const e = $('#loginError');
-    e.textContent = String(err?.message || err);
-    e.classList.remove('hidden');
-  }
-}
-
 state.tab = tabFromHash() || 'overview';
 initShell();
-init();
+auth.init();

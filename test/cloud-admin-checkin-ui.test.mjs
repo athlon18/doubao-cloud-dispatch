@@ -11,6 +11,8 @@ const usageSectionsSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web
 const frontendSource = [
   checkinSource, usageDialogSource, usageSectionsSource,
   fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'account-card.js'), 'utf8'),
+  fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'accounts', 'quota-block.js'), 'utf8'),
+  fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'accounts', 'account-pool-summary.js'), 'utf8'),
   fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'version-center', 'version-monitor-panel.js'), 'utf8'),
 ].join('\n');
 

@@ -1,9 +1,8 @@
 // 账号池页面：编排账号面板/卡片组件，处理搜索筛选、批量操作、选择状态与账号动作。
 import { $, $$, api, esc, toast, state, loadTab } from '../core/shared.js';
 import { quotaOverviewParts } from '../core/checkin.js';
-import {
-  renderRouteOverview, renderAccountSummary, renderBulkBar, renderAccountCard,
-} from '../components/account-card.js';
+import { renderAccountCard } from '../components/account-card.js';
+import { renderRouteOverview, renderAccountSummary, renderBulkBar } from '../components/accounts/account-pool-summary.js';
 import { renderAccountsPanel, renderAccountsEmptyState } from '../components/accounts/accounts-panel.js';
 import { mountManualCookieForm } from '../components/accounts/manual-cookie-form.js';
 import { Alert } from '../components/ui/index.js';
