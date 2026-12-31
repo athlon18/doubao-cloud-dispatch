@@ -9,6 +9,7 @@ import './styles/packs.css';
 import './styles/theme.css';
 import './styles/palette.css';
 import './styles/qoder.css';
+import './styles/checkin.css';
 
 import { $, $$, esc, icon, copyText, state, titles, NAV, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
 import { initTheme, setThemePreference } from './core/theme.js';
@@ -31,7 +32,7 @@ import { renderModels } from './pages/models.js';
 import { renderTest } from './pages/test.js';
 import { renderRisk } from './pages/risk.js';
 import { renderStatus } from './pages/status.js';
-import { renderQoder } from './pages/qoder.js';
+import { renderCheckin } from './pages/checkin.js';
 
 async function loadTab(tab, force = false) {
   const next = Object.prototype.hasOwnProperty.call(titles, tab) ? tab : 'overview';
@@ -58,7 +59,7 @@ async function loadTab(tab, force = false) {
     else if (next === 'test') await renderTest(c);
     else if (next === 'risk') await renderRisk(c);
     else if (next === 'status') await renderStatus(c);
-    else if (next === 'qoder') await renderQoder(c);
+    else if (next === 'checkin') await renderCheckin(c);
   } catch (err) {
     c.innerHTML = '<div class="alert danger">加载失败：' + esc(String(err?.message || err)) + ' <button class="btn sm" type="button" data-goto-tab="' + esc(next) + '">重试</button></div>';
   }

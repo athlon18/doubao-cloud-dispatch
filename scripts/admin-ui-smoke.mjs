@@ -257,7 +257,7 @@ async function main() {
           ['overview', '概览'],
           ['versions', '版本中心'],
           ['accounts', '账号池'],
-          ['qoder', 'Qoder 签到'],
+          ['checkin', '自动签到'],
           ['keys', 'API 密钥'],
           ['config', '网关配置'],
           ['models', '模型目录'],
@@ -281,10 +281,16 @@ async function main() {
           }
         }
 
-        // Qoder 签到页：空态、添加 PAT 弹窗校验与脱敏渲染、扫码登录弹窗、停用/改名/删除
-        await page.eval(`document.querySelector('#nav [data-tab="qoder"]').click()`);
-        await waitForTab('qoder');
+        // 签到中心：通用提供方页签 + Qoder 提供方空态、添加 PAT 弹窗校验与脱敏渲染、扫码登录弹窗、停用/改名/删除
+        await page.eval(`document.querySelector('#nav [data-tab="checkin"]').click()`);
+        await waitForTab('checkin');
         await settle(900);
+        const checkinHub = await page.eval(`({
+          hub: Boolean(document.querySelector('[data-checkin-hub]')),
+          tabs: [...document.querySelectorAll('[data-checkin-provider]')].map((b) => ({ id: b.dataset.checkinProvider, selected: b.getAttribute('aria-selected') })),
+          page: Boolean(document.querySelector('[data-qoder-page]')),
+        })`);
+        check('签到中心提供方页签与 Qoder 提供方挂载', Boolean(checkinHub.hub) && Boolean(checkinHub.page) && checkinHub.tabs.some((t) => t.id === 'qoder' && t.selected === 'true'), JSON.stringify(checkinHub));
         const qoderEmpty = await page.eval(`({
           page: Boolean(document.querySelector('[data-qoder-page]')),
           empty: (document.querySelector('#content')?.innerText || '').includes('还没有 Qoder 账号'),
@@ -596,11 +602,11 @@ async function main() {
         await settle(1200);
         const mobileAccounts = await pageDiag();
         check('移动端账号池无横向溢出', mobileAccounts.scrollW <= mobileAccounts.clientW + 2, `${mobileAccounts.scrollW} > ${mobileAccounts.clientW}`);
-        await page.eval(`document.querySelector('#nav [data-tab="qoder"]')?.click()`);
-        await waitForTab('qoder');
+        await page.eval(`document.querySelector('#nav [data-tab="checkin"]')?.click()`);
+        await waitForTab('checkin');
         await settle(1000);
         const mobileQoder = await pageDiag();
-        check('移动端 Qoder 签到页无横向溢出', mobileQoder.tab === 'qoder' && mobileQoder.scrollW <= mobileQoder.clientW + 2, `${mobileQoder.scrollW} > ${mobileQoder.clientW}`);
+        check('移动端 Qoder 签到页无横向溢出', mobileQoder.tab === 'checkin' && mobileQoder.scrollW <= mobileQoder.clientW + 2, `${mobileQoder.scrollW} > ${mobileQoder.clientW}`);
 
         check('渲染过程中无控制台错误或未捕获异常', page.errors.length === 0, page.errors.slice(0, 5).join(' | '));
       }

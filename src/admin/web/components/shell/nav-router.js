@@ -3,7 +3,8 @@ import { $$, titles } from '../../core/shared.js';
 
 export function tabFromHash() {
   const raw = String(location.hash || '').replace(/^#\/?/, '').split(/[?&]/)[0].replace(/\/+$/, '');
-  return Object.prototype.hasOwnProperty.call(titles, raw) ? raw : '';
+  const aliased = raw === 'qoder' ? 'checkin' : raw;
+  return Object.prototype.hasOwnProperty.call(titles, aliased) ? aliased : '';
 }
 
 export function syncRoute(tab) {

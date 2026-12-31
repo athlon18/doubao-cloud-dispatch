@@ -6,7 +6,7 @@ import { createAdminStore, generateAdminToken, generateApiKey } from './store.mj
 import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
 import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry, getRiskOverview, saveRiskPolicy, clearRiskBlocks } from '../cloud/failover.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
-import { createQoderService } from '../qoder/index.mjs';
+import { createCheckinHub } from '../checkin/hub.mjs';
 
 const PACKAGE = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
@@ -44,6 +44,8 @@ Usage:
   dcd qoder remove|enable|disable <name>
   dcd qoder run [--account <name>] [--dry-run]
   dcd qoder logs
+  dcd checkin list                  list registered checkin providers
+  dcd checkin <provider> <action>   run a provider action (e.g. dcd checkin qoder status)
 
 Existing commands:
   dcd ask <prompt> | devices | sessions
@@ -604,66 +606,23 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
     throw new ArgError(`unknown risk action: ${action}`);
   }
 
-  if (cmd === 'qoder') {
-    const action = sub || 'status';
+  if (cmd === 'checkin' || cmd === 'qoder') {
     const quiet = { info() {}, warn() {}, error() {} };
-    const service = createQoderService({ configDir: store.configDir, logger: quiet });
+    const hub = createCheckinHub({ configDir: store.configDir, logger: quiet });
     try {
-      if (action === 'status') {
-        const view = service.statusView();
-        if (flags.json) {
-          stdout(JSON.stringify(view, null, 2));
-        } else {
-          stdout(`Qoder 签到 ${view.today} (${view.timezone})  cron=${view.cron}  running=${view.running ? 'yes' : 'no'}`);
-          if (!view.accounts.length) stdout('  (尚无账号，使用 dcd qoder add 添加 PAT，或在管理后台扫码登录)');
-          for (const a of view.accounts) {
-            const st = a.state || {};
-            const flagsText = [a.disabled ? 'disabled' : 'enabled', a.today_done ? 'today:done' : 'today:pending'].join(' ');
-            stdout(`  ${a.name}  ${a.realm}  ${a.mode_name} [${flagsText}]  last=${st.last_status || '-'}  ${st.last_message || ''}`);
-          }
-        }
+      if (cmd === 'checkin' && (!sub || sub === 'list')) {
+        for (const p of hub.list()) stdout(`${p.id}\t${p.title}\t${p.description}`);
         return 0;
       }
-      if (action === 'add') {
-        const name = flags.name && flags.name !== true ? String(flags.name) : '';
-        const pat = flags.pat && flags.pat !== true ? String(flags.pat) : '';
-        const token = flags.token && flags.token !== true ? String(flags.token) : '';
-        const refreshToken = flags['refresh-token'] && flags['refresh-token'] !== true ? String(flags['refresh-token'])
-          : (flags.refresh_token && flags.refresh_token !== true ? String(flags.refresh_token) : '');
-        const realm = flags.realm && flags.realm !== true ? String(flags.realm) : 'cn';
-        const res = service.addAccount({ name, pat, token, refresh_token: refreshToken, realm });
-        stdout(`${res.message}: ${res.name}`);
-        return 0;
-      }
-      if (['remove', 'delete', 'enable', 'disable', 'rename'].includes(action)) {
-        const name = positional[2] || '';
-        if (!name) throw new ArgError(`qoder ${action} requires <name>`);
-        if (action === 'remove' || action === 'delete') service.deleteAccount(name);
-        else if (action === 'enable') service.toggleAccount(name, false);
-        else if (action === 'disable') service.toggleAccount(name, true);
-        else {
-          const newName = positional[3] || (flags['new-name'] && flags['new-name'] !== true ? String(flags['new-name']) : '');
-          if (!newName) throw new ArgError('qoder rename requires <name> <new-name>');
-          service.renameAccount(name, newName);
-        }
-        stdout(`qoder ${action} ok: ${name}`);
-        return 0;
-      }
-      if (action === 'run') {
-        const account = flags.account && flags.account !== true ? String(flags.account) : '';
-        const res = await service.runNow({ account, force: flags.force === true, dryRun: flags['dry-run'] === true, wait: true });
-        for (const r of res.results || []) {
-          stdout(`${r.account}\t${r.status}\t${r.credits > 0 ? `+${r.credits} ` : ''}${r.message}${r.quota ? ` | ${r.quota}` : ''}`);
-        }
-        return 0;
-      }
-      if (action === 'logs') {
-        stdout(String(service.logs() || '暂无日志'));
-        return 0;
-      }
-      throw new ArgError(`unknown qoder action: ${action}`);
+      const providerId = cmd === 'qoder' ? 'qoder' : sub;
+      const entry = hub.get(providerId);
+      if (!entry) throw new ArgError(`unknown checkin provider: ${providerId}`);
+      if (!entry.cli?.run) throw new ArgError(`checkin provider has no cli: ${providerId}`);
+      const cliPositional = cmd === 'qoder' ? positional : [providerId, ...positional.slice(2)];
+      const action = cliPositional[1] || 'status';
+      return await entry.cli.run({ service: entry.service, action, flags, positional: cliPositional, stdout, ArgError });
     } finally {
-      service.close();
+      hub.close();
     }
   }
 
@@ -672,7 +631,7 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
 }
 
 export function isAdminCliCommand(cmd) {
-  return ['setup', 'doctor', 'accounts', 'account', 'keys', 'key', 'config', 'admin', 'cooldown', 'cooldowns', 'risk', 'qoder', 'help'].includes(cmd);
+  return ['setup', 'doctor', 'accounts', 'account', 'keys', 'key', 'config', 'admin', 'cooldown', 'cooldowns', 'risk', 'qoder', 'checkin', 'help'].includes(cmd);
 }
 
 export { HELP as ADMIN_CLI_HELP };
