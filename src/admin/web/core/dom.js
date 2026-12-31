@@ -7,6 +7,7 @@ export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel
 
 export function toast(msg, err = false) {
   const el = document.createElement('div');
+  el.setAttribute('role', err ? 'alert' : 'status');
   if (err) el.className = 'err';
   el.innerHTML = icon(err ? 'close' : 'check', 'sm') + '<span>' + esc(msg) + '</span>';
   $('#toast').appendChild(el);
