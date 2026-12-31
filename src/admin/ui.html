@@ -67,6 +67,10 @@ code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .side-card .row{gap:7px}
 .side-card .label{font-size:11px;color:var(--sidebar-muted)}
 .side-card .value{font-size:12.5px;color:#e2e8f0;margin-top:3px;word-break:break-all}
+.side-card .release{margin-top:5px;padding-top:5px;border-top:1px solid rgba(255,255,255,.07);font-size:11px;color:#94a3b8;line-height:1.45;word-break:break-word}
+.side-card .release.ok{color:#6ee7b7}
+.side-card .release.warn{color:#fbbf24}
+.side-card .release.err{color:#fca5a5}
 .dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.15)}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 30px;background:rgba(244,246,251,.86);backdrop-filter:blur(12px);border-bottom:1px solid rgba(228,231,236,.8)}
@@ -495,6 +499,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
     <div class="side-card">
       <div class="row"><span class="dot"></span><span style="font-size:12px;color:#e2e8f0;font-weight:600">服务运行中</span></div>
       <div class="value" id="sideVersion">—</div>
+      <div class="release" id="sideReleaseVersion">最新版本检查中…</div>
     </div>
   </aside>
   <main class="main">
@@ -742,6 +747,63 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
   function fmtTime(iso) { if (!iso) return '—'; const d = new Date(iso); if (Number.isNaN(d.getTime())) return '—'; return d.toLocaleString('zh-CN', { hour12:false }); }
   function fmtInt(v) { const n = Math.round(Number(v) || 0); return n.toLocaleString('zh-CN'); }
   function fmtDuration(ms) { const n = Number(ms); if (!Number.isFinite(n) || n <= 0) return '—'; if (n < 1000) return n + ' ms'; if (n < 60000) return (n/1000).toFixed(1) + ' s'; return Math.floor(n/60000) + ' 分 ' + Math.round((n%60000)/1000) + ' 秒'; }
+  function releaseStatusInfo(rv, currentVersion) {
+    const cur = String(rv?.currentVersion || currentVersion || '').replace(/^v/i, '');
+    const latest = String(rv?.latestVersion || '').replace(/^v/i, '');
+    if (!latest) {
+      if (rv?.error) return { cls: 'err', latestText: '最新版本获取失败', detail: rv.error, alert: '' };
+      return { cls: '', latestText: '最新版本检查中…', detail: '', alert: '' };
+    }
+    if (rv.status === 'update_available' || rv.updateAvailable === true) {
+      const link = rv.releaseUrl ? `<a href="${esc(rv.releaseUrl)}" target="_blank" rel="noopener noreferrer" style="margin-left:6px;text-decoration:underline">查看 Release</a>` : '';
+      return {
+        cls: 'warn', latestText: `最新 v${latest} · 未升级`, detail: rv.error || '',
+        alert: `网关有新版本：当前 v${esc(cur)} → 最新 v${esc(latest)}，尚未升级。${link}`,
+      };
+    }
+    const ahead = rv.ahead === true;
+    return {
+      cls: 'ok', latestText: `最新 v${latest} · 已是最新${ahead ? '（当前高于公开版）' : ''}`,
+      detail: rv.error || '', alert: '',
+    };
+  }
+  function paintReleaseVersion(ov, rv) {
+    const cur = String(ov?.version || rv?.currentVersion || '').replace(/^v/i, '');
+    const info = releaseStatusInfo(rv, cur);
+    const sideVersion = $('#sideVersion');
+    if (sideVersion) sideVersion.textContent = '当前 v' + cur + ' · 已运行 ' + fmtDuration((ov?.uptimeSec || 0) * 1000);
+    const sideRelease = $('#sideReleaseVersion');
+    if (sideRelease) {
+      sideRelease.textContent = info.latestText;
+      sideRelease.className = 'release ' + info.cls;
+      if (info.detail) sideRelease.title = info.detail; else sideRelease.removeAttribute('title');
+    }
+    const hint = $('#versionHint');
+    if (hint) hint.textContent = `当前 v${cur} · ${info.latestText}`;
+    const badge = $('#versionBadge');
+    if (badge) {
+      badge.className = 'badge ' + (info.cls === 'warn' ? 'warn' : (info.cls === 'ok' ? 'ok' : ''));
+      badge.textContent = info.cls === 'warn' ? '未升级' : (info.cls === 'ok' ? '已是最新' : '待检查');
+    }
+    const alertBox = $('#releaseAlert');
+    if (alertBox) alertBox.innerHTML = info.alert ? `<div class="alert warn" style="margin-bottom:14px">${info.alert}</div>` : '';
+  }
+  async function refreshReleaseVersion(ov) {
+    try {
+      const r = await api('/release-version');
+      if (r?.releaseVersion) {
+        if (state.overview && state.overview === ov) state.overview.releaseVersion = r.releaseVersion;
+        paintReleaseVersion(ov, r.releaseVersion);
+      }
+    } catch (err) {
+      const sideRelease = $('#sideReleaseVersion');
+      if (sideRelease && !String(sideRelease.textContent || '').includes('失败')) {
+        sideRelease.textContent = '最新版本获取失败';
+        sideRelease.className = 'release err';
+        sideRelease.title = String(err?.message || err || '');
+      }
+    }
+  }
   function isManualCooldown(x) { return x?.requiresManualVerification === true; }
   function cooldownSummary(x) { return isManualCooldown(x) ? ('需人工验证' + (x.subtype ? ' · ' + x.subtype : '')) : ('冷却 ' + fmtDuration(x.remainingMs)); }
   function toast(msg, err = false) {
@@ -848,7 +910,6 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
 
   async function renderOverview(c) {
     const ov = await api('/overview'); state.overview = ov;
-    $('#sideVersion').textContent = 'v' + ov.version + ' · 已运行 ' + fmtDuration(ov.uptimeSec * 1000);
     const base = location.origin + '/v1';
     const gw = ov.gateway || {};
     const pool = ov.accountSummary || {};
@@ -863,6 +924,7 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
       ? '<div class="alert danger" style="margin-bottom:14px">账号池当前全部不可用：' + esc(pool.total || ov.counts.accounts) + ' 个账号没有可用通道，请立即检查「账号池」与「风控中心」。</div>'
       : ((cooling || manual || blockedRoutes) ? '<div class="alert warn" style="margin-bottom:14px">账号池有异常：可用 ' + esc(usable) + ' / ' + esc(pool.total || ov.counts.accounts) + '，冷却 ' + esc(cooling) + '，验证挂起 ' + esc(manual) + '，线路冷却 ' + esc(blockedRoutes) + '。</div>' : '');
     c.innerHTML = `
+      <div id="releaseAlert"></div>
       ${poolAlert}
       <div class="grid stats">
         <div class="card stat-card">
@@ -878,8 +940,8 @@ dialog::backdrop{background:rgba(15,23,42,.48);backdrop-filter:blur(3px)}
           <div><div class="value text">${esc(gw.defaultModel || '目录第一项')}</div><div class="hint">profile: ${esc(gw.profile || 'auto')}</div></div>
         </div>
         <div class="card stat-card">
-          <div class="stat-top"><span class="label">运行时长</span><span class="stat-icon slate">${icon('clock')}</span></div>
-          <div><div class="value" style="font-size:20px">${esc(fmtDuration(ov.uptimeSec * 1000))}</div><div class="hint">版本 v${esc(ov.version)}</div></div>
+          <div class="stat-top"><span class="label">运行时长 · 版本</span><span class="stat-icon slate">${icon('clock')}</span></div>
+          <div><div class="value" style="font-size:20px">${esc(fmtDuration(ov.uptimeSec * 1000))}</div><div class="hint" id="versionHint">当前 v${esc(ov.version)} · 最新版本检查中…</div><div style="margin-top:6px"><span class="badge" id="versionBadge">待检查</span></div></div>
         </div>
       </div>
       <div class="grid two-col" style="margin-top:16px">
@@ -903,6 +965,8 @@ dcd doctor</div>
           <div class="row" style="margin-top:12px"><button class="btn sm" data-copy="dcd setup">${icon('copy', 'sm')}复制 setup</button><button class="btn sm" data-copy="dcd doctor">${icon('copy', 'sm')}复制 doctor</button></div>
         </div>
       </div>`;
+    paintReleaseVersion(ov, ov.releaseVersion);
+    refreshReleaseVersion(ov).catch(() => {});
   }
 
   function statLine(stats) {

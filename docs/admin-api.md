@@ -42,6 +42,11 @@
 - `POST /api/admin/version-monitor/check`：立即执行一次版本巡检并把状态原子写入 `version-monitor.json`。
 - `POST /api/client/version/report`：客户端公开版本上报，严格白名单，只接收 `surface` 与公开版本字段，拒绝 Cookie/Token/device_id/fp/iid 及未知字段。
 
+网关版本状态接口：
+
+- `GET /api/admin/release-version`：返回当前运行版本与 GitHub 最新 Release 的对比结果（`currentVersion` / `latestVersion` / `updateAvailable` / `status` / `ahead` / `releaseUrl` / `checkedAt` / `stale` / `error?`），结果缓存 1 小时；`?force=1` 强制刷新。GitHub 不可用时返回 `status: "unknown"`，不阻塞管理后台。
+- `GET /api/admin/overview` 的 `releaseVersion` 字段同步返回最近一次检查结果（只读缓存，不触发网络请求）；概览页侧边栏和「版本」卡片显示「当前 / 最新 / 已是最新或未升级」。
+
 ## CLI
 
 安装为全局命令后可直接使用 `dcd`，开发环境可用 `node bin/dcd.mjs`。所有管理命令默认使用 `~/.config/doubao-cloud-dispatch`，可用 `DCD_CONFIG_DIR` 覆盖。
