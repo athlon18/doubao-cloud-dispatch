@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 基础设施 | `src/admin/web/core/` | DOM/API 封装、状态、格式化、图标、主题、元数据缓存、统一弹窗、哈希路由、导航；`main.js` 只做入口装配（壳图标、导航、页面路由与命令清单） |
 | UI 基础组件 | `src/admin/web/components/ui/` | 无状态展示组件：`Card` / `Alert` / `Badge` / `Table` / `EmptyState` / `SummaryPill` / `Field` / `TextInput` / `NumberInput` / `TextareaInput` / `SwitchRow` / `SegmentedControl` / `CheckboxGroup` / `FormSection` / `FormActions` |
-| 功能组件 | `src/admin/web/components/<domain>/` | 有状态 / 业务组件：应用壳（`shell/auth-panel.js` 登录会话面板、`shell/theme-menu.js` 主题菜单、`shell/nav-router.js` 哈希页签解析/history 同步/侧栏高亮；主题菜单支持方向键/Home/End 导航与关闭焦点归还）、配置字段渲染器/表单控制器/备用模型编辑器/摘要卡/CLI 预览卡、风控策略表单/表格/分页事件表、账号池摘要/额度区块/账号卡/批量动作/手动 Cookie 表单/用量展示区、快速测试表单与结果面板、版本中心面板、登录画布/登录弹窗/短信状态机；通用模型选择器、命令面板也在 `components/` 下 |
+| 功能组件 | `src/admin/web/components/<domain>/` | 有状态 / 业务组件：应用壳（`shell/auth-panel.js` 登录会话面板、`shell/theme-menu.js` 主题菜单、`shell/nav-router.js` 哈希页签解析/history 同步/侧栏高亮；主题菜单支持方向键/Home/End 导航与关闭焦点归还；`shell/sidebar-drawer.js` 负责移动端侧栏抽屉遮罩、外部点击/Escape 关闭与焦点归还）、配置字段渲染器/表单控制器/备用模型编辑器/摘要卡/CLI 预览卡、风控策略表单/表格/分页事件表、账号池摘要/额度区块/账号卡/批量动作/手动 Cookie 表单/用量展示区、快速测试表单与结果面板、版本中心面板、登录画布/登录弹窗/短信状态机；通用模型选择器、命令面板也在 `components/` 下 |
 | 页面编排 | `src/admin/web/pages/` | 只负责取数（`/api/admin/meta`、业务接口）、拼装布局、挂载组件与页面级事件，不重复写字段/卡片/表格结构 |
 | 功能面板 | `src/admin/web/panels/` | 版本中心面板导出 `mountDesktopVersionPanels(host)` / `mountVersionMonitorPanel(host)`，由页面显式 `await` 挂载，禁止 IIFE + `MutationObserver` 监听 `#content` |
 | 弹窗流程 | `src/admin/web/dialogs/` | 扫码登录、账号编辑、账号用量等独立弹窗流程，统一使用 `core/dialog.js` 的确认/输入弹窗；扫码弹窗的画布与手机号登录状态机已拆为 `components/login/` 组件 |

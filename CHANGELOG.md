@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-01
+
+- **移动端侧栏抽屉与命令面板 ARIA 收口（0.12.0）**：新增 `components/shell/sidebar-drawer.js`（`setupSidebarDrawer()`）统一移动端侧栏抽屉：动态遮罩 `.sidebar-backdrop`、点击遮罩/侧栏外部关闭、`Escape` 关闭并把焦点归还菜单按钮、窗口恢复桌面宽度自动关闭，菜单按钮同步维护 `aria-controls="side"` / `aria-expanded` / `aria-label`（打开/关闭菜单）；`main.js` 导航点击改走 `drawer.close()`；命令面板触发按钮补 `aria-controls="commandDialog"` / 初始 `aria-expanded="false"`，关闭时清理搜索框 `aria-activedescendant`；新增静态回归测试，版本从 `0.11.0` 升至 `0.12.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.11.0] - 2027-01-01
 
 - **主题菜单键盘导航与静态弹窗可访问性语义补齐（0.11.0）**：顶栏主题菜单支持触发按钮 `ArrowDown` / `ArrowUp` 展开并聚焦首项/末项，菜单内 `ArrowDown` / `ArrowUp` / `Home` / `End` 循环移动选项、`Escape` / `Tab` 关闭并归还焦点到触发按钮，`Enter`/`Space` 仍走原生按钮选中；触发按钮补 `aria-controls="themeMenu"`；扫码、Cookie、账号编辑、账号用量弹窗补 `aria-modal="true"`，登录方式/登录端/账号 profile 分段控件补初始 `aria-selected` / `aria-checked`；新增静态回归测试，版本从 `0.10.0` 升至 `0.11.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。

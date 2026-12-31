@@ -15,6 +15,7 @@ import { createAuthPanel } from './components/shell/auth-panel.js';
 import { setupThemeMenu } from './components/shell/theme-menu.js';
 import { tabFromHash, syncRoute, syncNavActive } from './components/shell/nav-router.js';
 import { closeComboboxes } from './components/combobox.js';
+import { setupSidebarDrawer } from './components/shell/sidebar-drawer.js';
 import { renderSkeleton } from './core/skeleton.js';
 import { initCommandPalette } from './components/command-palette.js';
 import { stopQrPolling } from './dialogs/qr.js';
@@ -117,13 +118,13 @@ function initShell() {
   initCommandPalette({ getCommands: buildCommands });
   auth.bind();
   $('#refreshBtn').addEventListener('click', () => loadTab(state.tab, true));
-  $('#menuBtn').addEventListener('click', () => $('#side').classList.toggle('open'));
+  const drawer = setupSidebarDrawer();
   $('#nav').addEventListener('click', (e) => {
     const link = e.target.closest('a[data-tab]');
     if (!link) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
-    $('#side').classList.remove('open');
+    drawer.close();
     loadTab(link.dataset.tab);
   });
   document.addEventListener('click', (e) => {

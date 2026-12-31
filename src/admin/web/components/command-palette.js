@@ -86,6 +86,7 @@ export function initCommandPalette({ getCommands }) {
   function close() {
     if (dialog.open) dialog.close();
     setOpenState(false);
+    input.removeAttribute('aria-activedescendant');
   }
 
   function run(index) {
