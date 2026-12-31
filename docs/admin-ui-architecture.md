@@ -11,7 +11,7 @@
 | 功能组件 | `src/admin/web/components/<domain>/` | 有状态 / 业务组件：配置表单、备用模型编辑器、配置摘要卡、CLI 预览卡、风控策略表单、账号池面板/批量工具栏/手动 Cookie 表单/用量展示区、快速测试表单与结果面板；通用账号卡、模型选择器、命令面板也在 `components/` 下 |
 | 页面编排 | `src/admin/web/pages/` | 只负责取数（`/api/admin/meta`、业务接口）、拼装布局、挂载组件与页面级事件，不重复写字段/卡片/表格结构 |
 | 功能面板 | `src/admin/web/panels/` | 版本中心面板导出 `mountDesktopVersionPanels(host)` / `mountVersionMonitorPanel(host)`，由页面显式 `await` 挂载，禁止 IIFE + `MutationObserver` 监听 `#content` |
-| 弹窗流程 | `src/admin/web/dialogs/` | 扫码登录、账号编辑、账号用量等独立弹窗流程，统一使用 `core/dialog.js` 的确认/输入弹窗 |
+| 弹窗流程 | `src/admin/web/dialogs/` | 扫码登录、账号编辑、账号用量等独立弹窗流程，统一使用 `core/dialog.js` 的确认/输入弹窗；扫码弹窗的画布与手机号登录状态机已拆为 `components/login/` 组件 |
 | 样式 | `src/admin/web/styles/` | 设计 token（`theme.css`：浅色/深色变量）、布局、基础组件、表格、弹窗、主题覆盖 |
 
 ## 组件约定
@@ -41,7 +41,7 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 
 `pages/versions.js` 渲染宿主 `<div data-version-center>` 后依次 `await mountDesktopVersionPanels(host)`、`await mountVersionMonitorPanel(host)`：
 
-- `panels/desktop-adapters-ui.js` 导出 `mountDesktopVersionPanels(host)`，挂载适配器矩阵、当前版本与画像包面板；删除/灰度操作直接调用 `core/dialog.js`，不再依赖 `window.__dcdConfirm/__dcdPrompt`。
+- `panels/desktop-adapters-ui.js` 只导出 `mountDesktopVersionPanels(host)` 做拉取与挂载编排；三个面板组件在 `components/version-center/`：`desktop-adapters-panel.js`（适配器矩阵）、`client-versions-panel.js`（跨端版本态势）、`client-packs-panel.js` + `client-pack-view.js` + `client-pack-form.js`（画像包控制/纯展示/表单预填与收集）。删除/灰度操作直接调用 `core/dialog.js`，不再依赖 `window.__dcdConfirm/__dcdPrompt`。
 - `panels/version-monitor-ui.js` 导出 `mountVersionMonitorPanel(host)`，挂载版本巡检卡片与「立即检查」。
 - 不再使用 `MutationObserver` 轮询 `#content`，页面卸载或重复进入时不会重复挂载。
 
@@ -54,7 +54,8 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 - 版本中心：`panels/desktop-adapters-ui.js` 与 `panels/version-monitor-ui.js` 显式 `mount*`，由 `pages/versions.js` 挂载。
 - 账号池：`components/account-card.js`（单卡/路由概览/汇总/批量栏）、`components/accounts/accounts-panel.js`（页面骨架/工具栏/空态）、`components/accounts/manual-cookie-form.js`（手动 Cookie 导入有状态表单）、`components/accounts/usage-sections.js`（用量弹窗额度/签到/Token 纯展示区）；`pages/accounts.js` 只保留筛选/选择状态与账号动作编排，`dialogs/account-usage.js` 只保留取数与开关弹窗流程。
 - 快速测试：`components/test/test-form.js`（协议/模型/上下文窗口表单与上下文档位同步、忙碌态）、`components/test/test-result.js`（元信息徽标、错误/SSE 增量渲染、原始响应、复制/清空）；`pages/test.js` 只编排请求与 SSE 读取。
-- 扫码/手机号登录弹窗仍是单一流程模块 `dialogs/qr.js`（二维码画布绘制、轮询与短信验证码状态机强耦合，后续若继续拆应按「画布/步骤视图 + 会话状态机」边界处理）；它不阻塞现有功能与构建，新增功能时应优先复用 `components/ui/`。
+- 版本中心面板：`panels/desktop-adapters-ui.js` 只保留 `mountDesktopVersionPanels(host)` 拉取与挂载编排；`components/version-center/desktop-adapters-panel.js`、`client-versions-panel.js`、`client-packs-panel.js`（控制）、`client-pack-view.js`（纯渲染）、`client-pack-form.js`（表单预填/收集）分别承担展示与交互。
+- 扫码/手机号登录弹窗：`dialogs/qr.js` 只保留扫码会话轮询、自动刷新与弹窗编排；二维码画布重绘拆到 `components/login/qr-canvas.js`，手机号验证码发送/冷却/验证/确认状态机拆到 `components/login/sms-login.js` 的 `createSmsLogin()` 有状态组件。
 
 ## 验证方式
 
