@@ -631,6 +631,17 @@ export function getClientProfileCatalog({ env = process.env, nowMs = Date.now(),
     const packs = packsForSurface(registry, name);
     const resolved = resolveFromRegistry(registry, activeState, { surface: name });
     const activePack = resolved.ok ? resolved.pack : null;
+    const historyIds = Array.isArray(activeState.history[name]) ? activeState.history[name] : [];
+    const rollbackHistory = historyIds.slice().reverse().map((id) => {
+      const hp = registry.map.get(id);
+      return {
+        id,
+        appVersion: hp?.appVersion || (id.includes('@') ? id.split('@').slice(1).join('@') : ''),
+        state: hp?.state || 'missing',
+        source: hp?.source || 'missing',
+        fingerprintId: hp?.fingerprint?.id || '',
+      };
+    });
     const view = {
       surface: name,
       label: CLIENT_VERSION_LABELS[name] || name,
@@ -639,6 +650,8 @@ export function getClientProfileCatalog({ env = process.env, nowMs = Date.now(),
       activeFingerprint: activePack?.fingerprint || null,
       activeSource: resolved.ok ? resolved.selection.mode : 'none',
       activeRequestedPackId: activeState.active[name] || '',
+      rollbackHistory,
+      activeStateUpdatedAt: activeState.updatedAt || '',
       ...(resolved.ok && resolved.selection.fallbackReason ? { activeFallbackReason: resolved.selection.fallbackReason } : {}),
       ...(canaryConfiguredFor(activeState, name) ? {
         canary: (() => {
@@ -897,9 +910,10 @@ export function deleteClientProfilePack({ env = process.env, packId = '', surfac
   const wasActive = activeState.active[existing.surface] === existing.id;
   if (wasActive) {
     delete activeState.active[existing.surface];
+    // 删除当前生效版本后回落基线，旧回滚栈不再连续，直接清空避免历史列表把落回后的版本再标成“上一版”。
+    activeState.history[existing.surface] = [];
     stateChanged = true;
-  }
-  if (Array.isArray(activeState.history[existing.surface])) {
+  } else if (Array.isArray(activeState.history[existing.surface])) {
     const filtered = activeState.history[existing.surface].filter((id) => id !== existing.id);
     if (filtered.length !== activeState.history[existing.surface].length) {
       activeState.history[existing.surface] = filtered;

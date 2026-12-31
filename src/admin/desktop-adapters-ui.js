@@ -144,41 +144,197 @@
     return null;
   }
 
+  function packSourceBadge(source) {
+    if (source === 'builtin') return '<span class="badge">内置基线</span>';
+    if (source === 'file') return '<span class="badge brand">外部文件</span>';
+    return `<span class="badge">${esc(source || '—')}</span>`;
+  }
+
+  function packRuntimeHtml(p) {
+    const lines = [];
+    if (p.runtimeVersion) lines.push(`<span class="cp-cell-main mono">runtime ${esc(p.runtimeVersion)}</span>`);
+    if (p.signerProfile || p.signerVersion) lines.push(`<span class="${p.runtimeVersion ? 'cp-cell-sub' : 'cp-cell-main'} mono">signer ${esc(p.signerProfile || '—')}${p.signerVersion ? `@${esc(p.signerVersion)}` : ''}</span>`);
+    const tail = [p.chromiumVersion ? `Chromium ${p.chromiumVersion}` : '', p.channel || ''].filter(Boolean).join(' · ');
+    if (tail) lines.push(`<span class="cp-cell-sub mono">${esc(tail)}</span>`);
+    return lines.length ? lines.join('') : '<span class="muted">—</span>';
+  }
+
+  function packProtocolHtml(p) {
+    const proto = p.protocol || {};
+    if (!proto.endpoint && !proto.transport && !proto.profile) return '<span class="muted">—</span>';
+    return `<span class="cp-cell-main mono">${esc(proto.endpoint || '—')}</span><span class="cp-cell-sub mono">${esc([proto.profile, proto.transport, proto.signing].filter(Boolean).join(' · '))}</span>`;
+  }
+
+  function packCapabilitiesHtml(p) {
+    const entries = Object.entries(p.capabilities && typeof p.capabilities === 'object' ? p.capabilities : {});
+    if (!entries.length) return '<span class="muted">—</span>';
+    return `<div class="cp-cap-list">${entries.map(([key, value]) => {
+      let cls = 'cp-cap';
+      let text = key;
+      if (value === true) {
+        text = key;
+      } else if (value === false) {
+        cls += ' off';
+        text = key;
+      } else if (value && typeof value === 'object') {
+        const unsupported = value.supported === false || value.enabled === false;
+        const opts = Array.isArray(value.options)
+          ? value.options.map((x) => (typeof x === 'string' ? x : (x && (x.key || x.id || x.value)) || '')).filter(Boolean)
+          : [];
+        if (unsupported) cls += ' off';
+        text = `${key}${opts.length ? ` · ${opts.join(' / ')}` : ''}`;
+      } else {
+        text = `${key} = ${String(value)}`;
+      }
+      return `<span class="${cls}" title="${esc(text)}">${esc(text)}</span>`;
+    }).join('')}</div>`;
+  }
+
+  function packDetailRowHtml(p, colSpan = 8) {
+    const fp = p.fingerprint || {};
+    const proto = p.protocol || {};
+    const kvRow = (k, v) => `<dt>${esc(k)}</dt><dd>${v === '' || v == null ? '<span class="muted">—</span>' : `<span class="mono">${esc(v)}</span>`}</dd>`;
+    const pretty = (obj) => JSON.stringify(obj == null ? {} : obj, null, 2);
+    return `<tr class="cp-detail-row" data-pack-detail="${esc(p.id)}" hidden>
+      <td colspan="${colSpan}">
+        <div class="cp-detail-panel">
+          <div class="cp-detail-head">
+            <div><b class="mono">${esc(p.id)}</b> <span class="muted small">${esc(p.label || '')}</span></div>
+            <div class="cp-detail-tags">${packStateBadge(p.state)}${packSourceBadge(p.source)}${p.stateReason ? `<span class="badge warn">${esc(p.stateReason)}</span>` : ''}</div>
+          </div>
+          <div class="cp-detail-grid">
+            <section><h4>版本与文件</h4><dl class="cp-kv">
+              ${kvRow('appVersion', p.appVersion)}
+              ${kvRow('build', p.build)}
+              ${kvRow('versionCode', p.versionCode)}
+              ${kvRow('packageName', p.packageName)}
+              ${kvRow('runtimeVersion', p.runtimeVersion)}
+              ${kvRow('chromiumVersion', p.chromiumVersion)}
+              ${kvRow('channel', p.channel)}
+              ${kvRow('sourceRef', p.sourceRef)}
+            </dl></section>
+            <section><h4>协议与签名</h4><dl class="cp-kv">
+              ${kvRow('signerProfile', p.signerProfile)}
+              ${kvRow('signerVersion', p.signerVersion)}
+              ${kvRow('protocol.profile', proto.profile)}
+              ${kvRow('protocol.endpoint', proto.endpoint)}
+              ${kvRow('protocol.transport', proto.transport)}
+              ${kvRow('protocol.signing', proto.signing)}
+            </dl></section>
+            <section><h4>校验信息</h4><dl class="cp-kv">
+              ${kvRow('verification', p.verification)}
+              ${kvRow('verifiedAt', p.verifiedAt)}
+              ${kvRow('lastVerifiedVersion', p.lastVerifiedVersion)}
+              ${kvRow('lastVerifiedAt', p.lastVerifiedAt)}
+              ${kvRow('stateReason', p.stateReason)}
+            </dl></section>
+            <section><h4>公开指纹</h4><dl class="cp-kv">
+              ${kvRow('fingerprint', p.fingerprintId || fp.id || '')}
+              ${kvRow('algorithm', fp.algorithm || '')}
+            </dl></section>
+          </div>
+          <div class="cp-detail-json">
+            <section><h4>capabilities</h4><pre class="cp-pre">${esc(pretty(p.capabilities))}</pre></section>
+            <section><h4>requires</h4><pre class="cp-pre">${esc(pretty(p.requires))}</pre></section>
+          </div>
+          <details class="cp-detail-fold">
+            <summary>userAgent · 指纹组件 · 完整 JSON</summary>
+            <div class="cp-detail-fold-body">
+              <div class="cp-kv-label">userAgent</div>
+              <pre class="cp-pre">${esc(p.userAgent || '—')}</pre>
+              <div class="cp-kv-label">fingerprint.components</div>
+              <pre class="cp-pre">${esc(pretty(fp.components || {}))}</pre>
+              <div class="cp-kv-label">完整 pack JSON</div>
+              <pre class="cp-pre">${esc(pretty(p))}</pre>
+            </div>
+          </details>
+        </div>
+      </td>
+    </tr>`;
+  }
+
   function clientPacksRowsHtml(catalog) {
     const list = Array.isArray(catalog?.surfaces) ? catalog.surfaces : [];
-    if (!list.length) return '<tr><td colspan="6"><div class="empty">暂无客户端画像包目录。</div></td></tr>';
+    if (!list.length) return '<div class="empty">暂无客户端画像包目录。</div>';
     return list.map((s) => {
       const fp = s.activeFingerprint || {};
-      const packs = Array.isArray(s.packs) ? s.packs : [];
-      const packLines = packs.map((p) => {
+      const packs = [...(Array.isArray(s.packs) ? s.packs : [])].sort((a, b) => String(b.appVersion || '').localeCompare(String(a.appVersion || ''), undefined, { numeric: true }));
+      const rows = packs.map((p) => {
+        const isActive = p.id === s.activePackId;
+        const canary = s.canary && s.canary.packId === p.id ? s.canary : null;
         const editable = p.source === 'file';
         const actions = [
-          p.state === 'supported' ? `<button class="btn sm" type="button" data-pack-action="activate" data-pack-id="${esc(p.id)}" data-surface="${esc(s.surface)}">设为当前</button>` : '',
-          p.state === 'supported' ? `<button class="btn sm" type="button" data-pack-action="canary" data-pack-id="${esc(p.id)}" data-surface="${esc(s.surface)}">灰度</button>` : '',
+          `<button class="btn-link" type="button" data-pack-action="detail" data-pack-id="${esc(p.id)}">查看详情</button>`,
+          (p.state === 'supported' && !isActive) ? `<button class="btn sm soft" type="button" data-pack-action="activate" data-pack-id="${esc(p.id)}" data-surface="${esc(s.surface)}">设为当前</button>` : '',
+          (p.state === 'supported' && !isActive) ? `<button class="btn sm" type="button" data-pack-action="canary" data-pack-id="${esc(p.id)}" data-surface="${esc(s.surface)}">灰度</button>` : '',
           editable ? `<button class="btn sm" type="button" data-pack-action="edit" data-pack-id="${esc(p.id)}">编辑</button>` : '',
-          editable ? `<button class="btn sm" type="button" data-pack-action="delete" data-pack-id="${esc(p.id)}" style="color:#b91c1c">删除</button>` : '',
-        ].filter(Boolean).join(' ');
-        return `<div style="margin:4px 0;padding:4px 0;border-bottom:1px dashed var(--line, #e5e7eb)" data-pack-row="${esc(p.id)}">
-          <span class="mono">${esc(p.id)}</span> ${packStateBadge(p.state)}
-          <span class="help mono">${esc(p.fingerprintId || '')} · ${esc(p.source || '')}${p.stateReason ? ` · ${esc(p.stateReason)}` : ''}</span>
-          <span style="margin-left:6px">${actions}</span>
-        </div>`;
+          editable ? `<button class="btn sm danger" type="button" data-pack-action="delete" data-pack-id="${esc(p.id)}">删除</button>` : '',
+        ].filter(Boolean).join('');
+        return `<tr class="${isActive ? 'cp-row-active' : ''}" data-pack-row="${esc(p.id)}">
+          <td>
+            <div class="cp-ver"><span class="cp-ver-num mono">${esc(p.appVersion)}</span>${isActive ? '<span class="badge brand">当前</span>' : ''}${canary ? `<span class="badge">灰度 ${esc(canary.percent)}%</span>` : ''}</div>
+            <div class="cp-cell-sub">${esc(p.label || p.id)}</div>
+          </td>
+          <td>${packStateBadge(p.state)}${p.stateReason ? `<div class="cp-cell-sub">${esc(p.stateReason)}</div>` : ''}</td>
+          <td>${packSourceBadge(p.source)}</td>
+          <td>${packRuntimeHtml(p)}</td>
+          <td>${packProtocolHtml(p)}</td>
+          <td>${packCapabilitiesHtml(p)}</td>
+          <td><span class="mono cp-fp">${esc(p.fingerprintId || (p.fingerprint && p.fingerprint.id) || '')}</span></td>
+          <td><div class="cp-actions">${actions}</div></td>
+        </tr>${packDetailRowHtml(p)}`;
       }).join('');
+
       const selectionNote = s.activeSource === 'fallback'
-        ? `<div class="help" style="color:#b45309">active 指针 ${esc(s.activeRequestedPackId || '—')} 不可用（${esc(s.activeFallbackReason || 'fallback')}），已回退到 ${esc(s.activePackId || '—')}</div>`
-        : (s.activeSource === 'active' ? '<div class="help">来源：active.json 指针</div>' : '<div class="help">来源：内置基线（未设置 active 指针）</div>');
+        ? `<span class="cp-note cp-note-warn">active 指针 ${esc(s.activeRequestedPackId || '—')} 不可用（${esc(s.activeFallbackReason || 'fallback')}），已回退到 ${esc(s.activePackId || '—')}</span>`
+        : (s.activeSource === 'active'
+          ? '<span class="cp-note">当前来源：active.json 指针</span>'
+          : '<span class="cp-note">当前来源：内置基线（未设置 active 指针）</span>');
       const canaryNote = s.canary
-        ? `<div class="help" style="color:#0369a1">灰度：${esc(s.canary.packId)} ${esc(s.canary.percent)}%${s.canary.eligible ? '' : '（目标不可用，自动忽略）'}</div>`
+        ? `<span class="cp-note cp-note-info">灰度：${esc(s.canary.packId)} · ${esc(s.canary.percent)}%${s.canary.eligible ? '' : '（目标不可用，自动忽略）'}</span>`
         : '';
-      return `<tr>
-        <td><b>${esc(s.label || s.surface)}</b><div class="help mono">${esc(s.surface)}</div>
-          <div style="margin-top:6px"><button class="btn sm" type="button" data-pack-add="1" data-surface="${esc(s.surface)}">新增版本</button>
-          <button class="btn sm" type="button" data-pack-action="rollback" data-surface="${esc(s.surface)}">回滚</button></div></td>
-        <td><span class="mono">${esc(s.activePackId || '—')}</span>${selectionNote}${canaryNote}</td>
-        <td><span class="mono">${esc(fp.id || '—')}</span><div class="help mono">${esc(fp.algorithm || '')}</div></td>
-        <td>${packLines || '—'}</td>
-        <td>${esc(formatCapabilities((packs.find((p) => p.id === s.activePackId) || {}).capabilities))}</td>
-      </tr>`;
+
+      const hist = Array.isArray(s.rollbackHistory) ? s.rollbackHistory : [];
+      const historyHtml = hist.length
+        ? hist.slice(0, 10).map((h, i) => {
+          const found = packs.find((p) => p.id === h.id);
+          const prefix = i === 0 ? '上一版' : `#${i + 1}`;
+          const label = `${prefix} · ${h.id}${h.state ? ` · ${h.state}` : ''}`;
+          return found
+            ? `<button class="cp-chip cp-chip-btn" type="button" data-pack-action="focus" data-pack-id="${esc(h.id)}" title="展开该历史版本详情">${esc(label)}</button>`
+            : `<span class="cp-chip cp-chip-missing">${esc(label)}${h.state === 'missing' ? '（文件已删除）' : ''}</span>`;
+        }).join('')
+        : '<span class="cp-note">暂无切换记录</span>';
+
+      return `<section class="cp-surface" data-pack-surface="${esc(s.surface)}">
+        <div class="cp-surface-head">
+          <div class="cp-surface-title">
+            <span class="cp-surface-badge">${esc(s.platform || s.surface)}</span>
+            <div>
+              <div class="cp-surface-name">${esc(s.label || s.surface)}<span class="cp-surface-code mono">${esc(s.surface)}</span></div>
+              <div class="cp-surface-meta">
+                <span>当前 <b class="mono">${esc(s.activePackId || '—')}</b></span>
+                <span>·</span>
+                <span>指纹 <b class="mono">${esc(fp.id || '—')}</b></span>
+                <span>·</span>
+                <span>${packs.length} 个版本</span>
+              </div>
+            </div>
+          </div>
+          <div class="cp-surface-actions">
+            <button class="btn sm soft" type="button" data-pack-add="1" data-surface="${esc(s.surface)}">＋ 新增版本</button>
+            <button class="btn sm" type="button" data-pack-action="rollback" data-surface="${esc(s.surface)}">回滚上一版</button>
+          </div>
+        </div>
+        <div class="cp-surface-notes">${selectionNote}${canaryNote ? `<span class="cp-note-sep">·</span>${canaryNote}` : ''}</div>
+        <div class="cp-history-row"><span class="cp-note-label">历史回滚栈</span>${historyHtml}</div>
+        <div class="table-wrap cp-table-wrap">
+          <table class="cp-table">
+            <thead><tr><th>版本</th><th>状态</th><th>来源</th><th>运行时 / 签名</th><th>协议</th><th>能力</th><th>指纹</th><th>操作</th></tr></thead>
+            <tbody>${rows || '<tr><td colspan="8"><div class="empty">该端暂无画像包。</div></td></tr>'}</tbody>
+          </table>
+        </div>
+      </section>`;
     }).join('');
   }
 
@@ -187,20 +343,25 @@
       ? catalog.surfaces
       : Object.keys(PACK_SURFACE_LABELS).map((surface) => ({ surface, label: PACK_SURFACE_LABELS[surface] }));
     const surfaceOptions = surfaces.map((s) => `<option value="${esc(s.surface)}">${esc(s.label || PACK_SURFACE_LABELS[s.surface] || s.surface)} (${esc(s.surface)})</option>`).join('');
-    const field = (name, label, attrs = '') => `<label style="display:flex;flex-direction:column;gap:4px;font-size:12px"><span class="help">${esc(label)}</span><input name="${esc(name)}" ${attrs} style="padding:6px 8px;border:1px solid var(--line, #d1d5db);border-radius:6px;background:var(--bg, #fff);color:inherit"></label>`;
+    const field = (name, label, attrs = '') => `<label class="cp-field"><span>${esc(label)}</span><input type="text" name="${esc(name)}" ${attrs}></label>`;
     return `
-      <div data-pack-form-wrap="1" style="display:none;margin-top:14px;padding:12px;border:1px solid var(--line, #d1d5db);border-radius:10px;background:var(--bg-soft, rgba(127,127,127,.04))">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-          <div><b data-pack-form-title="1">新增版本画像</b><div class="help">写入 <span class="mono">config-dir/client-packs/&lt;surface&gt;/&lt;version&gt;.json</span>；仅公开版本元数据，禁止 Cookie / device_id / iid / fp / token 等凭据。</div></div>
+      <div data-pack-form-wrap="1" class="cp-form-panel" hidden>
+        <div class="cp-form-head">
+          <div><b data-pack-form-title="1">新增版本画像</b><div class="cp-form-desc">写入 <span class="mono">config-dir/client-packs/&lt;surface&gt;/&lt;version&gt;.json</span>；仅保存公开版本元数据，禁止 Cookie / device_id / iid / fp / token 等凭据字段。</div></div>
           <button class="btn sm" type="button" data-pack-form-cancel="1">收起</button>
         </div>
-        <form data-pack-form="1">
+        <form data-pack-form="1" class="cp-form">
           <input type="hidden" name="mode" value="create"><input type="hidden" name="originalId" value="">
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px"><span class="help">平台</span><select name="surface" style="padding:6px 8px;border:1px solid var(--line, #d1d5db);border-radius:6px;background:var(--bg, #fff);color:inherit">${surfaceOptions}</select></label>
+          <div class="cp-form-section">基本信息</div>
+          <div class="cp-form-grid">
+            <label class="cp-field"><span>平台</span><select name="surface">${surfaceOptions}</select></label>
             ${field('appVersion', '版本号（如 2.42.13）', 'required placeholder="2.42.13"')}
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px"><span class="help">状态</span><select name="state" style="padding:6px 8px;border:1px solid var(--line, #d1d5db);border-radius:6px;background:var(--bg, #fff);color:inherit"><option value="supported">supported</option><option value="deprecated">deprecated</option><option value="blocked">blocked</option></select></label>
+            <label class="cp-field"><span>状态</span><select name="state"><option value="supported">supported</option><option value="deprecated">deprecated</option><option value="blocked">blocked</option></select></label>
             ${field('label', '显示名')}
+            ${field('stateReason', '状态原因（blocked/deprecated 时填写）')}
+          </div>
+          <div class="cp-form-section">版本与文件</div>
+          <div class="cp-form-grid">
             ${field('build', 'build')}
             ${field('versionCode', 'versionCode')}
             ${field('packageName', 'packageName')}
@@ -209,24 +370,28 @@
             ${field('channel', 'channel')}
             ${field('signerProfile', 'signerProfile')}
             ${field('signerVersion', 'signerVersion')}
+          </div>
+          <div class="cp-form-section">校验信息</div>
+          <div class="cp-form-grid">
             ${field('verification', 'verification（如 live-verified）')}
             ${field('verifiedAt', 'verifiedAt')}
             ${field('lastVerifiedVersion', 'lastVerifiedVersion')}
             ${field('lastVerifiedAt', 'lastVerifiedAt')}
           </div>
-          ${field('stateReason', '状态原因（blocked/deprecated 时说明）')}
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px">
+          <div class="cp-form-section">协议</div>
+          <div class="cp-form-grid">
             ${field('protocol.profile', 'protocol.profile')}
             ${field('protocol.endpoint', 'protocol.endpoint')}
             ${field('protocol.transport', 'protocol.transport')}
             ${field('protocol.signing', 'protocol.signing')}
           </div>
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;margin-top:10px"><span class="help">userAgent</span><textarea name="userAgent" rows="2" style="padding:6px 8px;border:1px solid var(--line, #d1d5db);border-radius:6px;background:var(--bg, #fff);color:inherit"></textarea></label>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px">
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px"><span class="help">capabilities（JSON，如 {"context_length":{"supported":true,"options":["256k","1m"]}}）</span><textarea name="capabilities" rows="5" style="padding:6px 8px;border:1px solid var(--line, #d1d5db);border-radius:6px;font-family:ui-monospace,monospace;background:var(--bg, #fff);color:inherit"></textarea></label>
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px"><span class="help">requires（JSON 依赖约束）</span><textarea name="requires" rows="5" style="padding:6px 8px;border:1px solid var(--line, #d1d5db);border-radius:6px;font-family:ui-monospace,monospace;background:var(--bg, #fff);color:inherit"></textarea></label>
+          <div class="cp-form-section">请求头与能力</div>
+          <label class="cp-field"><span>userAgent</span><textarea name="userAgent" rows="2" class="cp-mono"></textarea></label>
+          <div class="cp-form-grid">
+            <label class="cp-field"><span>capabilities（JSON，如 {"context_length":{"supported":true,"options":["256k","1m"]}}）</span><textarea name="capabilities" rows="6" class="cp-mono"></textarea></label>
+            <label class="cp-field"><span>requires（JSON 依赖约束）</span><textarea name="requires" rows="6" class="cp-mono"></textarea></label>
           </div>
-          <div style="margin-top:12px;display:flex;gap:8px;align-items:center">
+          <div class="cp-form-actions">
             <button class="btn primary" type="submit" data-pack-submit="1">保存</button>
             <button class="btn" type="button" data-pack-form-cancel="1">取消</button>
             <span class="help" data-pack-form-msg="1"></span>
@@ -263,7 +428,7 @@
     wrap.querySelector('[data-pack-form-title]').textContent = mode === 'edit' ? `编辑版本画像：${pack.id}` : '新增版本画像';
     const msg = wrap.querySelector('[data-pack-form-msg]');
     if (msg) msg.textContent = '';
-    wrap.style.display = 'block';
+    wrap.hidden = false;
     if (mode === 'create') {
       form.elements.appVersion.value = '';
       form.elements.label.value = '';
@@ -327,20 +492,31 @@
     const notice = packNotice;
     packNotice = null;
     wrap.innerHTML = `
-      <div class="card-head"><div><h2>客户端画像包（Client Profile Pack）</h2><div class="desc">同一登录端多版本共存：每个 pack 声明版本字段、协议入口、能力（如 <span class="mono">context_length</span> 档位）、依赖与状态，并带公开指纹；配置目录 <span class="mono">client-packs/</span> 热加载，支持新增/编辑/删除外部版本、active 切换、灰度、回滚，无需重启主进程。共 ${esc(summary.total ?? 0)} 个 pack（supported ${esc(summary.supported ?? 0)} / deprecated ${esc(summary.deprecated ?? 0)} / blocked ${esc(summary.blocked ?? 0)}），告警 ${esc(summary.warnings ?? 0)} 条。</div></div>
-        <button class="btn sm" type="button" data-pack-add="1">新增版本</button></div>
-      <div data-pack-msg="1">${notice ? `<div class="alert ${notice.type === 'error' ? 'danger' : ''}" style="${notice.type === 'error' ? '' : 'border:1px solid #86efac;background:#f0fdf4;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px'}">${esc(notice.text)}</div>` : ''}</div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>平台</th><th>当前生效 pack</th><th>指纹</th><th>全部版本（可操作）</th><th>当前能力</th></tr></thead>
-        <tbody>${clientPacksRowsHtml(catalog)}</tbody>
-      </table></div>
+      <div class="card-head cp-head">
+        <div>
+          <h2>客户端画像包</h2>
+          <div class="cp-desc">同一登录端多版本共存，每个版本是一份公开画像包（版本字段、协议入口、能力档位、依赖、状态与指纹）。配置目录 <span class="mono">client-packs/</span> 热加载，可新增/编辑/删除外部版本、设为当前、灰度与回滚，无需重启服务。</div>
+        </div>
+        <div class="cp-head-side">
+          <div class="cp-stats">
+            <span class="cp-stat"><b>${esc(summary.total ?? 0)}</b>版本</span>
+            <span class="cp-stat ok"><b>${esc(summary.supported ?? 0)}</b>可用</span>
+            <span class="cp-stat warn"><b>${esc(summary.deprecated ?? 0)}</b>弃用</span>
+            <span class="cp-stat danger"><b>${esc(summary.blocked ?? 0)}</b>禁用</span>
+            ${summary.warnings ? `<span class="cp-stat warn"><b>${esc(summary.warnings)}</b>告警</span>` : ''}
+          </div>
+          <button class="btn primary sm" type="button" data-pack-add="1">＋ 新增版本</button>
+        </div>
+      </div>
+      <div data-pack-msg="1">${notice ? `<div class="alert ${notice.type === 'error' ? 'danger' : 'ok'}" style="margin-bottom:12px">${esc(notice.text)}</div>` : ''}</div>
+      <div class="cp-surface-list">${clientPacksRowsHtml(catalog)}</div>
       ${packFormHtml(catalog)}
-      <div class="help" style="margin-top:10px">内置基线 pack 只读（新增版本基于该端当前 active/基线复制即可）；外部 pack 存于配置目录，可直接编辑、设为当前、灰度、删除与回滚。接口：<span class="mono">GET/POST /api/admin/client-packs</span>、<span class="mono">PUT/DELETE /api/admin/client-packs/&lt;packId&gt;</span>、<span class="mono">POST /api/admin/client-packs/activate|canary|rollback</span>。pack 仅含公开版本元数据，Cookie、device_id、iid、fp 等凭据仍由账号身份独立保存。</div>`;
+      <div class="help" style="margin-top:12px">内置基线 pack 只读；外部 pack 位于配置目录，可直接编辑、设为当前、灰度、删除与回滚。版本表格每行可展开「查看详情」，包括版本字段、协议、校验、指纹组件、userAgent 与 capabilities/requires 完整 JSON。pack 只保存公开元数据，Cookie、device_id、iid、fp 等凭据仍由账号身份独立保存。</div>`;
 
     const showMessage = (type, text) => {
       const el = wrap.querySelector('[data-pack-msg]');
       if (!el) return;
-      el.innerHTML = `<div class="alert ${type === 'error' ? 'danger' : ''}" style="${type === 'error' ? '' : 'border:1px solid #86efac;background:#f0fdf4;color:#166534;border-radius:8px;padding:8px 10px;margin-bottom:8px'}">${esc(text)}</div>`;
+      el.innerHTML = `<div class="alert ${type === 'error' ? 'danger' : 'ok'}" style="margin-bottom:12px">${esc(text)}</div>`;
     };
     const replacePanel = (nextCatalog, message) => {
       if (!nextCatalog) return;
@@ -355,7 +531,7 @@
       const cancelBtn = event.target.closest('[data-pack-form-cancel]');
       if (cancelBtn) {
         const fw = wrap.querySelector('[data-pack-form-wrap]');
-        if (fw) fw.style.display = 'none';
+        if (fw) fw.hidden = true;
         return;
       }
       if (addBtn) {
@@ -366,6 +542,16 @@
       const action = actionBtn.dataset.packAction;
       const packId = actionBtn.dataset.packId || '';
       const surface = actionBtn.dataset.surface || '';
+      if (action === 'detail' || action === 'focus') {
+        const detailRows = [...wrap.querySelectorAll('[data-pack-detail]')];
+        const target = detailRows.find((row) => row.dataset.packDetail === packId);
+        if (!target) { showMessage('error', `未找到历史版本 ${packId}（可能已删除）`); return; }
+        const willOpen = action === 'focus' || target.hasAttribute('hidden');
+        if (action === 'focus') detailRows.forEach((row) => { if (row !== target) row.setAttribute('hidden', ''); });
+        if (willOpen) target.removeAttribute('hidden'); else target.setAttribute('hidden', '');
+        if (action === 'focus' && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
       if (action === 'edit') {
         const found = findPack(catalog, packId);
         if (!found) { showMessage('error', `未找到 pack：${packId}`); return; }

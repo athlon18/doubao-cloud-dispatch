@@ -6,6 +6,7 @@
 
 ### Added
 
+- **客户端画像包管理后台改版**：按登录端拆分卡片 + 版本明细表格（版本、状态、来源、运行时/签名、协议、能力、指纹、操作），每行「查看详情」展开版本字段/协议/校验/指纹组件/完整 JSON；展示 `rollbackHistory` 历史回滚栈并可点击定位历史版本；新增版本表单分组并统一使用后台样式。目录接口新增 `surfaces[].rollbackHistory` 与 `activeStateUpdatedAt`；删除当前生效版本时清空失效回滚栈。
 - **客户端画像包管理后台 CRUD**：新增 `POST /api/admin/client-packs`（创建，未提供字段继承当前 active/基线 pack）、`PUT /api/admin/client-packs/<packId>`（更新，内置只读且版本不可变）、`DELETE /api/admin/client-packs/<packId>`（删除外部 pack 并清理 active/canary/history 引用）；递归拒绝凭据类字段（`CLIENT_PACK_FORBIDDEN_FIELD`）；目录返回编辑所需的完整公开字段；公开指纹纳入 `capabilities` / `requires` 的稳定 JSON。管理后台「客户端画像包」面板从只读展示升级为完整操作界面：新增/编辑表单、删除、设为当前、灰度、回滚，操作后热刷新目录并在面板内提示错误。
 - **客户端画像包（Client Profile Pack，`dcd.client-profile-pack/v1` / `dcd.client-profile-catalog/v1`）**：新增 `src/cloud/client-profile-pack.mjs`，把 macOS / Windows / Android / iOS 的客户端版本画像升级为同一 surface 多版本共存的可热加载目录。每个 pack 声明版本字段、协议入口、`capabilities`（如 `context_length` 支持与 `256k`/`1m` 档位）、`requires`、`state`（`supported` / `deprecated` / `blocked`）与公开 `fingerprint`（`cp_` + sha256 摘要）；仅接受公开版本元数据，拒绝含 cookie/token/device_id/iid/fp 等凭据字段的文件，非法文件记入 `warnings` 且不泄露绝对路径。
 - **active / 灰度 / 回退 / 回滚**：配置目录 `client-packs/active.json` 原子保存 active 指针、回滚栈与 canary 灰度配置；`resolveClientProfilePack` 按「显式指定 → canary 稳定 key 分桶 → active 指针 → 内置基线/最高可用 supported」解析，并在 active 指向 blocked/deprecated/不存在/能力不满足时自动回退并返回 `fallbackReason`；灰度按 `sha256(surface:key) % 100 < percent` 确定性分桶，目标失效自动忽略。

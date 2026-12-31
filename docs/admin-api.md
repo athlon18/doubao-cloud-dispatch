@@ -44,7 +44,7 @@
 
 客户端画像包接口：
 
-- `GET /api/admin/client-packs?surface=<surface>`：返回 `dcd.client-profile-catalog/v1` 目录（每端 active pack、指纹、canary 灰度、全部版本/状态/能力与告警；仅公开元数据，不返回 Cookie/device_id/iid/fp 与绝对路径）。
+- `GET /api/admin/client-packs?surface=<surface>`：返回 `dcd.client-profile-catalog/v1` 目录（每端 active pack、指纹、canary 灰度、回滚栈 `rollbackHistory[]`、全部版本/状态/能力与告警；仅公开元数据，不返回 Cookie/device_id/iid/fp 与绝对路径）。
 - `POST /api/admin/client-packs`：新增外部版本画像 pack（写入 `<configDir>/client-packs/<surface>/<appVersion>.json`）；body 为 pack 公开字段（`surface` / `appVersion` / `state` / 版本字段 / `protocol` / `capabilities` / `requires` 等），缺省字段继承当前 active 或基线 pack。返回 `201` 与目录；重复或与内置同 id 返回 `409`，含凭据类字段返回 `400 CLIENT_PACK_FORBIDDEN_FIELD`。
 - `PUT /api/admin/client-packs/<packId>`：更新外部 pack（可改状态/能力/依赖/版本字段/UA/协议；`surface` 与 `appVersion` 不可变，内置 pack 返回 `409 CLIENT_PACK_BUILTIN_IMMUTABLE`）。
 - `DELETE /api/admin/client-packs/<packId>`：删除外部 pack；自动清理指向它的 active/canary/history 并回落基线；内置 pack 返回 `409 CLIENT_PACK_BUILTIN_IMMUTABLE`。

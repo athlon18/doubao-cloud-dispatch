@@ -218,9 +218,12 @@ npm run packs -- rollback --surface mac-client     # 回滚到历史栈上一个
 - `POST /api/admin/client-packs/rollback`：body `{ "surface": "mac-client" }`。
 - `GET /api/admin/overview` 新增 `clientVersionPacks`（同时保留 `clientVersions.clientProfilePacks`）。
 
-管理后台概览页在「桌面客户端适配器」「跨端版本态势」下方展示「客户端画像包（Client Profile Pack）」卡片：
-- 显示每端当前生效 pack / 来源（active / 内置基线 / fallback） / 指纹 / 全部版本与状态 / 当前能力 / 灰度配置与告警；
-- 提供 **新增版本**（表单含版本字段、协议、能力 JSON、依赖 JSON、状态/原因）、**编辑**、**删除**（仅外部 file pack，内置只读）、**设为当前**、**灰度**、**回滚** 按钮，操作完成即热更新面板；错误（重复版本、非法 JSON、凭据字段等）在面板内提示。
+管理后台概览页在「桌面客户端适配器」「跨端版本态势」下方展示「客户端画像包（Client Profile Pack）」面板，按登录端拆成独立卡片：
+- 卡片头部显示当前生效版本、指纹、版本数量，以及 `active.json` 来源 / 灰度 / 自动回退提示；
+- **历史回滚栈**来自目录接口 `surfaces[].rollbackHistory`（最近上一版在前，含 `id / appVersion / state / source / fingerprintId`），可点击 chip 展开对应历史版本详情；无记录时显示暂无切换记录；
+- **版本明细表格**一列一个版本：版本号 + 当前/灰度标记、状态、来源（内置基线/外部文件）、运行时/签名、协议入口、能力标签、指纹、操作（查看详情 / 设为当前 / 灰度 / 编辑 / 删除），内置基线只读；
+- 每行「查看详情」展开完整公开画像：版本与文件字段、协议与签名、校验信息、公开指纹、`capabilities` / `requires` JSON、折叠的 userAgent / 指纹组件 / 完整 pack JSON；
+- 提供 **新增版本**（分组表单：基本信息、版本与文件、校验信息、协议、请求头与能力 JSON）、**编辑**、**删除**（仅外部 file pack，内置只读）、**设为当前**、**灰度**、**回滚** 按钮，操作完成即热更新面板；错误（重复版本、非法 JSON、凭据字段等）在面板内提示。
 
 ## 6. 验证与测试
 
@@ -230,4 +233,4 @@ node --test test/cloud-client-versions.test.mjs test/cloud-version-lifecycle.tes
 npm test
 ```
 
-`test/cloud-client-profile-packs.test.mjs`（11 项）覆盖：内置四端基线 pack 与指纹、多版本共存与能力过滤、热加载/blocked 回退、灰度分桶/100%/清除/失效忽略、回滚栈、非法与含凭据 pack 隔离、桌面派发版本字段/UA 覆盖与 `meta.clientPack`、CLI 全链路、管理后台 HTTP（鉴权、目录/CRUD/activate/canary/rollback、overview 同源且按 `store.configDir` 读取）、外部 pack CRUD（继承基线、状态/能力更新、指纹变化、删除清理 active/canary/history、内置只读、凭据字段拒绝），以及管理后台面板 DOM 端到端（点击新增/编辑/删除并落盘真实外部 pack 文件）。
+`test/cloud-client-profile-packs.test.mjs`（11 项）覆盖：内置四端基线 pack 与指纹、多版本共存与能力过滤、热加载/blocked 回退、灰度分桶/100%/清除/失效忽略、回滚栈、非法与含凭据 pack 隔离、桌面派发版本字段/UA 覆盖与 `meta.clientPack`、CLI 全链路、管理后台 HTTP（鉴权、目录/CRUD/activate/canary/rollback、overview 同源且按 `store.configDir` 读取）、外部 pack CRUD（继承基线、状态/能力更新、指纹变化、删除清理 active/canary/history、内置只读、凭据字段拒绝），以及管理后台面板 DOM 端到端（表格/历史回滚栈/详情展开、点击新增/编辑/删除并落盘真实外部 pack 文件）。
