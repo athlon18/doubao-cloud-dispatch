@@ -31,6 +31,14 @@ function hashHex(value) {
   return crypto.createHash('sha256').update(String(value ?? '')).digest('hex');
 }
 
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stableJson(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function isValidSurface(surface) {
   return CLIENT_VERSION_SURFACES.includes(surface);
 }
@@ -85,8 +93,10 @@ function computeFingerprint(pack) {
     signerProfile: pack.signerProfile || '',
     signerVersion: pack.signerVersion || '',
     protocol: pack.protocol || {},
+    capabilities: pack.capabilities || {},
+    requires: pack.requires || {},
   };
-  const digest = hashHex(JSON.stringify(components));
+  const digest = hashHex(stableJson(components));
   return {
     id: `cp_${digest.slice(0, 16)}`,
     algorithm: 'sha256',
@@ -152,6 +162,100 @@ function makePack(raw, { surfaceHint = '', source = 'file', sourceRef = '' } = {
   if (!isDesktopSurface(surface)) pack.userAgent = cleanClientText(raw.userAgent, 400);
   pack.fingerprint = computeFingerprint(pack);
   return pack;
+}
+
+function packError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function isForbiddenFieldName(key) {
+  return FORBIDDEN_FIELD_RE.test(String(key || ''));
+}
+
+/** 递归检查 pack 输入中的凭据类字段；CRUD 写入时明确拒绝，避免静默丢字段。 */
+function assertNoForbiddenFields(value, depth = 0) {
+  if (value == null || depth > 6) return;
+  if (Array.isArray(value)) {
+    for (const item of value) assertNoForbiddenFields(item, depth + 1);
+    return;
+  }
+  if (typeof value !== 'object') return;
+  for (const [key, val] of Object.entries(value)) {
+    if (isForbiddenFieldName(key)) throw packError('CLIENT_PACK_FORBIDDEN_FIELD', `pack contains forbidden credential-like field: ${key}`);
+    assertNoForbiddenFields(val, depth + 1);
+  }
+}
+
+const PACK_FILE_FIELDS = [
+  'label', 'build', 'versionCode', 'packageName', 'runtimeVersion', 'chromiumVersion',
+  'channel', 'userAgent', 'signerProfile', 'signerVersion', 'protocol', 'capabilities',
+  'requires', 'state', 'stateReason', 'verification', 'verifiedAt', 'lastVerifiedVersion', 'lastVerifiedAt',
+];
+
+function packToFilePayload(pack) {
+  const payload = {
+    schema: CLIENT_PROFILE_PACK_SCHEMA,
+    surface: pack.surface,
+    appVersion: pack.appVersion,
+  };
+  for (const key of PACK_FILE_FIELDS) {
+    if (pack[key] !== undefined) payload[key] = pack[key];
+  }
+  return payload;
+}
+
+function applyPackInput(basePayload, raw) {
+  const out = { ...basePayload };
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  assertNoForbiddenFields(input);
+  for (const key of PACK_FILE_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(input, key)) continue;
+    if (key === 'protocol' && input.protocol && typeof input.protocol === 'object' && !Array.isArray(input.protocol)) {
+      out.protocol = { ...(out.protocol || {}), ...input.protocol };
+    } else {
+      out[key] = input[key];
+    }
+  }
+  return out;
+}
+
+function externalPackRelativePath(surface, appVersion) {
+  return `${surface}/${appVersion}.json`;
+}
+
+function writeExternalPackFile(env, payload) {
+  const rel = externalPackRelativePath(payload.surface, payload.appVersion);
+  const baseDir = path.resolve(clientProfilePackDir(env));
+  const dir = path.join(baseDir, payload.surface);
+  const file = path.join(dir, `${payload.appVersion}.json`);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmp = path.join(dir, `.${payload.appVersion}.${process.pid}.${Date.now()}.tmp`);
+  fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return { rel, file };
+}
+
+function removeExternalPackByRef(env, sourceRef) {
+  const rel = cleanClientText(sourceRef, 200);
+  if (!rel || !rel.endsWith('.json') || rel === 'active.json') return false;
+  const baseDir = path.resolve(clientProfilePackDir(env));
+  const target = path.resolve(baseDir, rel);
+  if (!target.startsWith(baseDir + path.sep)) return false;
+  try {
+    fs.unlinkSync(target);
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+function findPackByRequest(registry, { surface = '', packId = '' } = {}) {
+  const requested = cleanClientText(packId, 120);
+  const normalized = normalizeVersionSurface(surface || (requested.includes('@') ? requested.split('@')[0] : ''));
+  if (!normalized) throw packError('CLIENT_PACK_INVALID_SURFACE', 'unsupported or missing surface');
+  const target = registry.map.get(requested)
+    || [...registry.map.values()].find((p) => p.surface === normalized && p.appVersion === requested);
+  return { normalized, requested, target: target || null };
 }
 
 function builtinPackFor(surface) {
@@ -551,14 +655,27 @@ export function getClientProfileCatalog({ env = process.env, nowMs = Date.now(),
       packs: packs.map((p) => ({
         id: p.id,
         appVersion: p.appVersion,
+        label: p.label || '',
+        build: p.build || '',
+        versionCode: p.versionCode || '',
+        packageName: p.packageName || '',
+        runtimeVersion: p.runtimeVersion || '',
+        chromiumVersion: p.chromiumVersion || '',
+        channel: p.channel || '',
         state: p.state,
         stateReason: p.stateReason || '',
         source: p.source,
         capabilities: p.capabilities,
         requires: p.requires,
+        protocol: p.protocol || {},
+        signerProfile: p.signerProfile || '',
+        signerVersion: p.signerVersion || '',
         fingerprintId: p.fingerprint.id,
         fingerprint: p.fingerprint,
         verification: p.verification,
+        verifiedAt: p.verifiedAt || '',
+        lastVerifiedVersion: p.lastVerifiedVersion || '',
+        lastVerifiedAt: p.lastVerifiedAt || '',
         userAgent: p.userAgent || '',
         sourceRef: p.sourceRef || '',
       })),
@@ -693,6 +810,118 @@ export function rollbackClientProfilePack({ surface = '', env = process.env, now
     previousPackId: previous,
     pack: target,
     fingerprint: target.fingerprint,
+  };
+}
+
+/**
+ * 新建外部 pack（写入 <configDir>/client-packs/<surface>/<appVersion>.json）。
+ * 未提供的字段默认继承该端当前 active/基线 pack 的公开画像，只覆盖本次声明的版本/能力差异。
+ */
+export function createClientProfilePack({ env = process.env, nowMs = Date.now(), ...raw } = {}) {
+  const registry = loadRegistry(env);
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const surface = normalizeVersionSurface(input.surface || '');
+  if (!surface) throw packError('CLIENT_PACK_INVALID_SURFACE', 'unsupported or missing surface');
+  const appVersion = cleanClientVersion(input.appVersion ?? input.version);
+  if (!appVersion) throw packError('CLIENT_PACK_INVALID_VERSION', 'pack appVersion is invalid');
+  const id = `${surface}@${appVersion}`;
+  const existing = registry.map.get(id);
+  if (existing) {
+    if (existing.source === 'builtin') throw packError('CLIENT_PACK_ALREADY_EXISTS', `built-in pack already exists: ${id}`);
+    throw packError('CLIENT_PACK_ALREADY_EXISTS', `client pack already exists: ${id}`);
+  }
+  const activeState = readActiveState(env);
+  const baselineId = `${surface}@${CLIENT_VERSION_BASELINES[surface]?.appVersion || ''}`;
+  const requestedBase = cleanClientText(input.basedOn || input.basePackId || input.copyFrom, 120);
+  const basePack = (requestedBase && registry.map.get(requestedBase))
+    || (activeState.active[surface] && registry.map.get(activeState.active[surface]))
+    || registry.map.get(baselineId)
+    || builtinPackFor(surface);
+  if (!basePack) throw packError('CLIENT_PACK_NOT_FOUND', `no base pack for surface ${surface}`);
+  const basePayload = packToFilePayload(basePack);
+  basePayload.surface = surface;
+  basePayload.appVersion = appVersion;
+  if (basePayload.label) basePayload.label = `${CLIENT_VERSION_LABELS[surface] || surface} ${appVersion}`;
+  if (input.state === undefined) basePayload.state = 'supported';
+  const payload = applyPackInput(basePayload, input);
+  payload.surface = surface;
+  payload.appVersion = appVersion;
+  payload.schema = CLIENT_PROFILE_PACK_SCHEMA;
+  const candidate = makePack(payload, { source: 'file', surfaceHint: surface });
+  if (candidate.surface !== surface) throw packError('CLIENT_PACK_SURFACE_MISMATCH', `pack surface does not match ${surface}`);
+  const written = writeExternalPackFile(env, payload);
+  const saved = makePack(payload, { source: 'file', sourceRef: written.rel, surfaceHint: surface });
+  return { ok: true, created: true, pack: saved, fingerprint: saved.fingerprint, sourceRef: written.rel, updatedAt: new Date(nowMs).toISOString() };
+}
+
+/** 更新已有外部 pack（内置 pack 不可改；surface/appVersion 不可变）。 */
+export function updateClientProfilePack({ env = process.env, nowMs = Date.now(), packId = '', surface = '', ...raw } = {}) {
+  const registry = loadRegistry(env);
+  const { normalized, target: existing } = findPackByRequest(registry, { surface, packId: packId || raw.id || '' });
+  if (!existing) throw packError('CLIENT_PACK_NOT_FOUND', `client pack not found: ${cleanClientText(packId || raw.id || normalized, 120)}`);
+  if (existing.source === 'builtin') throw packError('CLIENT_PACK_BUILTIN_IMMUTABLE', `built-in pack cannot be edited: ${existing.id}`);
+  if (existing.source !== 'file') throw packError('CLIENT_PACK_NOT_EDITABLE', `pack is not file-backed: ${existing.id}`);
+  const input = raw && typeof raw === 'object' ? raw : {};
+  assertNoForbiddenFields(input);
+  if (input.surface && normalizeVersionSurface(input.surface) !== existing.surface) {
+    throw packError('CLIENT_PACK_IDENTITY_IMMUTABLE', 'pack surface cannot be changed');
+  }
+  if (input.appVersion && cleanClientVersion(input.appVersion) !== existing.appVersion) {
+    throw packError('CLIENT_PACK_IDENTITY_IMMUTABLE', 'pack appVersion cannot be changed');
+  }
+  if (input.version && cleanClientVersion(input.version) !== existing.appVersion) {
+    throw packError('CLIENT_PACK_IDENTITY_IMMUTABLE', 'pack appVersion cannot be changed');
+  }
+  const payload = applyPackInput(packToFilePayload(existing), input);
+  payload.schema = CLIENT_PROFILE_PACK_SCHEMA;
+  payload.surface = existing.surface;
+  payload.appVersion = existing.appVersion;
+  makePack(payload, { source: 'file', surfaceHint: existing.surface });
+  const written = writeExternalPackFile(env, payload);
+  if (existing.sourceRef && existing.sourceRef !== written.rel) removeExternalPackByRef(env, existing.sourceRef);
+  const saved = makePack(payload, { source: 'file', sourceRef: written.rel, surfaceHint: existing.surface });
+  return { ok: true, updated: true, pack: saved, fingerprint: saved.fingerprint, sourceRef: written.rel, updatedAt: new Date(nowMs).toISOString() };
+}
+
+/** 删除已有外部 pack；若 active/canary 指向它则回退到该端默认/基线。 */
+export function deleteClientProfilePack({ env = process.env, packId = '', surface = '', nowMs = Date.now() } = {}) {
+  const registry = loadRegistry(env);
+  const { target: existing } = findPackByRequest(registry, { surface, packId });
+  if (!existing) throw packError('CLIENT_PACK_NOT_FOUND', `client pack not found: ${cleanClientText(packId, 120)}`);
+  if (existing.source === 'builtin') throw packError('CLIENT_PACK_BUILTIN_IMMUTABLE', `built-in pack cannot be deleted: ${existing.id}`);
+  if (existing.source !== 'file') throw packError('CLIENT_PACK_NOT_DELETABLE', `pack is not file-backed: ${existing.id}`);
+  const removed = removeExternalPackByRef(env, existing.sourceRef);
+  if (!removed) throw packError('CLIENT_PACK_DELETE_FAILED', `failed to remove pack file for ${existing.id}`);
+  const activeState = readActiveState(env);
+  let stateChanged = false;
+  const wasActive = activeState.active[existing.surface] === existing.id;
+  if (wasActive) {
+    delete activeState.active[existing.surface];
+    stateChanged = true;
+  }
+  if (Array.isArray(activeState.history[existing.surface])) {
+    const filtered = activeState.history[existing.surface].filter((id) => id !== existing.id);
+    if (filtered.length !== activeState.history[existing.surface].length) {
+      activeState.history[existing.surface] = filtered;
+      stateChanged = true;
+    }
+  }
+  if (activeState.canary[existing.surface]?.packId === existing.id) {
+    delete activeState.canary[existing.surface];
+    stateChanged = true;
+  }
+  if (stateChanged) {
+    activeState.updatedAt = new Date(nowMs).toISOString();
+    writeActiveState(activeState, env);
+  }
+  return {
+    ok: true,
+    deleted: true,
+    surface: existing.surface,
+    deletedPackId: existing.id,
+    deletedPack: existing,
+    activeCleared: wasActive,
+    updatedAt: new Date(nowMs).toISOString(),
   };
 }
 

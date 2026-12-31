@@ -15,7 +15,7 @@
 - **风控与冷却**：`710022004` 按通道线路熔断，`710022002` 指数退避；风控台账、延迟遥测与人工验证状态统一落在 `risk-ledger.sqlite3`。
 - **自动签到与生命周期自检**：后台自动执行脱机签到；离线会话包到期、临期、缺失或损坏会进入 `/health` 与后台概览。
 - **进程内版本巡检**：`VersionMonitor` 默认每 30 分钟检查一次客户端/网关版本漂移，状态落盘 `version-monitor.json`，后台可查看并手动触发，客户端可上报公开版本元数据。
-- **客户端画像包（Client Profile Pack）**：macOS / Windows / Android / iOS 同一端多版本共存，每版声明版本字段、协议入口、能力（如 `context_length` 档位）、依赖、状态与公开指纹；配置目录 `client-packs/` 热加载，支持 active 切换、key 分桶灰度、失效自动回退与回滚，派发结果回传实际使用的 pack/指纹。见 [docs/client-profile-packs.md](docs/client-profile-packs.md)。
+- **客户端画像包（Client Profile Pack）**：macOS / Windows / Android / iOS 同一端多版本共存，每版声明版本字段、协议入口、能力（如 `context_length` 档位）、依赖、状态与公开指纹；配置目录 `client-packs/` 热加载，支持管理后台/API 新增/编辑/删除外部 pack、active 切换、key 分桶灰度、失效自动回退与回滚，派发结果回传实际使用的 pack/指纹。见 [docs/client-profile-packs.md](docs/client-profile-packs.md)。
 - **管理后台与 CLI**：`/admin` 覆盖扫码登录、账号池、密钥、配置、模型目录、快速测试、风控中心与运行状态；`dcd` 提供完整命令行入口。
 
 ## 架构
@@ -93,7 +93,7 @@ curl http://127.0.0.1:18787/readyz
 - 登录：使用 `dcd setup` 打印的管理员令牌；服务端仅保存令牌的 scrypt 哈希和 HMAC 会话，Cookie 为 `HttpOnly; SameSite=Strict`，24 小时过期
 - 默认只监听 `127.0.0.1`；对外监听时请配置防火墙 / 反向代理 / HTTPS，不要直接裸露到公网
 
-后台提供概览、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态和版本巡检；概览页的「跨端版本态势」下方展示「客户端画像包」目录（当前生效 pack、指纹、全部版本、能力与灰度）。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
+后台提供概览、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态和版本巡检；概览页的「跨端版本态势」下方展示「客户端画像包」面板（当前生效 pack、指纹、全部版本、能力与灰度，并可直接新增/编辑/删除/切换/灰度/回滚）。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
 
 ## 运行与健康检查
 

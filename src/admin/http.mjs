@@ -16,7 +16,7 @@ import { createQrLoginManager } from '../cloud/qr-login.mjs';
 import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
 import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
 import { getClientVersionOverview } from '../cloud/client-versions.mjs';
-import { getClientProfileCatalog, activateClientProfilePack, rollbackClientProfilePack, setClientProfileCanary } from '../cloud/client-profile-pack.mjs';
+import { getClientProfileCatalog, activateClientProfilePack, rollbackClientProfilePack, setClientProfileCanary, createClientProfilePack, updateClientProfilePack, deleteClientProfilePack } from '../cloud/client-profile-pack.mjs';
 import { getVersionTimeline, queryVersionHistory } from '../cloud/client-version-history.mjs';
 import { createReleaseVersionChecker } from '../cloud/release-version.mjs';
 import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
@@ -1056,6 +1056,38 @@ export function createAdminHandler({
       if (req.method === 'GET' && sub === '/client-packs') {
         const surface = url?.searchParams?.get('surface') || '';
         return sendJson(res, 200, { ok: true, ...getClientProfileCatalog({ env: versionEnv, surface }) }), true;
+      }
+      const packErrorStatus = (code) => {
+        if (code === 'CLIENT_PACK_NOT_FOUND') return 404;
+        if (code === 'CLIENT_PACK_ALREADY_EXISTS' || code === 'CLIENT_PACK_BUILTIN_IMMUTABLE' || code === 'CLIENT_PACK_IDENTITY_IMMUTABLE' || code === 'CLIENT_PACK_DELETE_FAILED') return 409;
+        return 400;
+      };
+      if (req.method === 'POST' && sub === '/client-packs') {
+        const body = await readBody(req);
+        try {
+          const result = createClientProfilePack({ ...body, env: versionEnv });
+          return sendJson(res, 201, { ok: true, ...result, catalog: getClientProfileCatalog({ env: versionEnv }) }), true;
+        } catch (err) {
+          return sendJson(res, packErrorStatus(err?.code || ''), { error: { message: err?.message || String(err), code: err?.code || '' } }), true;
+        }
+      }
+      const packItemMatch = sub.match(/^\/client-packs\/([^/]+)$/);
+      if (packItemMatch && (req.method === 'PUT' || req.method === 'DELETE')) {
+        let packId = '';
+        try { packId = decodeURIComponent(packItemMatch[1]); } catch {
+          return sendJson(res, 400, { error: { message: 'invalid pack id encoding', code: 'CLIENT_PACK_INVALID_ID' } }), true;
+        }
+        try {
+          if (req.method === 'PUT') {
+            const body = await readBody(req);
+            const result = updateClientProfilePack({ ...body, env: versionEnv, packId });
+            return sendJson(res, 200, { ok: true, ...result, catalog: getClientProfileCatalog({ env: versionEnv }) }), true;
+          }
+          const result = deleteClientProfilePack({ env: versionEnv, packId, surface: url?.searchParams?.get('surface') || '' });
+          return sendJson(res, 200, { ok: true, ...result, catalog: getClientProfileCatalog({ env: versionEnv }) }), true;
+        } catch (err) {
+          return sendJson(res, packErrorStatus(err?.code || ''), { error: { message: err?.message || String(err), code: err?.code || '' } }), true;
+        }
       }
       if (req.method === 'POST' && sub === '/client-packs/activate') {
         const body = await readBody(req);
