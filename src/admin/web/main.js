@@ -11,7 +11,6 @@ import './styles/palette.css';
 
 import { $, $$, api, icon, copyText, state, titles, NAV, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
 import { initTheme, setThemePreference } from './core/theme.js';
-import { confirmAction, promptAction } from './core/dialog.js';
 import { renderSkeleton } from './core/skeleton.js';
 import { initCommandPalette } from './components/command-palette.js';
 import { stopQrPolling } from './dialogs/qr.js';
@@ -26,13 +25,6 @@ import { renderModels } from './pages/models.js';
 import { renderTest } from './pages/test.js';
 import { renderRisk } from './pages/risk.js';
 import { renderStatus } from './pages/status.js';
-// 版本类面板：保留独立 IIFE 文件，挂载到版本中心的 [data-version-center] 宿主内。
-import './panels/desktop-adapters-ui.js';
-import './panels/version-monitor-ui.js';
-
-// 面板脚本在独立 IIFE 中运行，通过全局桥接复用后台统一的确认/输入弹窗。
-window.__dcdConfirm = confirmAction;
-window.__dcdPrompt = promptAction;
 
 function tabFromHash() {
   const raw = String(location.hash || '').replace(/^#\/?/, '').split(/[?&]/)[0].replace(/\/+$/, '');
@@ -92,7 +84,7 @@ async function loadTab(tab, force = false) {
   }
   try {
     if (next === 'overview') await renderOverview(c);
-    else if (next === 'versions') renderVersions(c);
+    else if (next === 'versions') await renderVersions(c);
     else if (next === 'accounts') await renderAccounts(c);
     else if (next === 'keys') await renderKeys(c);
     else if (next === 'config') await renderConfig(c);

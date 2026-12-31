@@ -346,27 +346,37 @@ async function main() {
         check('账号池扫码弹窗可打开', qrOpened && qrOpen);
         await page.eval(`document.querySelector('#qrDialog')?.close()`);
 
-        // 统一确认/输入弹窗：替代原生 confirm/prompt，确认后正常关闭
+        // 统一确认/输入弹窗：直接走真实 API 密钥页的重命名（输入弹窗）与删除（确认弹窗）
+        await page.eval(`document.querySelector('#nav [data-tab="keys"]').click()`);
+        await waitForTab('keys');
+        await settle(700);
+        await page.eval(`(() => { const input = document.querySelector('#keyLabel'); input.value = 'smoke-dialog-key'; document.querySelector('#keyForm').requestSubmit(); return true; })()`);
+        await settle(900);
+        const dialogSeeded = await page.eval(`Boolean(document.querySelector('[data-key-action="rename"]'))`);
+        check('API 密钥页可创建测试密钥', dialogSeeded);
         await page.eval(`(async () => {
           window.__dialogResult = null;
-          const promptPromise = window.__dcdPrompt({ title: '设置灰度比例', label: '灰度百分比', value: '20', confirmText: '应用', maxLength: 3 });
-          await new Promise((r) => setTimeout(r, 80));
+          document.querySelector('[data-key-action="rename"]').click();
+          await new Promise((r) => setTimeout(r, 120));
           const promptDlg = document.querySelector('dialog[open]');
           const input = promptDlg?.querySelector('input');
-          if (input) input.value = '35';
+          if (input) input.value = 'smoke-dialog-renamed';
           promptDlg?.querySelector('form')?.requestSubmit();
-          const promptVal = await promptPromise;
-          const confirmPromise = window.__dcdConfirm({ title: '删除', message: '测试确认', confirmText: '删除', danger: true });
-          await new Promise((r) => setTimeout(r, 80));
+          await new Promise((r) => setTimeout(r, 800));
+          const renamed = [...document.querySelectorAll('#content tbody tr')].some((tr) => tr.textContent.includes('smoke-dialog-renamed'));
+          const deleteBtn = document.querySelector('[data-key-action="delete"]');
+          deleteBtn?.click();
+          await new Promise((r) => setTimeout(r, 120));
           const confirmDlg = document.querySelector('dialog[open]');
           const okText = confirmDlg?.querySelector('[data-dialog-ok]')?.textContent || '';
           confirmDlg?.querySelector('[data-dialog-ok]')?.click();
-          const confirmed = await confirmPromise;
-          window.__dialogResult = { promptVal, confirmed, okText, openDialogs: document.querySelectorAll('dialog[open]').length };
+          await new Promise((r) => setTimeout(r, 800));
+          const deleted = ![...document.querySelectorAll('#content tbody tr')].some((tr) => tr.textContent.includes('smoke-dialog-renamed'));
+          window.__dialogResult = { renamed, deleted, okText, openDialogs: document.querySelectorAll('dialog[open]').length };
         })()`);
         await settle(300);
         const dialogResult = await page.eval(`window.__dialogResult`);
-        check('统一确认/输入弹窗可正常确认并关闭', dialogResult && dialogResult.promptVal === '35' && dialogResult.confirmed === true && dialogResult.okText === '删除' && dialogResult.openDialogs === 0, JSON.stringify(dialogResult));
+        check('统一确认/输入弹窗可正常确认并关闭', dialogResult && dialogResult.renamed && dialogResult.deleted && dialogResult.okText === '删除' && dialogResult.openDialogs === 0, JSON.stringify(dialogResult));
 
         // 配置页：复制 CLI 命令可用，且包含全部网关参数（含首包/流空闲超时与零额度权重）
         await page.eval(`document.querySelector('#nav [data-tab="config"]').click()`);
