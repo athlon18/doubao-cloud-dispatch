@@ -8,7 +8,7 @@
 - 登录：使用 `dcd setup` 打印的管理员令牌；服务端只保存 token 的 scrypt 哈希和 HMAC 签名会话，浏览器写入 `HttpOnly; SameSite=Strict` 的 `dcd_admin` Cookie，有效期 24 小时
 - 安全建议：默认只监听 `127.0.0.1`；如需对外监听，请配合防火墙/反向代理和 HTTPS，不要直接裸露到公网
 
-页面包含 9 个页签（前端为原生 ES 模块组件 + Vite 打包，源码 `src/admin/web/`，产物 `src/admin/web-dist/`，通过 `/api/admin/ui.js`、`/api/admin/ui.css` 提供；顶栏支持浅色/深色主题切换）：
+页面包含 9 个页签（前端为原生 ES 模块组件 + Vite 打包，源码 `src/admin/web/`，产物 `src/admin/web-dist/`，通过 `/api/admin/ui.js`、`/api/admin/ui.css` 提供；支持 `#/<tab>` 哈希深链、`⌘K` / `Ctrl+K` 命令面板、浅色 / 深色 / 跟随系统三态主题菜单、页面切换骨架屏与统一确认 / 输入弹窗）：
 
 | 页签 | 能力 |
 | --- | --- |

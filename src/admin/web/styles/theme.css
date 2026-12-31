@@ -17,12 +17,11 @@ body{background:var(--bg);color:var(--text);font-feature-settings:"cv02","cv03",
 .brand span{color:var(--muted);font-size:10.5px}
 .nav-label{color:var(--muted-2);font-size:10px;font-weight:600;letter-spacing:.08em;padding:8px 10px 6px}
 .nav{gap:2px}
-.nav button{padding:8px 10px;border-radius:8px;color:#3f3f46;font-size:13px;font-weight:500;gap:9px}
-.nav button:hover{background:#f4f4f5;color:#09090b}
-.nav button.active{background:#f4f4f5;border-color:var(--line);color:#09090b;font-weight:600}
-.nav button .nav-dot{display:none}
-.nav button .icon{width:16px;height:16px;color:#71717a}
-.nav button.active .icon{color:#18181b}
+.nav .nav-item{padding:8px 10px;border-radius:8px;color:#3f3f46;font-size:13px;font-weight:500;gap:9px}
+.nav .nav-item:hover{background:#f4f4f5;color:#09090b}
+.nav .nav-item.active{background:#f4f4f5;border-color:var(--line);color:#09090b;font-weight:600}
+.nav .nav-item .icon{width:16px;height:16px;color:#71717a}
+.nav .nav-item.active .icon{color:#18181b}
 .side-card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 12px;box-shadow:var(--shadow-sm)}
 .side-card .side-status-text{font-size:11.5px;color:#3f3f46;font-weight:600}
 .side-card .label{font-size:10.5px;color:var(--muted)}
@@ -285,11 +284,11 @@ dialog::backdrop{background:rgba(9,9,11,.45)}
 :root[data-theme="dark"] .brand b{color:#fafafa}
 :root[data-theme="dark"] .brand span{color:var(--muted)}
 :root[data-theme="dark"] .nav-label{color:var(--muted-2)}
-:root[data-theme="dark"] .nav button{color:#d4d4d8}
-:root[data-theme="dark"] .nav button:hover{background:#18181b;color:#fafafa}
-:root[data-theme="dark"] .nav button.active{background:#18181b;border-color:var(--line);color:#fafafa}
-:root[data-theme="dark"] .nav button .icon{color:#a1a1aa}
-:root[data-theme="dark"] .nav button.active .icon{color:#fafafa}
+:root[data-theme="dark"] .nav .nav-item{color:#d4d4d8}
+:root[data-theme="dark"] .nav .nav-item:hover{background:#18181b;color:#fafafa}
+:root[data-theme="dark"] .nav .nav-item.active{background:#18181b;border-color:var(--line);color:#fafafa}
+:root[data-theme="dark"] .nav .nav-item .icon{color:#a1a1aa}
+:root[data-theme="dark"] .nav .nav-item.active .icon{color:#fafafa}
 :root[data-theme="dark"] .side-card{background:#111113;border-color:var(--line)}
 :root[data-theme="dark"] .side-card .side-status-text{color:#d4d4d8}
 :root[data-theme="dark"] .side-card .value{color:#fafafa}

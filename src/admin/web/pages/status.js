@@ -1,5 +1,6 @@
 // 运行状态页：账号统计、通道冷却与清理操作。
 import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab, isManualCooldown } from '../core/shared.js';
+import { confirmAction } from '../core/dialog.js';
 
   async function renderStatus(c) {
     const data = await api('/status'); state.status = data;
@@ -35,7 +36,8 @@ import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, 
       </div>`;
     $('#statusRefresh').addEventListener('click', () => loadTab('status'));
     $('#clearAllCd').addEventListener('click', async () => {
-      if (!confirm('确认清除全部冷却/挂起记录？仅清除本地记录。')) return;
+      const ok = await confirmAction({ title: '清除全部冷却/挂起记录', message: '确认清除全部冷却/挂起记录？仅清除本地记录。', confirmText: '清除', danger: true });
+      if (!ok) return;
       try { const r = await api('/status/clear-cooldowns', { method: 'POST', body: { all: true } }); toast('已清除 ' + (r.cleared || []).length + ' 条冷却'); await loadTab('status'); } catch (err) { showToastError(err); }
     });
     c.onclick = async (e) => {

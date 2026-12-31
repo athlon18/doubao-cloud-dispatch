@@ -185,6 +185,7 @@ async function main() {
     const jsBody = await jsRes.text();
     check('GET /api/admin/ui.js 返回 200', jsRes.status === 200, `status=${jsRes.status}`);
     check('ui.js 含组件化入口与版本中心页面', jsBody.includes('版本中心') && jsBody.includes('dcd_admin_theme'));
+    check('ui.js 含命令面板、哈希路由与骨架屏', jsBody.includes('commandDialog') && jsBody.includes('skeleton-page') && jsBody.includes('command-index'));
 
     const cssRes = await fetch(`${base}/api/admin/ui.css`);
     const cssBody = await cssRes.text();
@@ -223,7 +224,7 @@ async function main() {
         const settle = async (ms = 1200) => { await new Promise((r) => setTimeout(r, ms)); };
         const waitForTab = async (tab) => {
           for (let i = 0; i < 20; i += 1) {
-            const active = await page.eval(`document.querySelector('#nav button.active')?.dataset.tab || ''`);
+            const active = await page.eval(`document.querySelector('#nav [data-tab].active')?.dataset.tab || ''`);
             if (active === tab) return true;
             await new Promise((r) => setTimeout(r, 150));
           }
@@ -237,8 +238,10 @@ async function main() {
           }).slice(0, 5).map((el) => ({ tag: el.tagName, cls: String(el.className).slice(0, 40) }));
           return {
             theme: html.dataset.theme || '',
+            themePreference: html.dataset.themePreference || '',
+            hash: location.hash || '',
             title: document.querySelector('#pageTitle')?.textContent || '',
-            tab: document.querySelector('#nav button.active')?.dataset.tab || '',
+            tab: document.querySelector('#nav [data-tab].active')?.dataset.tab || '',
             scrollW: html.scrollWidth,
             clientW: html.clientWidth,
             overflowing,
@@ -262,12 +265,12 @@ async function main() {
           ['status', '运行状态'],
         ];
         for (const [tab, title] of tabs) {
-          const clicked = await page.eval(`(() => { const el = document.querySelector('#nav button[data-tab="${tab}"]'); if (!el) return false; el.click(); return true; })()`);
+          const clicked = await page.eval(`(() => { const el = document.querySelector('#nav [data-tab="${tab}"]'); if (!el) return false; el.click(); return true; })()`);
           assert(clicked, `导航缺少 ${tab}`);
           await waitForTab(tab);
           await settle(tab === 'risk' || tab === 'versions' ? 1500 : 1100);
           const diag = await pageDiag();
-          check(`${title}页切换与渲染`, diag.tab === tab && diag.title === title, JSON.stringify({ tab: diag.tab, title: diag.title }));
+          check(`${title}页切换与渲染`, diag.tab === tab && diag.title === title && diag.hash === `#/${tab}`, JSON.stringify({ tab: diag.tab, title: diag.title, hash: diag.hash }));
           check(`${title}页无页面级横向溢出`, diag.scrollW <= diag.clientW + 2, `${diag.scrollW} > ${diag.clientW}`);
           check(`${title}页无加载失败文案`, !diag.failedText);
           if (tab === 'versions') {
@@ -277,19 +280,64 @@ async function main() {
           }
         }
 
-        // 主题切换：点击顶栏按钮应切换 data-theme 并持久化，刷新后保持
+        // 哈希深链：直接改 hash、刷新保持与浏览器后退
+        await page.eval(`location.hash = '#/keys'`);
+        await waitForTab('keys');
+        await settle(900);
+        const hashNav = await pageDiag();
+        check('修改 hash 可直接深链到对应页', hashNav.tab === 'keys' && hashNav.title === 'API 密钥' && hashNav.hash === '#/keys', JSON.stringify(hashNav));
+        await page.send('Page.reload');
+        await settle(1700);
+        const deepReload = await pageDiag();
+        check('刷新后保持当前 hash 页面', deepReload.tab === 'keys' && deepReload.title === 'API 密钥', JSON.stringify({ tab: deepReload.tab, title: deepReload.title }));
+        await page.eval(`location.hash = '#/risk'`);
+        await waitForTab('risk');
+        await settle(900);
+        await page.eval(`window.history.back()`);
+        await waitForTab('keys');
+        await settle(700);
+        const backDiag = await pageDiag();
+        check('浏览器后退可回到上一页面', backDiag.tab === 'keys' && backDiag.hash === '#/keys', JSON.stringify({ tab: backDiag.tab, hash: backDiag.hash }));
+
+        // 命令面板（⌘K / Ctrl+K）：打开、搜索并回车跳转
+        await page.eval(`document.querySelector('#commandBtn').click()`);
+        await settle(250);
+        const paletteOpen = await page.eval(`Boolean(document.querySelector('#commandDialog')?.open)`);
+        await page.eval(`(() => { const input = document.querySelector('#commandInput'); input.value = '账号池'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await settle(180);
+        const paletteInfo = await page.eval(`({
+          count: document.querySelectorAll('#commandList .command-item').length,
+          first: document.querySelector('#commandList .command-item .command-item-label')?.textContent || '',
+        })`);
+        check('命令面板可打开并搜索页面', paletteOpen && paletteInfo.count >= 1 && paletteInfo.first.includes('账号池'), JSON.stringify({ paletteOpen, paletteInfo }));
+        await page.eval(`document.querySelector('#commandInput').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+        await waitForTab('accounts');
+        await settle(900);
+        const afterPalette = await pageDiag();
+        check('命令面板回车跳转页面并同步 hash', afterPalette.tab === 'accounts' && afterPalette.hash === '#/accounts', JSON.stringify({ tab: afterPalette.tab, hash: afterPalette.hash }));
+
+        // 主题菜单：浅色 / 深色 / 跟随系统三态，切换后持久化并在刷新后保持
         const beforeTheme = await page.eval(`document.documentElement.dataset.theme`);
         await page.eval(`document.querySelector('#themeBtn').click()`);
-        await settle(350);
-        const afterTheme = await page.eval(`({ attr: document.documentElement.dataset.theme, stored: localStorage.getItem('dcd_admin_theme') })`);
-        check('主题按钮切换 data-theme 并持久化', afterTheme.attr !== beforeTheme && afterTheme.stored === afterTheme.attr, JSON.stringify({ beforeTheme, afterTheme }));
+        await settle(180);
+        const themeMenuOpen = await page.eval(`!document.querySelector('#themeMenu')?.classList.contains('hidden')`);
+        await page.eval(`document.querySelector('[data-theme-choice="dark"]')?.click()`);
+        await settle(220);
+        const afterTheme = await page.eval(`({ attr: document.documentElement.dataset.theme, pref: document.documentElement.dataset.themePreference, stored: localStorage.getItem('dcd_admin_theme') })`);
+        check('主题菜单可切换深浅主题并持久化', themeMenuOpen && afterTheme.attr === 'dark' && afterTheme.pref === 'dark' && afterTheme.stored === 'dark', JSON.stringify({ beforeTheme, themeMenuOpen, afterTheme }));
         await page.send('Page.reload');
-        await settle(1600);
-        const reloadedTheme = await page.eval(`document.documentElement.dataset.theme`);
-        check('刷新后保持已选主题', reloadedTheme === afterTheme.attr, `${reloadedTheme} !== ${afterTheme.attr}`);
+        await settle(1700);
+        const reloadedTheme = await page.eval(`({ attr: document.documentElement.dataset.theme, stored: localStorage.getItem('dcd_admin_theme') })`);
+        check('刷新后保持已选主题', reloadedTheme.attr === 'dark' && reloadedTheme.stored === 'dark', JSON.stringify(reloadedTheme));
+        await page.eval(`document.querySelector('#themeBtn').click()`);
+        await settle(160);
+        await page.eval(`document.querySelector('[data-theme-choice="system"]')?.click()`);
+        await settle(220);
+        const systemTheme = await page.eval(`({ pref: document.documentElement.dataset.themePreference, stored: localStorage.getItem('dcd_admin_theme') })`);
+        check('主题菜单可切回跟随系统', systemTheme.pref === 'system' && systemTheme.stored === 'system', JSON.stringify(systemTheme));
 
         // 扫码弹窗：打开/关闭不报错
-        await page.eval(`document.querySelector('#nav button[data-tab="accounts"]').click()`);
+        await page.eval(`document.querySelector('#nav [data-tab="accounts"]').click()`);
         await waitForTab('accounts');
         await settle(1000);
         const qrOpened = await page.eval(`(() => { const btn = document.querySelector('#qrAddBtn'); if (!btn) return false; btn.click(); return true; })()`);
@@ -298,8 +346,30 @@ async function main() {
         check('账号池扫码弹窗可打开', qrOpened && qrOpen);
         await page.eval(`document.querySelector('#qrDialog')?.close()`);
 
+        // 统一确认/输入弹窗：替代原生 confirm/prompt，确认后正常关闭
+        await page.eval(`(async () => {
+          window.__dialogResult = null;
+          const promptPromise = window.__dcdPrompt({ title: '设置灰度比例', label: '灰度百分比', value: '20', confirmText: '应用', maxLength: 3 });
+          await new Promise((r) => setTimeout(r, 80));
+          const promptDlg = document.querySelector('dialog[open]');
+          const input = promptDlg?.querySelector('input');
+          if (input) input.value = '35';
+          promptDlg?.querySelector('form')?.requestSubmit();
+          const promptVal = await promptPromise;
+          const confirmPromise = window.__dcdConfirm({ title: '删除', message: '测试确认', confirmText: '删除', danger: true });
+          await new Promise((r) => setTimeout(r, 80));
+          const confirmDlg = document.querySelector('dialog[open]');
+          const okText = confirmDlg?.querySelector('[data-dialog-ok]')?.textContent || '';
+          confirmDlg?.querySelector('[data-dialog-ok]')?.click();
+          const confirmed = await confirmPromise;
+          window.__dialogResult = { promptVal, confirmed, okText, openDialogs: document.querySelectorAll('dialog[open]').length };
+        })()`);
+        await settle(300);
+        const dialogResult = await page.eval(`window.__dialogResult`);
+        check('统一确认/输入弹窗可正常确认并关闭', dialogResult && dialogResult.promptVal === '35' && dialogResult.confirmed === true && dialogResult.okText === '删除' && dialogResult.openDialogs === 0, JSON.stringify(dialogResult));
+
         // 配置页：复制 CLI 命令可用，且包含全部网关参数（含首包/流空闲超时与零额度权重）
-        await page.eval(`document.querySelector('#nav button[data-tab="config"]').click()`);
+        await page.eval(`document.querySelector('#nav [data-tab="config"]').click()`);
         await waitForTab('config');
         await settle(1000);
         await page.eval(`(() => {
@@ -317,7 +387,7 @@ async function main() {
         check('配置页复制 CLI 命令可用且包含全部网关参数', cliCopy.hasCopyBtn && cliCopy.text.startsWith('dcd config set') && missingFlags.length === 0, missingFlags.join(',') || cliCopy.text.slice(0, 80));
 
         // 快速测试页：流式结果渲染、耗时/Token 统计、复制结果与 401 回登录页
-        await page.eval(`document.querySelector('#nav button[data-tab="test"]').click()`);
+        await page.eval(`document.querySelector('#nav [data-tab="test"]').click()`);
         await waitForTab('test');
         await settle(1000);
         await page.eval(`(() => {
@@ -364,7 +434,7 @@ async function main() {
         await settle(1800);
         const mobileOverview = await pageDiag();
         check('移动端概览无横向溢出', mobileOverview.scrollW <= mobileOverview.clientW + 2, `${mobileOverview.scrollW} > ${mobileOverview.clientW}`);
-        await page.eval(`document.querySelector('#nav button[data-tab="accounts"]')?.click()`);
+        await page.eval(`document.querySelector('#nav [data-tab="accounts"]')?.click()`);
         await waitForTab('accounts');
         await settle(1200);
         const mobileAccounts = await pageDiag();

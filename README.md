@@ -93,7 +93,7 @@ curl http://127.0.0.1:18787/readyz
 - 登录：使用 `dcd setup` 打印的管理员令牌；服务端仅保存令牌的 scrypt 哈希和 HMAC 会话，Cookie 为 `HttpOnly; SameSite=Strict`，24 小时过期
 - 默认只监听 `127.0.0.1`；对外监听时请配置防火墙 / 反向代理 / HTTPS，不要直接裸露到公网
 
-后台采用原生 ES 模块组件 + Vite 打包（运行时无 React/Vue 依赖），源码位于 `src/admin/web/`（`core/`、`components/`、`dialogs/`、`pages/`、`panels/`、`styles/`），构建产物 `src/admin/web-dist/admin.js` 与 `admin.css` 由 `/api/admin/ui.js`、`/api/admin/ui.css` 提供。UI 为中性色 shadcn/ui 风格，顶栏主题按钮可在浅色 / 深色间切换并持久化（默认跟随系统 `prefers-color-scheme`），桌面与移动端自适应。提供概览、版本中心、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态 9 个页签；「版本中心」集中展示桌面客户端适配器、跨端版本态势、客户端画像包与版本巡检，画像包面板可按端查看历史版本表、新增/编辑/删除/切换/灰度/回滚。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
+后台采用原生 ES 模块组件 + Vite 打包（运行时无 React/Vue 依赖），源码位于 `src/admin/web/`（`core/`、`components/`、`dialogs/`、`pages/`、`panels/`、`styles/`），构建产物 `src/admin/web-dist/admin.js` 与 `admin.css` 由 `/api/admin/ui.js`、`/api/admin/ui.css` 提供。UI 为中性色 shadcn/ui 风格，顶栏主题菜单可在浅色 / 深色 / 跟随系统间切换并持久化（默认跟随系统 `prefers-color-scheme`），支持 `#/<tab>` 哈希深链与 `⌘K` / `Ctrl+K` 命令面板（快速搜索跳转页面、刷新、复制地址、切换主题、退出登录），页面切换带骨架屏，确认与输入操作统一使用后台弹窗；桌面与移动端自适应。提供概览、版本中心、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态 9 个页签；「版本中心」集中展示桌面客户端适配器、跨端版本态势、客户端画像包与版本巡检，画像包面板可按端查看历史版本表、新增/编辑/删除/切换/灰度/回滚。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
 
 ## 运行与健康检查
 
