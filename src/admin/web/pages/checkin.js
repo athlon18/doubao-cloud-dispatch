@@ -1,13 +1,19 @@
 // 签到中心页面（通用编排层）：渲染提供方页签，把内容区委托给当前提供方的渲染控制器。
-import { state, loadTab } from '../core/shared.js';
+import { api, state, loadTab } from '../core/shared.js';
 import { CHECKIN_PROVIDER_VIEWS, resolveCheckinProvider } from '../components/checkin/provider-registry.js';
 import { renderCheckinTabs } from '../components/checkin/checkin-tabs.js';
 
 async function renderCheckin(c) {
   const active = resolveCheckinProvider(state.checkinProvider);
   state.checkinProvider = active.id;
+  let providers = CHECKIN_PROVIDER_VIEWS;
+  try {
+    const meta = await api('/checkin');
+    const byId = new Map((meta?.providers || []).map((p) => [p.id, p]));
+    providers = CHECKIN_PROVIDER_VIEWS.map((view) => ({ ...view, schedule: byId.get(view.id)?.schedule || view.schedule || null }));
+  } catch { /* 元数据读取失败时页签仍可渲染，调度提示缺省隐藏 */ }
   c.innerHTML = `<div class="stack checkin-hub" data-checkin-hub>
-    ${renderCheckinTabs(CHECKIN_PROVIDER_VIEWS, active.id)}
+    ${renderCheckinTabs(providers, active.id)}
     <div data-checkin-provider-body></div>
   </div>`;
   c.querySelectorAll('[data-checkin-provider]').forEach((btn) => {

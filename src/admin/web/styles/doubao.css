@@ -1,0 +1,16 @@
+/* 豆包签到页：复用通用 stat-card / table / card 组件，仅补本页排版细节 */
+.doubao-page .doubao-stats .stat-icon .icon{width:16px;height:16px}
+.doubao-page .card-head-actions{flex-wrap:wrap}
+.doubao-page .doubao-accounts-table td{vertical-align:top}
+.doubao-page .doubao-accounts-table td:first-child{min-width:150px}
+.doubao-page .doubao-acc-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.doubao-page .doubao-detail{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.5;word-break:break-word}
+.doubao-page .doubao-detail.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
+.doubao-page .doubao-row-off td{background:var(--bg);color:var(--muted)}
+.doubao-page .doubao-row-off .doubao-acc-name b{color:var(--muted)}
+.doubao-page .doubao-reward{color:var(--ok);font-weight:600}
+.doubao-page .doubao-actions{display:flex;gap:6px;flex-wrap:wrap;min-width:86px}
+.doubao-page .doubao-actions .btn.sm{height:28px;padding:0 8px;font-size:11px;border-radius:7px}
+.doubao-page .doubao-running-alert{display:flex;align-items:center;gap:8px}
+.doubao-page .doubao-running-alert .spinner{width:14px;height:14px;border-width:2px;margin:0}
+@media (max-width:760px){.doubao-page .doubao-actions{min-width:0}}

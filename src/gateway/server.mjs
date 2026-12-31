@@ -298,7 +298,11 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
   if (monitor.enabled) monitor.start();
 
   const hub = checkinHub || (configDir || qoder
-    ? createCheckinHub({ configDir: configDir || null, logger, overrides: qoder ? { qoder } : {} })
+    ? createCheckinHub({
+      configDir: configDir || null, logger,
+      overrides: qoder ? { qoder } : {},
+      ...(adminStore ? { context: { store: adminStore } } : {}),
+    })
     : null);
   const qoderService = hub?.getService?.('qoder') || qoder || null;
 
@@ -325,6 +329,16 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     checkinHub: hub,
     logger,
   }) : null;
+  // 豆包提供方适配器晚绑定到 adminHandler 的签到运行时：复用现有 quotaOverview/checkinScheduler，
+  // 不新建第二套豆包调度，也不迁移账号数据。
+  if (hub?.has?.('doubao') && adminHandler) {
+    hub.getService('doubao')?.bind?.({
+      store: adminStore,
+      quotaOverview: adminHandler.quotaOverview,
+      checkinScheduler: adminHandler.checkinScheduler,
+      logger,
+    });
+  }
 
   const server = http.createServer(async (req, res) => {
     const startedAt = Date.now();

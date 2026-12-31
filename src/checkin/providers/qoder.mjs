@@ -10,6 +10,16 @@ export const qoderCheckinProvider = {
   description: '每日 Credits / QBot 活动自动领取与多账号令牌管理',
   icon: 'qoder',
   env_disable: 'DCD_QODER_SCHEDULER',
+  schedule: {
+    timezone: 'Asia/Shanghai',
+    reset_at: '10:00',
+    run_at: '10:00',
+    catch_up: true,
+    driver: 'service',
+    jitter_seconds: 45,
+    account_gap_seconds: 6,
+    note: '每日 10:00 活动换轮后执行；实际 cron 可在 Qoder 配置中调整',
+  },
   createService(ctx) {
     const { configDir, logger, fetchImpl, now, pollIntervalMs, homeDir, sleepImpl, timers } = ctx;
     return createQoderService({

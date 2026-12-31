@@ -299,6 +299,23 @@ async function main() {
         })`);
         check('Qoder 签到页空态渲染与统计卡完整', qoderEmpty.page && qoderEmpty.empty && qoderEmpty.cards === 4 && qoderEmpty.hasLogBox, JSON.stringify(qoderEmpty));
 
+        // 签到中心：豆包提供方页签与 00:00 换日 / 00:05 执行调度提示
+        const checkinTimes = await page.eval(`[...document.querySelectorAll('[data-checkin-provider] .checkin-provider-tab-time')].map((el) => el.textContent.trim())`);
+        check('签到页签展示各平台调度时刻', checkinTimes.includes('10:00') && checkinTimes.includes('00:05'), JSON.stringify(checkinTimes));
+        await page.eval(`document.querySelector('[data-checkin-provider="doubao"]').click()`);
+        await settle(900);
+        const doubaoPage = await page.eval(`({
+          tabs: [...document.querySelectorAll('[data-checkin-provider]')].map((b) => ({ id: b.dataset.checkinProvider, selected: b.getAttribute('aria-selected') })),
+          page: Boolean(document.querySelector('[data-doubao-page]')),
+          empty: (document.querySelector('#content')?.innerText || '').includes('还没有豆包账号'),
+          cards: document.querySelectorAll('.doubao-stats .stat-card').length,
+          text: document.querySelector('[data-doubao-page]')?.innerText || '',
+        })`);
+        check('签到中心可切换到豆包提供方并展示调度计划', doubaoPage.page && doubaoPage.empty && doubaoPage.cards === 4 && doubaoPage.tabs.some((t) => t.id === 'doubao' && t.selected === 'true') && doubaoPage.text.includes('每日 00:05') && doubaoPage.text.includes('00:00 换日'), JSON.stringify({ page: doubaoPage.page, empty: doubaoPage.empty, cards: doubaoPage.cards, tabs: doubaoPage.tabs }));
+        await page.eval(`document.querySelector('[data-checkin-provider="qoder"]').click()`);
+        await waitForTab('checkin');
+        await settle(900);
+
         await page.eval(`document.querySelector('[data-qoder-action="add"]').click()`);
         await settle(250);
         const qoderDialogOpen = await page.eval(`Boolean(document.querySelector('dialog.qoder-dialog[open]'))`);

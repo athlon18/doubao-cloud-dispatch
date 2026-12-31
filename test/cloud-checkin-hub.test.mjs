@@ -96,10 +96,26 @@ test('签到管理路由：/api/admin/checkin 列出提供方，按 provider 分
     const cookie = await login(base, adminToken);
     const providers = await getJson(base, cookie, '/api/admin/checkin');
     assert.equal(providers.status, 200);
-    assert.equal(providers.body.providers.length, 1);
-    assert.equal(providers.body.providers[0].id, 'qoder');
+    assert.equal(providers.body.providers.length, 2);
+    assert.deepEqual(providers.body.providers.map((p) => p.id), ['qoder', 'doubao']);
     assert.equal(providers.body.providers[0].title, 'Qoder 签到');
     assert.equal(providers.body.providers[0].icon, 'qoder');
+    assert.equal(providers.body.providers[0].schedule.reset_at, '10:00');
+    assert.equal(providers.body.providers[0].schedule.run_at, '10:00');
+    assert.equal(providers.body.providers[0].schedule.driver, 'service');
+    assert.equal(providers.body.providers[1].title, '豆包签到');
+    assert.equal(providers.body.providers[1].schedule.reset_at, '00:00');
+    assert.equal(providers.body.providers[1].schedule.run_at, '00:05');
+    assert.equal(providers.body.providers[1].schedule.driver, 'gateway');
+
+    const doubao = await getJson(base, cookie, '/api/admin/checkin/doubao/status');
+    assert.equal(doubao.status, 200);
+    assert.equal(doubao.body.provider, 'doubao');
+    assert.equal(doubao.body.today.length, 10);
+    assert.deepEqual(doubao.body.accounts, []);
+    assert.equal(doubao.body.stats.total, 0);
+    assert.equal(doubao.body.schedule.reset_at, '00:00');
+    assert.equal(doubao.body.scheduler.available, true);
 
     const generic = await getJson(base, cookie, '/api/admin/checkin/qoder/status');
     const legacy = await getJson(base, cookie, '/api/admin/qoder/status');

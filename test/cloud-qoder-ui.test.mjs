@@ -182,6 +182,9 @@ test('Qoder 前端接线：导航/标题/图标/样式/构建入口完整', () =
     'src/admin/web/components/checkin/provider-registry.js',
     'src/admin/web/components/checkin/checkin-tabs.js',
     'src/admin/web/styles/checkin.css',
+    'src/admin/web/components/checkin/doubao-view.js',
+    'src/admin/web/pages/doubao-checkin.js',
+    'src/admin/web/styles/doubao.css',
   ]) assert.equal(fs.existsSync(path.join(root, rel)), true, rel + ' 应存在');
   const registry = read('src/admin/web/components/checkin/provider-registry.js');
   const checkinPage = read('src/admin/web/pages/checkin.js');
@@ -189,6 +192,9 @@ test('Qoder 前端接线：导航/标题/图标/样式/构建入口完整', () =
   assert.match(registry, /CHECKIN_PROVIDER_VIEWS/);
   assert.match(registry, /id: 'qoder'/);
   assert.match(registry, /render: renderQoder/);
+  assert.match(registry, /id: 'doubao'/);
+  assert.match(registry, /render: renderDoubao/);
+  assert.match(main, /import '\.\/styles\/doubao\.css'/);
   assert.match(checkinPage, /renderCheckinTabs\(/);
   assert.match(checkinPage, /active\.render\(body/);
   assert.match(checkinPage, /CHECKIN_PROVIDER_VIEWS/);
@@ -201,4 +207,6 @@ test('Qoder 冒烟脚本覆盖：admin-ui-smoke 包含 Qoder 页签并检查页�
   assert.match(smoke, /\['checkin',\s*'自动签到'\]/);
   assert.match(smoke, /data-checkin-provider/);
   assert.match(smoke, /data-qoder-page|qoder-page/);
+  assert.match(smoke, /data-doubao-page/);
+  assert.match(smoke, /doubao/);
 });
