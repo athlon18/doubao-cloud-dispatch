@@ -1,6 +1,6 @@
 // 风控中心展示组件（纯渲染）：策略横幅、通道遥测表、账号线路池表、冷却/挂起记录表。
 import { esc, fmtTime, fmtDuration } from '../../core/shared.js';
-import { routingForAccount, routeStatusBadge } from '../account-card.js';
+import { routingForAccount, routeStatusBadge } from '../accounts/account-pool-summary.js';
 import { Card, EmptyState } from '../ui/index.js';
 
 export const formatRiskBytes = (n) => (n == null ? '—' : (Number(n) >= 1024 ? (Number(n) / 1024).toFixed(1) + ' KB' : Number(n) + ' B'));

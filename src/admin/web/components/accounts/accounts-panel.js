@@ -1,7 +1,7 @@
 // 账号池页面骨架与工具栏组件（纯展示）：头部操作、搜索筛选、批量栏宿主与账号网格宿主。
 import { esc, icon } from '../../core/shared.js';
 import { Card } from '../ui/index.js';
-import { renderBulkBar } from '../account-card.js';
+import { renderBulkBar } from './account-pool-summary.js';
 
 export function renderAccountsToolbar({ query = '', filter = 'all', filterDefs = [] }) {
   return `<div class="toolbar">
