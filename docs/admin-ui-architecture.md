@@ -42,7 +42,7 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 `pages/versions.js` 渲染宿主 `<div data-version-center>` 后依次 `await mountDesktopVersionPanels(host)`、`await mountVersionMonitorPanel(host)`：
 
 - `panels/desktop-adapters-ui.js` 只导出 `mountDesktopVersionPanels(host)` 做拉取与挂载编排；三个面板组件在 `components/version-center/`：`desktop-adapters-panel.js`（适配器矩阵）、`client-versions-panel.js`（跨端版本态势）、`client-packs-panel.js` + `client-pack-view.js` + `client-pack-form.js`（画像包控制/纯展示/表单预填与收集）。删除/灰度操作直接调用 `core/dialog.js`，不再依赖 `window.__dcdConfirm/__dcdPrompt`。
-- `panels/version-monitor-ui.js` 导出 `mountVersionMonitorPanel(host)`，挂载版本巡检卡片与「立即检查」。
+- `panels/version-monitor-ui.js` 只做入口转发；版本巡检面板实现在 `components/version-center/version-monitor-panel.js`（拉取 `/api/admin/version-monitor`、绑定「立即检查」）与 `version-monitor-view.js`（巡检摘要、适配器快照、漂移/变化/告警纯渲染）。
 - 不再使用 `MutationObserver` 轮询 `#content`，页面卸载或重复进入时不会重复挂载。
 
 ## 迁移状态与后续边界
@@ -51,8 +51,8 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 
 - 配置页：`components/config/` 四个有状态组件 + `/api/admin/meta` schema 驱动；`pages/config.js` 只做取数、保存与模式编排。
 - 风控页：`components/risk/risk-policy-form.js`（schema 策略表单）、`components/risk/risk-tables.js`（横幅/通道/线路池/冷却记录纯渲染）、`components/risk/risk-events.js`（每页 20 条分页事件组件，页码状态内聚）；`pages/risk.js` 只做取数与清除动作编排。
-- 版本中心：`panels/desktop-adapters-ui.js` 与 `panels/version-monitor-ui.js` 显式 `mount*`，由 `pages/versions.js` 挂载。
-- 账号池：`components/account-card.js`（单卡/路由概览/汇总/批量栏）、`components/accounts/accounts-panel.js`（页面骨架/工具栏/空态）、`components/accounts/manual-cookie-form.js`（手动 Cookie 导入有状态表单）、`components/accounts/usage-sections.js`（用量弹窗额度/签到/Token 纯展示区）；`pages/accounts.js` 只保留筛选/选择状态与账号动作编排，`dialogs/account-usage.js` 只保留取数与开关弹窗流程。
+- 版本中心：`panels/desktop-adapters-ui.js` 与 `panels/version-monitor-ui.js` 作为显式 `mount*` 入口，由 `pages/versions.js` 挂载；巡检视图与面板组件在 `components/version-center/`。
+- 账号池：`components/account-card.js`（单卡/路由概览/汇总/批量栏）、`components/accounts/accounts-panel.js`（页面骨架/工具栏/空态）、`components/accounts/account-actions.js`（批量与单卡动作事件委托）、`components/accounts/manual-cookie-form.js`（手动 Cookie 导入有状态表单）、`components/accounts/usage-sections.js`（用量弹窗额度/签到/Token 纯展示区）；`pages/accounts.js` 只保留筛选/选择状态与数据重绘编排，`dialogs/account-usage.js` 只保留取数与开关弹窗流程。
 - 快速测试：`components/test/test-form.js`（协议/模型/上下文窗口表单与上下文档位同步、忙碌态）、`components/test/test-result.js`（元信息徽标、错误/SSE 增量渲染、原始响应、复制/清空）；`pages/test.js` 只编排请求与 SSE 读取。
 - 版本中心面板：`panels/desktop-adapters-ui.js` 只保留 `mountDesktopVersionPanels(host)` 拉取与挂载编排；`components/version-center/desktop-adapters-panel.js`、`client-versions-panel.js`、`client-packs-panel.js`（控制）、`client-pack-view.js`（纯渲染）、`client-pack-form.js`（表单预填/收集）分别承担展示与交互。
 - 扫码/手机号登录弹窗：`dialogs/qr.js` 只保留扫码会话轮询、自动刷新与弹窗编排；二维码画布重绘拆到 `components/login/qr-canvas.js`，手机号验证码发送/冷却/验证/确认状态机拆到 `components/login/sms-login.js` 的 `createSmsLogin()` 有状态组件。

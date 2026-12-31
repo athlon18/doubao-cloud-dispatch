@@ -11,7 +11,7 @@ const usageSectionsSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web
 const frontendSource = [
   checkinSource, usageDialogSource, usageSectionsSource,
   fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'account-card.js'), 'utf8'),
-  fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'panels', 'version-monitor-ui.js'), 'utf8'),
+  fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'version-center', 'version-monitor-panel.js'), 'utf8'),
 ].join('\n');
 
 function extractFn(source, name, nextMarker) {

@@ -452,7 +452,7 @@ test('后台二维码 UI：约 50 秒自动刷新，scanned 确认阶段不换�
 
 test('后台管理 UI：窄屏响应式、CSP 自包含与配置预览展开', () => {
   const html = readFrontendSource();
-  const vm = fs.readFileSync(new URL('../src/admin/web/panels/version-monitor-ui.js', import.meta.url), 'utf8');
+  const vm = fs.readFileSync(new URL('../src/admin/web/components/version-center/version-monitor-view.js', import.meta.url), 'utf8');
   assert.match(html, /\.stack\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
   assert.match(html, /\.card-head\{[^}]*flex-wrap:wrap/);
   assert.match(html, /\.form-grid\.test-setup-grid\{grid-template-columns:1fr\}/);
