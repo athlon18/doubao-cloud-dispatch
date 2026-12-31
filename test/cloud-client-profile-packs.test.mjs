@@ -566,6 +566,9 @@ test('CRUD：外部 pack 新增继承基线/更新状态与能力/删除清理 a
   const activeBefore = getClientProfileCatalog({ env, surface: 'mac-client' }).surfaces[0];
   assert.equal(activeBefore.activePackId, 'mac-client@2.43.0');
   assert.equal(activeBefore.canary.packId, 'mac-client@2.43.0');
+  assert.equal(activeBefore.rollbackHistory.length, 1);
+  assert.equal(activeBefore.rollbackHistory[0].id, 'mac-client@2.42.12');
+  assert.equal(activeBefore.rollbackHistory[0].state, 'supported');
 
   const deleted = deleteClientProfilePack({ env, packId: 'mac-client@2.43.0' });
   assert.equal(deleted.deleted, true);
@@ -575,6 +578,7 @@ test('CRUD：外部 pack 新增继承基线/更新状态与能力/删除清理 a
   assert.equal(after.activePackId, 'mac-client@2.42.12');
   assert.equal(after.activeSource, 'default');
   assert.equal(after.canary, undefined);
+  assert.equal(after.rollbackHistory.length, 0);
   assert.equal(after.packs.some((p) => p.id === 'mac-client@2.43.0'), false);
   assert.throws(() => deleteClientProfilePack({ env, packId: 'mac-client@2.43.0' }), (e) => e.code === 'CLIENT_PACK_NOT_FOUND');
 });
@@ -629,6 +633,17 @@ test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM 
   };
   const panel = await waitFor(() => window.document.querySelector('[data-client-packs-panel]'), 'panel');
   assert.match(panel.textContent, /客户端画像包/);
+  assert.match(panel.textContent, /历史回滚栈/);
+  assert.ok(panel.querySelector('table.cp-table'), '应渲染版本明细表格');
+  assert.match(panel.querySelector('[data-pack-row="mac-client@2.42.12"]').textContent, /当前/);
+  // 详情展开：表格中的历史/当前版本可展开完整 pack 信息
+  const detailRow = panel.querySelector('[data-pack-detail="mac-client@2.42.12"]');
+  assert.equal(detailRow.hasAttribute('hidden'), true);
+  panel.querySelector('[data-pack-row="mac-client@2.42.12"] [data-pack-action="detail"]').click();
+  assert.equal(detailRow.hasAttribute('hidden'), false);
+  assert.match(detailRow.textContent, /samantha/);
+  assert.match(detailRow.textContent, /chat_completion/);
+  assert.match(detailRow.textContent, /指纹/);
   // 新增
   panel.querySelector('[data-pack-add]').click();
   const form = panel.querySelector('[data-pack-form]');
