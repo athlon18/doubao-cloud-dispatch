@@ -386,6 +386,53 @@ async function main() {
         const missingFlags = requiredFlags.filter((f) => !cliCopy.text.includes(f));
         check('配置页复制 CLI 命令可用且包含全部网关参数', cliCopy.hasCopyBtn && cliCopy.text.startsWith('dcd config set') && missingFlags.length === 0, missingFlags.join(',') || cliCopy.text.slice(0, 80));
 
+        const cfgOrig = await page.eval(`fetch('/api/admin/config').then((r) => r.json()).then((d) => d.gateway)`);
+        await page.eval(`(() => {
+          document.querySelector('[data-cfg-mode="advanced"]').click();
+          const el = document.querySelector('#cfgKeepalive');
+          el.value = '16000';
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+          document.querySelector('#configForm').requestSubmit();
+        })()`);
+        await settle(1100);
+        const cfgSaved = await page.eval(`fetch('/api/admin/config').then((r) => r.json()).then((d) => ({
+          keepalive: d.gateway.streamKeepaliveMs,
+          shown: document.querySelector('#cfgKeepalive')?.value || '',
+          toast: [...document.querySelectorAll('#toast div')].map((x) => x.textContent),
+        }))`);
+        check('配置页表单保存后接口与页面回显一致', cfgSaved.keepalive === 16000 && cfgSaved.shown === '16000' && cfgSaved.toast.some((t) => t.includes('配置已保存')), JSON.stringify(cfgSaved));
+
+        const cfgInvalid = await page.eval(`(async () => {
+          const port = document.querySelector('#cfgPort');
+          const old = port.value;
+          port.value = '0';
+          port.dispatchEvent(new Event('input', { bubbles: true }));
+          document.querySelector('#configForm').requestSubmit();
+          await new Promise((r) => setTimeout(r, 650));
+          const out = { disabled: document.querySelector('#cfgSaveBtn')?.disabled, toast: [...document.querySelectorAll('#toast div')].map((x) => x.textContent) };
+          port.value = old;
+          return out;
+        })()`);
+        check('配置页非法端口会被后端拒绝且按钮恢复可编辑', cfgInvalid.disabled === false && cfgInvalid.toast.some((t) => t.includes('port must be 1-65535')), JSON.stringify(cfgInvalid));
+        // 本次校验故意提交非法端口，过滤浏览器为该 400 响应记录的网络日志，其余错误仍参与最终检查
+        page.errors.splice(0, page.errors.length, ...page.errors.filter((e) => !(e.includes('/api/admin/config') && e.includes('400'))));
+        await page.eval(`fetch('/api/admin/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ gateway: ${JSON.stringify(cfgOrig)} }) }).then((r) => r.json())`);
+
+        const clearPreview = await page.eval(`(() => {
+          document.querySelector('#cfgModel').value = '';
+          document.querySelector('#cfgFallbackModels').value = '';
+          document.querySelectorAll('.cfgFallback').forEach((el) => { el.checked = false; });
+          document.querySelector('#configForm').dispatchEvent(new Event('change', { bubbles: true }));
+          const text = document.querySelector('#cfgCliPreview').textContent;
+          return {
+            model: text.includes("--default-model ''"),
+            fallbackModels: text.includes("--fallback-models ''"),
+            fallbackProfiles: text.includes("--fallback-profiles ''"),
+          };
+        })()`);
+        check('配置页 CLI 预览保留清空项且与保存等效', clearPreview.model && clearPreview.fallbackModels && clearPreview.fallbackProfiles, JSON.stringify(clearPreview));
+
         // 快速测试页：流式结果渲染、耗时/Token 统计、复制结果与 401 回登录页
         await page.eval(`document.querySelector('#nav [data-tab="test"]').click()`);
         await waitForTab('test');

@@ -11,6 +11,7 @@ import { comboboxHtml, initCombobox } from '../components/combobox.js';
     const gw = cfgRes.gateway || {}; const fallback = Array.isArray(gw.fallbackProfiles) ? gw.fallbackProfiles : [];
     const fallbackModels = Array.isArray(gw.fallbackModels) ? gw.fallbackModels.slice() : [];
     const profiles = ['auto', 'desktop', 'mac', 'ios', 'android']; const fallbackOpts = ['desktop', 'mac', 'ios', 'android'];
+    const profile = profiles.includes(String(gw.profile || '').toLowerCase()) ? String(gw.profile).toLowerCase() : 'auto';
     const on = (v, def = true) => (v === undefined || v === null ? def : !!v);
     const num = (v, def) => (v === undefined || v === null || Number.isNaN(Number(v)) ? def : Number(v));
     const routing = ['priority', 'round_robin', 'balanced'].includes(gw.routingStrategy) ? gw.routingStrategy : 'round_robin';
@@ -54,16 +55,16 @@ import { comboboxHtml, initCombobox } from '../components/combobox.js';
                   </div>
                   <div class="field">
                     <label>默认通道 profile</label>
-                    <input type="hidden" id="cfgProfile" value="${esc(gw.profile || 'auto')}">
+                    <input type="hidden" id="cfgProfile" value="${esc(profile)}">
                     <div class="segmented" id="profileSeg" role="radiogroup" aria-label="默认通道 profile">
-                      ${profiles.map((p) => `<button type="button" class="seg-btn ${p === gw.profile ? 'active' : ''}" data-profile="${p}" role="radio" aria-checked="${p === gw.profile}">${p}</button>`).join('')}
+                      ${profiles.map((p) => `<button type="button" class="seg-btn ${p === profile ? 'active' : ''}" data-profile="${p}" role="radio" aria-checked="${p === profile}">${p}</button>`).join('')}
                     </div>
-                    <div class="help">auto 会按下面的故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道及其后备。</div>
+                    <div class="help">仅作用于未绑定登录端 / 账号线路的账号；已绑定客户端身份或账号线路的账号按各自线路派发。auto 按下方故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道，勾选的后备通道按顺序兜底。</div>
                   </div>
                   <div class="field">
-                    <label>故障切换通道（auto 模式下依次尝试）</label>
+                    <label>故障切换通道（后备通道）</label>
                     <div class="row" id="fallbackGroup">${fallbackOpts.map((p) => `<label class="chip-check"><input type="checkbox" class="cfgFallback" value="${p}" ${fallback.includes(p) ? 'checked' : ''}> ${p}</label>`).join('')}</div>
-                    <div class="help">不勾选时沿用默认通道链路；勾选后保存为显式 fallbackProfiles 列表。</div>
+                    <div class="help">仅作用于未绑定账号线路的账号：auto 下未勾选时沿用默认通道链路（desktop → mac → ios → android）；显式 profile 下勾选后按列表顺序作为后备通道。已绑定客户端身份的账号仍只走自己的身份通道，不会跨端串用。</div>
                   </div>
                 </div>
               </div>
@@ -275,7 +276,8 @@ import { comboboxHtml, initCombobox } from '../components/combobox.js';
       ];
     }
     function updateCliPreview() {
-      const pairs = collectCli().filter(([, v]) => v !== undefined && v !== null && v !== '');
+      // 保留空字符串字段：--default-model '' / --fallback-models '' / --fallback-profiles '' 才能清空已有配置，保证与页面保存等效。
+      const pairs = collectCli().filter(([, v]) => v !== undefined && v !== null);
       const lines = pairs.map(([k, v], i) => k + ' ' + cliQuote(v) + (i < pairs.length - 1 ? ' \\' : ''));
       $('#cfgCliPreview', c).textContent = 'dcd config set \\\n  ' + lines.join('\n  ');
       syncCliToggle();
