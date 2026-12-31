@@ -45,7 +45,7 @@ async function renderAccounts(c) {
     ${data.legacyKeyConfigured && !state.accounts.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
     <div class="card">
       <div class="card-head">
-        <div><h2>豆包账号池</h2><div class="desc">多账号池实时分流：备用账号按实时额度加权、主账号仅兜底；同账号可挂多条通道线路，冷却只作用于失败的「账号+通道线路」，自动切该账号其它通道或下个账号，不再整号/整池冷却；后台按调度自动签到。动态策略与事件在「风控中心」。</div></div>
+        <div><h2>豆包账号池</h2><div class="desc">多账号池实时分流：备用账号按实时额度加权、主账号仅兜底；同账号可挂多条通道线路，冷却只作用于失败的「账号+通道线路」，自动切该账号其它通道或下个账号，不再整号/整池冷却；后台按调度自动签到（停用账号也会签）。动态策略与事件在「风控中心」。</div></div>
         <div class="row">
           <button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
           <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>

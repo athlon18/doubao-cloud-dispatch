@@ -109,3 +109,27 @@ test('后台自动签到 UI：账号卡片与弹窗都接入手动触发/刷新�
   assert.ok(frontendSource.includes('data-action="refresh-account"'));
   assert.ok(frontendSource.includes("loadAccountUsage(state.accountId, { refresh: true })") || frontendSource.includes("loadAccountUsage(usageDialogState.accountId, { refresh: true })"));
 });
+
+test('后台自动签到 UI：停用账号仍显示检查/签到按钮，并标注后台继续自动签到', async () => {
+  const { renderAccountCard } = await import('../src/admin/web/components/account-card.js');
+  const baseAccount = {
+    id: 'acc_off', label: '停用账号', enabled: false, primary: false, priority: 1,
+    hasSession: true, surface: 'mac-client', profile: 'mac', routes: [], stats: null, usage: null,
+    quotaOverview: null,
+  };
+  const unknownHtml = renderAccountCard(baseAccount, { index: 0, total: 1, checked: false });
+  assert.ok(unknownHtml.includes('data-action="checkin-now"'));
+  assert.ok(unknownHtml.includes('检查签到'));
+  assert.ok(unknownHtml.includes('停用仅停止网关路由与请求，后台仍会自动签到'));
+  const claimableHtml = renderAccountCard({
+    ...baseAccount,
+    quotaOverview: { quotaOk: true, totalRemaining: 100, summaries: [], checkin: { ok: true, checkedInToday: false, claimable: true } },
+  }, { index: 0, total: 1, checked: false });
+  assert.ok(claimableHtml.includes('data-action="checkin-now"'));
+  assert.ok(claimableHtml.includes('立即签到'));
+  const doneHtml = renderAccountCard({
+    ...baseAccount,
+    quotaOverview: { quotaOk: true, totalRemaining: 100, summaries: [], checkin: { ok: true, checkedInToday: true } },
+  }, { index: 0, total: 1, checked: false });
+  assert.ok(!doneHtml.includes('data-action="checkin-now"'));
+});

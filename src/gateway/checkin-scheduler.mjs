@@ -1,6 +1,7 @@
 // 后台签到调度器：只负责「什么时候该查/该领」，具体判断、纯 HTTP 脱机签名领取与落盘由 syncCheckin 负责。
 // 设计目标：
 // - 每天自动检查一次，已签/无活动/暂不可领/今日已可签并领取后当天不再反复打上游，下一次检查排到次日 00:05 之后；
+// - 启用与停用账号都参与签到（停用只停止网关路由与请求，不影响后台自动签到）；
 // - 账号冷却时只延后查询，冷却恢复后的下个 tick 重查；
 // - 读取/提交失败按退避重试，不会每个 tick 都轰炸上游；
 // - 全程纯 HTTP 脱机签名（bdms SDK 生成 a_bogus），不启动浏览器、不请求客户端、不抓包；
@@ -52,9 +53,9 @@ export function createCheckinScheduler({
         logger?.warn?.(`[checkin] list accounts failed: ${err?.message || err}`);
         return { trigger, results, error: String(err?.message || err) };
       }
-      const enabled = accounts.filter((account) => account && account.id && account.enabled !== false);
-      for (let i = 0; i < enabled.length; i += 1) {
-        const account = enabled[i];
+      const candidates = accounts.filter((account) => account && account.id);
+      for (let i = 0; i < candidates.length; i += 1) {
+        const account = candidates[i];
         let result;
         try {
           result = await syncCheckin(account, { force: force === true, nowMs: now() });
@@ -66,7 +67,7 @@ export function createCheckinScheduler({
         maybeLogTransition(account.id, result);
         results.push({ accountId: account.id, ...result });
         // 真正访问过上游的账号之间稍微错开，降低同 IP 同时请求的指纹特征。
-        if (!result.skipped && i < enabled.length - 1 && accountGapMs > 0) {
+        if (!result.skipped && i < candidates.length - 1 && accountGapMs > 0) {
           const gap = accountGapMs + Math.floor(Math.max(0, jitterMs) * 0.1 * random());
           await sleepFn(gap);
         }
