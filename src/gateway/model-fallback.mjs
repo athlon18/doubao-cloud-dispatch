@@ -89,6 +89,8 @@ export function createModelFallbackChat({
         model,
         ...(modelEntry ? { modelEntry } : {}),
       };
+      // 上下文档位只对主模型声明的 options 有效；切到备用模型时不沿用，避免给不支持的模型下发。
+      if (i > 0) delete attemptArgs.memoryProfileKey;
       // 备用模型不复用主模型已存在的云端会话，避免把深模型会话 ID 喂给另一个模型。
       if (i > 0 && attemptArgs.sessionKey) {
         delete attemptArgs.sessionKey;

@@ -43,6 +43,17 @@ dcd cooldown clear <key|all>
 
 `dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。
 
+## 模型目录同步脚本
+
+```bash
+# 从网关 /v1/models 同步 Codex 目录（含上下文档位虚拟模型）
+node bin/sync-model-catalog.mjs --target codex --models ~/.codex/doubao-cloud-models.json
+# 同时同步 Qoder CN provider 模型列表
+node bin/sync-model-catalog.mjs --target all --gateway http://127.0.0.1:18787 --key-file ~/.config/doubao-cloud-dispatch/api-key
+```
+
+`--dry-run` 只打印结果不写文件；写回前会自动创建备份。脚本不会硬编码模型或上下文档位，完全以网关 `/v1/models` 输出为准。
+
 ## 版本巡检脚本
 
 ```bash

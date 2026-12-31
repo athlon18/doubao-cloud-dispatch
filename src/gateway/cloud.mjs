@@ -1,5 +1,5 @@
 import { dispatchWithFallback, resolveTarget, redactSensitiveText } from '../cloud/index.mjs';
-import { workModeModels, modelContextWindow } from '../cloud/model-catalog.mjs';
+import { workModeModels, modelContextWindow, contextLengthOptions, modelContextLengthKey } from '../cloud/model-catalog.mjs';
 
 export function gatewayConfig(env = process.env) {
   // DOUBAO_GATEWAY_MODEL 只指定默认模型；完整模型清单默认从本地目录快照读取，显式刷新才请求上游。
@@ -41,19 +41,47 @@ export async function loadGatewayCatalog(catalogClient, { forceRefresh = false, 
   };
 }
 
+export const CONTEXT_MODEL_SUFFIX = '--ctx-';
+
 export function listGatewayModels(catalog) {
   const models = Array.isArray(catalog) ? catalog : catalog?.models || [];
-  return models.map((m) => {
+  const out = [];
+  for (const m of models) {
     const contextWindow = modelContextWindow(m);
-    return {
+    const options = contextLengthOptions(m);
+    const defaultKey = String(m?.contextLength?.defaultKey || '').trim();
+    const base = {
       id: m.id,
       display_name: m.name || m.id,
       object: 'model',
       created: 0,
       owned_by: 'doubao-cloud-dispatch',
       ...(contextWindow ? { context_window: contextWindow } : {}),
+      ...(options.length ? {
+        context_window_options: options.map((o) => ({
+          key: o.key,
+          name: o.name,
+          ...(o.contextWindow ? { context_window: o.contextWindow } : {}),
+          default: o.key === defaultKey,
+        })),
+      } : {}),
     };
-  });
+    out.push(base);
+    for (const opt of options) {
+      if (!opt.key || opt.key === defaultKey) continue;
+      out.push({
+        id: `${m.id}${CONTEXT_MODEL_SUFFIX}${opt.key}`,
+        display_name: `${m.name || m.id} · ${opt.name || opt.key}`,
+        object: 'model',
+        created: 0,
+        owned_by: 'doubao-cloud-dispatch',
+        base_model: m.id,
+        context_length_key: opt.key,
+        ...(opt.contextWindow ? { context_window: opt.contextWindow } : contextWindow ? { context_window: contextWindow } : {}),
+      });
+    }
+  }
+  return out;
 }
 
 export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
@@ -62,15 +90,49 @@ export function resolveGatewayModel(cfg, requestedModel, catalogModels = []) {
   const model = requested || String(cfg.defaultModel || '').trim() || available[0] || '';
   if (!model) return { ok: false, requested, available };
   const entry = catalogModels.find((m) => m.id === model);
-  if (!entry) return { ok: false, requested, available };
-  return { ok: true, requested, model, available, entry };
+  if (entry) return { ok: true, requested, model, available, entry };
+  // 虚拟上下文变体：<model-id>--ctx-<key>，把上下文档位编码为可选模型 slug（Codex / Qoder 等只能选 model 的客户端可直接使用）。
+  const bases = [...catalogModels].sort((a, b) => String(b.id).length - String(a.id).length);
+  for (const base of bases) {
+    const prefix = `${base.id}${CONTEXT_MODEL_SUFFIX}`;
+    if (!model.startsWith(prefix)) continue;
+    const rawKey = model.slice(prefix.length).trim();
+    const key = modelContextLengthKey(base, rawKey);
+    if (key) return { ok: true, requested, model: base.id, available, entry: base, contextLengthKey: key, variant: true };
+    return { ok: false, requested, available, invalidContextKey: rawKey, reason: 'invalid_context_length' };
+  }
+  return { ok: false, requested, available };
+}
+
+export function resolveGatewayContextLength(route, requestedKey) {
+  const entry = route?.entry;
+  if (!entry) return { ok: false, message: `model '${route?.requested || ''}' is not available` };
+  const bodyKeyRaw = requestedKey == null ? '' : String(requestedKey).trim();
+  const variantKey = route.contextLengthKey ? String(route.contextLengthKey).trim() : '';
+  if (variantKey && bodyKeyRaw && variantKey.toLowerCase() !== bodyKeyRaw.toLowerCase()) {
+    return { ok: false, message: `model '${route.requested}' selects context_length='${variantKey}' but request also specified '${bodyKeyRaw}'` };
+  }
+  const wanted = variantKey || bodyKeyRaw;
+  if (!wanted) return { ok: true, key: undefined };
+  const options = contextLengthOptions(entry);
+  if (!options.length) {
+    return { ok: false, message: `model '${entry.id}' does not declare selectable context_length options` };
+  }
+  const key = modelContextLengthKey(entry, wanted);
+  if (!key) {
+    return {
+      ok: false,
+      message: `invalid context_length '${wanted}' for model '${entry.id}'; available: ${options.map((o) => o.key).join(', ')}`,
+    };
+  }
+  return { ok: true, key };
 }
 
 /**
  * Send a plain-text chat prompt through the independent Doubao cloud runtime.
  * Uses normal chat mode (workTask=false), not cloud work-task dispatch.
  */
-export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, reasoningEffort, signal } = {}) {
+export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig(), env = process.env, onEvent, cookies, accountId, accountIdentity, conversationId, conversationProfile, lastSectionId, lastMessageIndex, localConversationId, needCreateConversation, reasoningEffort, memoryProfileKey, signal } = {}) {
   if (!text || !String(text).trim()) throw new Error('cloudChat: text is required');
   const modelItemKey = String(model || modelEntry?.id || cfg.defaultModel || '').trim();
   if (!modelItemKey) throw new Error('cloudChat: model is required');
@@ -86,6 +148,7 @@ export async function cloudChat({ text, model, modelEntry, cfg = gatewayConfig()
     ...(modelEntry?.agentMode != null ? { agentMode: modelEntry.agentMode } : {}),
     ...(modelEntry?.deepThink != null ? { deepThink: modelEntry.deepThink } : {}),
     ...(reasoningEffort != null ? { reasoningEffort } : {}),
+    ...(memoryProfileKey ? { memoryProfileKey: String(memoryProfileKey).trim() } : {}),
   };
   const identity = accountIdentity && typeof accountIdentity === 'object' ? accountIdentity : null;
   const boundProfile = identity?.profile || '';

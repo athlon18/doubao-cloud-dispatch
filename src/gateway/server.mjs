@@ -7,7 +7,7 @@ import { chatRequestToCanonical, buildChatCompletion } from './chat.mjs';
 import {
   anthropicRequestToCanonical, validateAnthropicRequest, buildAnthropicMessage,
 } from './anthropic.mjs';
-import { cloudChat, gatewayConfig, listGatewayModels, loadGatewayCatalog, resolveGatewayModel } from './cloud.mjs';
+import { cloudChat, gatewayConfig, listGatewayModels, loadGatewayCatalog, resolveGatewayModel, resolveGatewayContextLength } from './cloud.mjs';
 import { usageFromResult } from './token-estimate.mjs';
 import { createModelCatalogClient } from '../cloud/model-catalog.mjs';
 import { streamGatewayChat } from './streaming.mjs';
@@ -103,6 +103,9 @@ function sendProtocolError(res, status, family, { message, type, code } = {}) {
 }
 
 function modelNotFoundMessage(route) {
+  if (route.invalidContextKey) {
+    return `invalid context_length '${route.invalidContextKey}' in model '${route.requested}'; available models: ${route.available.join(', ') || '(none configured)'}`;
+  }
   return `model '${route.requested}' is not available on this gateway; available models: ${route.available.join(', ') || '(none configured)'}`;
 }
 
@@ -191,6 +194,14 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
     const direct = body.reasoningEffort ?? body.reasoning_effort;
     const nested = body.reasoning && typeof body.reasoning === 'object' ? body.reasoning.effort : undefined;
     const value = direct ?? nested;
+    return value == null || value === '' ? undefined : value;
+  }
+
+  // 上下文档位：支持顶层 context_length / contextLength / memory_profile_key 及 model_config.memory_profile_key。
+  function requestContextLength(body) {
+    if (!body || typeof body !== 'object') return undefined;
+    const nested = body.model_config && typeof body.model_config === 'object' ? body.model_config.memory_profile_key : undefined;
+    const value = body.context_length ?? body.contextLength ?? body.memory_profile_key ?? nested;
     return value == null || value === '' ? undefined : value;
   }
 
@@ -428,9 +439,10 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
 
       if (req.method === 'GET' && (path === '/v1/models' || path === '/models')) {
         const models = await catalogModels(url.searchParams.get('refresh') === '1');
+        const listed = listGatewayModels(models);
         if (req.headers['anthropic-version']) {
-          const data = models.map((m) => ({
-            type: 'model', id: m.id, display_name: m.name || m.id, created_at: '1970-01-01T00:00:00Z',
+          const data = listed.map((m) => ({
+            type: 'model', id: m.id, display_name: m.display_name || m.id, created_at: '1970-01-01T00:00:00Z',
           }));
           return sendJson(res, 200, {
             data,
@@ -439,7 +451,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
             last_id: data[data.length - 1]?.id || null,
           });
         }
-        return sendJson(res, 200, { object: 'list', data: listGatewayModels(models) });
+        return sendJson(res, 200, { object: 'list', data: listed });
       }
 
       const clientSignal = createClientAbortSignal(res);
@@ -471,6 +483,11 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
         const reasoningEffort = requestReasoningEffort(body);
+        const contextLength = resolveGatewayContextLength(route, requestContextLength(body));
+        if (!contextLength.ok) {
+          return sendProtocolError(res, 400, family, { message: contextLength.message, type: 'invalid_request_error', code: 'invalid_context_length' });
+        }
+        const contextArgs = contextLength.key ? { memoryProfileKey: contextLength.key } : {};
 
         if (stream) {
           res.writeHead(200, {
@@ -483,7 +500,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             const streamOutcome = await streamGatewayChat({
               family: 'openai-responses', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), ...contextArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -494,7 +511,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), ...contextArgs, signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const output = buildOutputItems(parsed);
         const usage = usageFromResult(result, prompt);
@@ -537,6 +554,11 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
         const reasoningEffort = requestReasoningEffort(body);
+        const contextLength = resolveGatewayContextLength(route, requestContextLength(body));
+        if (!contextLength.ok) {
+          return sendProtocolError(res, 400, family, { message: contextLength.message, type: 'invalid_request_error', code: 'invalid_context_length' });
+        }
+        const contextArgs = contextLength.key ? { memoryProfileKey: contextLength.key } : {};
 
         if (stream) {
           res.writeHead(200, {
@@ -551,7 +573,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
               family: 'openai-chat', res, id, model, created,
               includeUsage: body.stream_options?.include_usage === true || liveCfg.chatStreamIncludeUsage === true,
               allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), ...contextArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -562,7 +584,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), ...contextArgs, signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const usage = usageFromResult(result, prompt);
         const completion = buildChatCompletion({ id, model, parsed, created, usage });
@@ -604,6 +626,11 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const allowed = allowTools ? toolMap : new Map();
         const sessionArgs = sessionArgsFor(liveCfg, req, body, promptMeta);
         const reasoningEffort = requestReasoningEffort(body);
+        const contextLength = resolveGatewayContextLength(route, requestContextLength(body));
+        if (!contextLength.ok) {
+          return sendProtocolError(res, 400, family, { message: contextLength.message, type: 'invalid_request_error', code: 'invalid_context_length' });
+        }
+        const contextArgs = contextLength.key ? { memoryProfileKey: contextLength.key } : {};
 
         if (stream) {
           res.writeHead(200, {
@@ -616,7 +643,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           try {
             const streamOutcome = await streamGatewayChat({
               family: 'anthropic', res, id, model, allowedTools: allowed, chat: routedChat,
-              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal },
+              chatArgs: { text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), ...contextArgs, signal: clientSignal },
               logger, reqId, path, startedAt,
             });
             writeAdminTestMetaComment(req, res, streamOutcome?.result, streamOutcome?.result?.meta?.model || model);
@@ -627,7 +654,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           return;
         }
 
-        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), signal: clientSignal });
+        const result = await routedChat({ text: prompt, model, modelEntry: route.entry, cfg: liveCfg, __catalogModels: catalog, ...sessionArgs, ...(reasoningEffort != null ? { reasoningEffort } : {}), ...contextArgs, signal: clientSignal });
         const parsed = parseModelReply(result.text, allowed);
         const message = buildAnthropicMessage({ id, model, parsed });
         const usedModel = result?.meta?.model || model;

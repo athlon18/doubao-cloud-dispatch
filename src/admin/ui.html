@@ -1498,7 +1498,11 @@ dcd doctor</div>
       const list = models.filter((m) => !q || `${m.name || ''} ${m.id || ''} ${m.modeName || ''}`.toLowerCase().includes(q));
       let html = list.map((m) => {
         const selected = hidden.value === m.id;
-        const meta = [m.modeName, m.contextWindow ? Math.round(m.contextWindow / 1000) + 'K' : ''].filter(Boolean).join(' · ');
+        const contextOptions = Array.isArray(m.contextLength?.options) ? m.contextLength.options : [];
+        const contextMeta = contextOptions.length
+          ? '上下文 ' + contextOptions.map((o) => o.name || o.key).join('/')
+          : (m.contextWindow ? Math.round(m.contextWindow / 1000) + 'K' : '');
+        const meta = [m.modeName, contextMeta].filter(Boolean).join(' · ');
         return `<button type="button" class="cb-option ${selected ? 'selected' : ''}" data-value="${esc(m.id)}" role="option" aria-selected="${selected}">
           <span class="opt-main"><span class="opt-name">${esc(m.name)}</span><span class="opt-id">${esc(m.id)}${meta ? ' · ' + esc(meta) : ''}</span></span>
           <span class="opt-check">${icon('check', 'sm')}</span>
@@ -1882,8 +1886,14 @@ dcd doctor</div>
       $('#modelsRefresh').addEventListener('click', () => loadTab('models', true)); return;
     }
     const gw = state.overview?.gateway || {};
-    const rows = state.models.map((m) => `<tr><td class="mono small">${esc(m.id)}</td><td><b>${esc(m.name)}</b>${m.id === gw.defaultModel ? ' <span class="badge brand">默认</span>' : ''}</td><td>${esc(m.modeName || '—')}</td><td>${m.contextWindow ? esc(Number(m.contextWindow).toLocaleString()) + ' tokens' : '—'}</td></tr>`).join('');
-    c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录 <span class="badge">${state.models.length} 个</span></h2><div class="desc">默认读本地快照；点强制刷新才用当前账号身份请求豆包目录</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div>${rows ? '<div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>名称</th><th>模式</th><th>上下文窗口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">模型目录为空</div>'}</div>`;
+    const contextCell = (m) => {
+      const opts = Array.isArray(m.contextLength?.options) ? m.contextLength.options : [];
+      if (!opts.length) return m.contextWindow ? esc(Number(m.contextWindow).toLocaleString()) + ' tokens' : '—';
+      const defaultKey = m.contextLength?.defaultKey || '';
+      return opts.map((o) => `<span class="badge ${o.key === defaultKey ? 'brand' : ''}" title="${esc(o.key)}">${esc(o.name || o.key)}${o.contextWindow ? ' · ' + esc(Number(o.contextWindow).toLocaleString()) : ''}${o.key === defaultKey ? ' · 默认' : ''}</span>`).join(' ');
+    };
+    const rows = state.models.map((m) => `<tr><td class="mono small">${esc(m.id)}</td><td><b>${esc(m.name)}</b>${m.id === gw.defaultModel ? ' <span class="badge brand">默认</span>' : ''}</td><td>${esc(m.modeName || '—')}</td><td>${contextCell(m)}</td></tr>`).join('');
+    c.innerHTML = `<div class="card"><div class="card-head"><div><h2>模型目录 <span class="badge">${state.models.length} 个</span></h2><div class="desc">默认读本地快照；点强制刷新才用当前账号身份请求豆包目录；带多档上下文窗口的模型会列出全部档位（标“默认”为未选择时下发档位）</div></div><button class="btn sm" id="modelsRefresh">${icon('refresh', 'sm')}强制刷新</button></div>${rows ? '<div class="table-wrap"><table><thead><tr><th>模型 ID</th><th>名称</th><th>模式</th><th>上下文窗口</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">模型目录为空</div>'}</div>`;
     $('#modelsRefresh').addEventListener('click', () => loadTab('models', true));
   }
 
@@ -1906,6 +1916,7 @@ dcd doctor</div>
             <div class="form-grid test-setup-grid">
               <div class="field"><label for="testProtocol">协议端点</label><select id="testProtocol">${protocolOptions.map(([v, l, ep]) => `<option value="${v}">${l} · ${ep}</option>`).join('')}</select></div>
               <div class="field"><label>模型</label>${comboboxHtml('testModel', models, selectedModel, models.length ? '选择测试模型…' : '（未读取到模型，请先配置账号）')}</div>
+              <div class="field" id="testContextField" style="display:none"><label for="testContext">上下文窗口</label><select id="testContext"></select></div>
             </div>
             <div class="field"><label for="testSystem">系统提示词（可选）</label><textarea id="testSystem" style="min-height:76px" placeholder="例如：你是一个简洁的中文助手，回答不超过一句话"></textarea></div>
             <div class="field"><label for="testMessage">用户消息</label><textarea id="testMessage" placeholder="你好，请用一句话介绍自己">你好，请用一句话介绍自己</textarea></div>
@@ -1928,6 +1939,19 @@ dcd doctor</div>
       </div>`;
     initCombobox($('#testForm', c), models, { allowCustom: false });
     const form = $('#testForm', c), msgEl = $('#testMessage', c), sysEl = $('#testSystem', c), streamEl = $('#testStream', c), protoEl = $('#testProtocol', c);
+    const testModelEl = $('#testModel', c), ctxField = $('#testContextField', c), ctxSel = $('#testContext', c);
+    function syncTestContext() {
+      const m = models.find((x) => x.id === testModelEl.value);
+      const opts = Array.isArray(m?.contextLength?.options) ? m.contextLength.options : [];
+      if (!opts.length) { ctxField.style.display = 'none'; ctxSel.innerHTML = ''; return; }
+      const defaultKey = m.contextLength?.defaultKey || opts[0]?.key || '';
+      const prev = ctxSel.value;
+      ctxSel.innerHTML = opts.map((o) => `<option value="${esc(o.key)}">${esc(o.name || o.key)} · ${esc(Number(o.contextWindow || 0).toLocaleString())} tokens${o.key === defaultKey ? '（默认）' : ''}</option>`).join('');
+      ctxSel.value = opts.some((o) => o.key === prev) ? prev : defaultKey;
+      ctxField.style.display = '';
+    }
+    testModelEl.addEventListener('change', syncTestContext);
+    syncTestContext();
     const btn = $('#testSendBtn', c), box = $('#testResult', c), metaEl = $('#testMeta', c), rawWrap = $('#testRawWrap', c), rawEl = $('#testRaw', c), copyBtn = $('#testCopyBtn', c), clearBtn = $('#testClearBtn', c);
     let currentText = '';
     function setBusy(on) {
@@ -2042,6 +2066,7 @@ dcd doctor</div>
         system: sysEl.value.trim(),
         message,
         stream: streamEl.checked,
+        ...(ctxField.style.display !== 'none' && ctxSel.value ? { contextLength: ctxSel.value } : {}),
       };
       setBusy(true); clearBtn.disabled = true;
       currentText = '';

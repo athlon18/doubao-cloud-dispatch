@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+### Added
+
+- **模型上下文窗口档位（`context_length_config`）**：模型目录解析官方条目顶层 `context_length_config`（`default_key` / `option_list[].key/name`，按 `K=1000` / `M=1000000` 换算 tokens），新增 `parseContextLengthConfig` / `contextLengthOptions` / `modelContextLengthKey`，`modelContextWindow(model, key?)` 支持按档位取窗口值。
+- **网关三协议支持上下文选择**：`/v1/models` 基础条目新增 `context_window_options`，并为每个非默认档位生成虚拟模型 `<model-id>--ctx-<key>`（含 `base_model` / `context_length_key` / 档位 `context_window`）；Responses、Chat Completions、Anthropic Messages 均接受 `context_length`（别名 `contextLength` / `memory_profile_key` / `model_config.memory_profile_key`），与变体档位冲突或档位非法返回 `400 invalid_context_length`；Anthropic `/v1/models` 同样列出变体。
+- **协议透传 `memory_profile_key`**：桌面 `buildPayload`、Android/iOS `model_config` 写入 `memory_profile_key`；Samantha 仅在显式选择档位时在顶层附带 `model_config`（保持默认请求不变）。会话缓存按档位隔离，模型 fallback 时清除档位。
+- **管理后台上下文档位展示与快速测试**：模型目录表展示全部档位并标默认档；快速测试对带档位模型显示「上下文窗口」选择器，`POST /api/admin/test` 接受 `contextLength` 并透传到三协议请求；`GET /api/admin/models` 新增 `contextLength` 字段。
+- **Codex / Qoder 目录同步兼容**：`bin/sync-model-catalog.mjs` 可直接同步带上下文档位变体的 `/v1/models`，变体继承基础模型 reasoning 元数据；文档补充 `docs/gateway-protocol.md#上下文窗口档位`、`docs/admin-api.md`、`docs/cli.md`。
+
+### Verification
+
+- 新增 `test/cloud-context-length.test.mjs`（6 项）：目录解析与档位取值、网关模型列表/变体/非法档位、三协议入口透传与 400/404 拒绝、桌面/Samantha/Android/iOS 请求字段、Codex 变体目录与 reasoning 继承、管理后台 `/api/admin/models` 与快速测试透传。
+- `npm test` 全量通过；现有模型目录/网关/管理端测试无回归。
+
+### Known limitations
+
+- 上下文档位完全由上游模型目录下发；截至发布时生产 Mac 账号目录未返回 `context_length_config`，因此线上 `/v1/models` 暂不会凭空出现档位/变体，待上游对相应身份下发或接入 Windows 目录后自动生效。
+- Samantha 普通聊天官方请求不带 `model_config`；DCD 仅在显式选择档位时附带顶层 `model_config`，已实测服务端接受并返回 200，但响应不回显模型/上下文选择，无法仅凭响应证明服务端实际应用了该档位。
+
 ## [0.6.1] - 2026-12-31
 
 ### Added
