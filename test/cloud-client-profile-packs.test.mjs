@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   CLIENT_PROFILE_PACK_SCHEMA,
   CLIENT_PROFILE_CATALOG_SCHEMA,
@@ -592,6 +592,15 @@ test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM 
   });
   const { window } = dom;
   window.confirm = () => true;
+  if (window.HTMLDialogElement) {
+    window.HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute('open', ''); };
+    window.HTMLDialogElement.prototype.close = function close() { this.removeAttribute('open'); };
+  }
+  const autoConfirm = new window.MutationObserver(() => {
+    const ok = window.document.querySelector('dialog [data-dialog-ok]');
+    if (ok) ok.click();
+  });
+  autoConfirm.observe(window.document.body, { childList: true, subtree: true });
   const respond = (data, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => data });
   const calls = [];
   window.fetch = async (url, options = {}) => {
@@ -622,7 +631,20 @@ test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM 
       return respond({ error: { message: err.message } }, status);
     }
   };
-  window.eval(fs.readFileSync(path.join(root, 'src/admin/web/panels/desktop-adapters-ui.js'), 'utf8'));
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    fetch: globalThis.fetch,
+    location: globalThis.location,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+  };
+  globalThis.window = window;
+  globalThis.document = window.document;
+  globalThis.fetch = window.fetch;
+  globalThis.location = window.location;
+  globalThis.requestAnimationFrame = window.requestAnimationFrame?.bind(window) || ((fn) => setTimeout(fn, 0));
+  const panelModule = await import(`${pathToFileURL(path.join(root, 'src/admin/web/panels/desktop-adapters-ui.js')).href}?t=${Date.now()}`);
+  await panelModule.mountDesktopVersionPanels(window.document.querySelector('[data-version-center]'));
   const waitFor = async (fn, label) => {
     for (let i = 0; i < 100; i += 1) {
       const v = fn();
@@ -675,6 +697,11 @@ test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM 
   await waitFor(() => !window.document.querySelector('[data-pack-row="mac-client@2.43.0"]'), 'pack row removed');
   assert.equal(fs.existsSync(path.join(cfg, 'client-packs', 'mac-client', '2.43.0.json')), false);
   assert.match(window.document.querySelector('[data-pack-msg]').textContent, /已删除 mac-client@2\.43\.0/);
+  autoConfirm.disconnect();
+  for (const [key, value] of Object.entries(prevGlobals)) {
+    if (value === undefined) delete globalThis[key];
+    else globalThis[key] = value;
+  }
   dom.window.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });

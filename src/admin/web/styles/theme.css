@@ -450,3 +450,49 @@ dialog::backdrop{background:rgba(9,9,11,.45)}
 :root[data-theme="dark"] .qr-step{background:#18181b;border-color:var(--line);color:#a1a1aa}
 :root[data-theme="dark"] .qr-step.active{background:var(--brand-soft);border-color:var(--line);color:var(--brand)}
 :root[data-theme="dark"] .qr-text{color:#e4e4e7}
+
+/* ===== 组件化表单与配置页布局修正 ===== */
+.form-grid{align-items:start}
+.field{align-content:start}
+.field > .help{margin:0}
+.config-layout{align-items:start}
+.config-form-card{min-width:0}
+.config-aside{align-self:start;min-width:0}
+@media (min-width:1081px){.config-aside{position:sticky;top:78px}}
+.config-tabs{display:inline-flex;align-items:center;gap:2px;padding:3px;margin:0 0 18px;background:#f4f4f5;border:1px solid var(--line);border-radius:9px;max-width:100%}
+.config-tab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:12.5px;font-weight:500;white-space:nowrap;transition:.15s}
+.config-tab:hover{color:var(--text)}
+.config-tab.active{background:#fff;color:#09090b;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.config-tab .icon{width:14px;height:14px}
+.config-tab-hint{display:none}
+.cfg-summary-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.summary-pill{display:flex;align-items:center;justify-content:flex-start;gap:6px;min-width:0;border-radius:7px;padding:7px 9px;background:#fafafa;border:1px solid var(--line);font-size:11.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.summary-pill .dot{flex:0 0 auto}
+.config-kv{margin-top:14px;grid-template-columns:78px 1fr;gap:8px 10px;font-size:12px}
+.config-models-note{line-height:1.7}
+.config-restart-alert{margin-bottom:14px}
+.fallback-picker{display:flex;gap:8px;align-items:flex-end}
+.fallback-picker-select{flex:1;min-width:200px}
+.fallback-list{gap:6px;margin-top:8px}
+.fallback-item{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:8px;padding:7px 9px;background:#fafafa}
+.fallback-meta{min-width:0}
+.fallback-meta b{font-size:12.5px;font-weight:600}
+.fallback-actions{display:flex;gap:4px;flex:0 0 auto}
+.fallback-actions .btn.sm{height:26px;min-width:26px;padding:0 7px}
+.config-cli-card .cfg-preview{margin-top:2px}
+.config-aside .card.tight{padding:16px}
+.card-head-actions{flex-wrap:wrap}
+.risk-page .card-head-actions{gap:8px}
+.risk-policy-toggles{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center}
+.risk-policy-grid{gap:14px 16px}
+.risk-event-pager{flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:1080px){.config-aside{position:static}}
+@media (max-width:560px){.config-tabs{display:flex;width:100%}.config-tab{flex:1;justify-content:center}.cfg-summary-pills{grid-template-columns:1fr}.fallback-picker{align-items:stretch;flex-direction:column}.fallback-picker-select{min-width:0}}
+
+/* 深色主题：组件化新增样式 */
+:root[data-theme="dark"] .config-tabs{background:#18181b;border-color:var(--line)}
+:root[data-theme="dark"] .config-tab{color:#a1a1aa}
+:root[data-theme="dark"] .config-tab:hover{color:#fafafa}
+:root[data-theme="dark"] .config-tab.active{background:#27272a;color:#fafafa;box-shadow:0 1px 2px rgba(0,0,0,.5)}
+:root[data-theme="dark"] .summary-pill,:root[data-theme="dark"] .fallback-item{background:#0f0f11;border-color:var(--line);color:#d4d4d8}
+:root[data-theme="dark"] .fallback-meta b{color:#fafafa}

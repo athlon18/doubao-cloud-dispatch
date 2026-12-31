@@ -1,6 +1,7 @@
-// 管理后台「桌面客户端适配器」面板：通过 MutationObserver 挂载到「版本中心」页，
-// 由 /api/admin/overview 的 desktopAdapters 公开矩阵渲染。仅展示公开版本元数据。
-(function mountDesktopAdaptersPanel() {
+// 管理后台「桌面客户端适配器 / 当前版本 / 客户端画像包」功能面板：由版本中心页显式挂载，
+// 数据来自 /api/admin/overview 的 desktopAdapters / clientVersions / clientVersionPacks。仅展示公开版本元数据。
+import { confirmAction, promptAction } from '../core/dialog.js';
+
   const SOURCE_LABELS = { explicit: '显式覆盖', env: '环境变量', 'hot-update': '客户端热更新', bundled: '安装包内置', identity: '账号身份', fallback: '静态基线' };
 
   function esc(v) {
@@ -539,9 +540,7 @@
       actionBtn.disabled = true;
       try {
         if (action === 'delete') {
-          const confirmed = window.__dcdConfirm
-            ? await window.__dcdConfirm({ title: '删除外部画像包', message: `确认删除外部画像包 ${packId}？删除后不可恢复，若它正被 active/灰度引用会自动回退。`, confirmText: '删除', danger: true })
-            : window.confirm(`确认删除外部画像包 ${packId}？删除后不可恢复，若它正被 active/灰度引用会自动回退。`);
+          const confirmed = await confirmAction({ title: '删除外部画像包', message: `确认删除外部画像包 ${packId}？删除后不可恢复，若它正被 active/灰度引用会自动回退。`, confirmText: '删除', danger: true });
           if (!confirmed) { actionBtn.disabled = false; return; }
           const data = await adminJson(`/api/admin/client-packs/${encodeURIComponent(packId)}${surface ? `?surface=${encodeURIComponent(surface)}` : ''}`, { method: 'DELETE' });
           replacePanel(data.catalog, `已删除 ${packId}`);
@@ -549,9 +548,7 @@
           const data = await adminJson('/api/admin/client-packs/activate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface, packId }) });
           replacePanel(data.catalog, `已切换当前版本为 ${packId}`);
         } else if (action === 'canary') {
-          const input = window.__dcdPrompt
-            ? await window.__dcdPrompt({ title: '设置灰度比例', label: '灰度百分比（0-100，0 表示清除）', value: '20', placeholder: '0-100', confirmText: '应用', maxLength: 3 })
-            : window.prompt(`设置 ${packId} 的灰度百分比（0-100，0 表示清除）`, '20');
+          const input = await promptAction({ title: '设置灰度比例', label: '灰度百分比（0-100，0 表示清除）', value: '20', placeholder: '0-100', confirmText: '应用', maxLength: 3 });
           if (input === null) { actionBtn.disabled = false; return; }
           const percent = Number(input);
           if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('灰度百分比必须是 0-100 的数字');
@@ -594,19 +591,16 @@
 
   let lastFetchAt = 0;
   let inflight = null;
-  async function ensurePanel() {
-    const content = document.getElementById('content');
-    if (!content) return;
-    // 仅在「版本中心」页挂载：面板统一渲染到 [data-version-center] 宿主内，不再堆在概览页。
-    const host = content.querySelector('[data-version-center]');
-    if (!host || host.querySelector('[data-desktop-adapters-panel]')) return;
-    if (host.querySelector('[data-desktop-adapters-anchor]')) return;
-    const anchor = document.createElement('div');
-    anchor.dataset.desktopAdaptersAnchor = '1';
-    host.appendChild(anchor);
+
+  // 由版本中心页显式挂载到宿主节点，不再使用 MutationObserver 轮询 #content。
+  export async function mountDesktopVersionPanels(host) {
+    if (!host) return [];
+    if (host.querySelector('[data-desktop-adapters-panel]')) return [];
     try {
       if (!inflight && Date.now() - lastFetchAt > 1500) {
-        inflight = fetch('/api/admin/overview', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).finally(() => { inflight = null; lastFetchAt = Date.now(); });
+        inflight = fetch('/api/admin/overview', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : null))
+          .finally(() => { inflight = null; lastFetchAt = Date.now(); });
       }
       const data = await (inflight || fetch('/api/admin/overview', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)));
       const adapters = Array.isArray(data?.desktopAdapters?.adapters) ? data.desktopAdapters.adapters : [];
@@ -614,20 +608,9 @@
       const versionsPanel = buildClientVersionsPanel(data?.clientVersions, data?.clientVersionTimeline);
       const catalog = data?.clientVersionPacks || data?.clientVersions?.clientProfilePacks;
       const packsPanel = buildClientPacksPanel(catalog);
-      if (anchor.isConnected && host.contains(anchor)) anchor.replaceWith(panel, versionsPanel, packsPanel);
-      else anchor.remove();
+      host.append(panel, versionsPanel, packsPanel);
+      return [panel, versionsPanel, packsPanel];
     } catch {
-      anchor.remove();
+      return [];
     }
   }
-
-  const observer = new MutationObserver(() => { ensurePanel(); });
-  function boot() {
-    const content = document.getElementById('content');
-    if (!content) return;
-    observer.observe(content, { childList: true, subtree: true });
-    ensurePanel();
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
-  else boot();
-})();

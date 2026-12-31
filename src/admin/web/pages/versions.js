@@ -1,7 +1,9 @@
-// 版本中心页：挂载桌面适配器、跨端版本态势、版本巡检与客户端画像包面板。
+// 版本中心页：显式挂载桌面适配器、当前版本、客户端画像包与版本巡检面板组件。
 import { icon } from '../core/shared.js';
+import { mountDesktopVersionPanels } from '../panels/desktop-adapters-ui.js';
+import { mountVersionMonitorPanel } from '../panels/version-monitor-ui.js';
 
-export function renderVersions(c) {
+export async function renderVersions(c) {
   c.innerHTML = `
     <div class="versions-hero card">
       <div class="card-head">
@@ -15,5 +17,10 @@ export function renderVersions(c) {
         </div>
       </div>
     </div>
-    <div data-version-center="1" class="version-center-host"></div>`;
+    <div data-version-center="1" class="version-center-host stack"></div>`;
+  const host = c.querySelector('[data-version-center]');
+  if (!host) return;
+  // 面板按固定顺序挂载：适配器矩阵 → 当前版本 → 画像包 → 版本巡检。
+  await mountDesktopVersionPanels(host);
+  await mountVersionMonitorPanel(host);
 }

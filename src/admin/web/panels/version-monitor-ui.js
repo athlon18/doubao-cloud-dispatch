@@ -1,6 +1,5 @@
-// 管理后台「版本巡检」卡片：挂载到「版本中心」页，读取 /api/admin/version-monitor，
+// 管理后台「版本巡检」功能面板：由版本中心页显式挂载，读取 /api/admin/version-monitor，
 // 支持「立即检查」按钮触发 POST /api/admin/version-monitor/check。仅展示公开版本元数据。
-(function mountVersionMonitorPanel() {
   function esc(v) {
     return String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -144,39 +143,14 @@
     }
   }
 
-  let anchor = null;
-  let loading = false;
-  async function ensurePanel() {
-    const content = document.getElementById('content');
-    if (!content) return;
-    const host = content.querySelector('[data-version-center]');
-    if (!host || host.querySelector('[data-version-monitor-panel]')) return;
-    if (loading) return;
-    if (!anchor || !anchor.isConnected) {
-      anchor = document.createElement('div');
-      anchor.dataset.versionMonitorAnchor = '1';
-      host.appendChild(anchor);
-    }
-    loading = true;
-    try {
-      const panel = buildPanel();
-      const btn = panel.querySelector('[data-version-monitor-check]');
-      btn?.addEventListener('click', () => runCheck(btn, panel));
-      if (anchor.isConnected && host.contains(anchor)) anchor.replaceWith(panel);
-      else { loading = false; return; }
-      renderPanel(panel);
-    } finally {
-      loading = false;
-    }
+  // 由版本中心页显式挂载到宿主节点，不再使用 MutationObserver 轮询 #content。
+  export async function mountVersionMonitorPanel(host) {
+    if (!host) return null;
+    if (host.querySelector('[data-version-monitor-panel]')) return host.querySelector('[data-version-monitor-panel]');
+    const panel = buildPanel();
+    const btn = panel.querySelector('[data-version-monitor-check]');
+    btn?.addEventListener('click', () => runCheck(btn, panel));
+    host.appendChild(panel);
+    await renderPanel(panel);
+    return panel;
   }
-
-  const observer = new MutationObserver(() => { ensurePanel(); });
-  function boot() {
-    const content = document.getElementById('content');
-    if (!content) return;
-    observer.observe(content, { childList: true, subtree: true });
-    ensurePanel();
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
-  else boot();
-})();
