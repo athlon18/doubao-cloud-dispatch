@@ -106,6 +106,6 @@ test('migrate-config 将 accounts.json 中旧目录 offlineFile 改写为相对�
   assert.equal(applied.ok, true);
   const migrated = JSON.parse(fs.readFileSync(path.join(dst, 'accounts.json'), 'utf8'));
   assert.equal(migrated.accounts[0].routes[0].offlineFile, 'mobile-ios-a.json');
-  assert.equal((fs.statSync(path.join(dst, 'accounts.json')).mode & 0o777), 0o600);
+  if (process.platform !== 'win32') assert.equal((fs.statSync(path.join(dst, 'accounts.json')).mode & 0o777), 0o600);
   assert.throws(() => execFileSync(process.execPath, [script, '--from', src, '--to', dst, '--apply'], { encoding: 'utf8', stdio: 'pipe' }));
 });
