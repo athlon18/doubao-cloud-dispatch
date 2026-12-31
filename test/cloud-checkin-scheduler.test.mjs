@@ -223,7 +223,7 @@ test('签到只读判断：今日无「立即签到」按钮记为暂不可领�
   assert.equal(v.checkinPending, false);
 });
 
-test('后台调度器：启动延迟 + 周期 tick，只遍历启用账号，异常不拖垮其他账号', async () => {
+test('后台调度器：启动延迟 + 周期 tick，启用与停用账号都参与签到，异常不拖垮其他账号', async () => {
   const timers = [];
   let intervalCb = null;
   const fakeTimers = {
@@ -259,11 +259,13 @@ test('后台调度器：启动延迟 + 周期 tick，只遍历启用账号，异
   assert.equal(timers[1].ms, 60000);
   await timers[0].fn();
   await new Promise((r) => setImmediate(r));
-  assert.deepEqual(seen, ['a', 'b']);
+  assert.deepEqual(seen, ['a', 'off', 'b']);
   const out = await scheduler.runCycle({ trigger: 'manual' });
-  assert.equal(out.results.length, 2);
-  assert.equal(out.results[1].state, 'failed');
-  assert.equal(out.results[1].pending, true);
+  assert.equal(out.results.length, 3);
+  assert.equal(out.results[1].accountId, 'off');
+  assert.equal(out.results[1].state, 'already');
+  assert.equal(out.results[2].state, 'failed');
+  assert.equal(out.results[2].pending, true);
   scheduler.stop();
   assert.equal(scheduler.started, false);
   intervalCb = null;

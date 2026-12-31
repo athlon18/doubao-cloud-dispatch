@@ -93,6 +93,11 @@ function renderQuotaBlock(a) {
   if (qp.reasonLabel && qp.status !== 'claimable' && qp.status !== 'none') detailParts.push('原因：' + qp.reasonLabel);
   if (qp.error && qp.status === 'error') detailParts.push('失败原因：' + qp.error);
   if (qp.nextAttemptAt && !isSettled && qp.status !== 'claimable') detailParts.push('下次重试 ' + fmtTime(qp.nextAttemptAt));
+  const checkinFailed = qp.auto?.state === 'failed' || qp.auto?.state === 'claim_rejected';
+  // 停用账号不参与路由，但后台仍会自动签到；状态未决时在卡片上保留手动检查/签到按钮。
+  const showCheckinButton = qp.status === 'claimable' || checkinFailed
+    || (a.enabled === false && qp.status !== 'done' && qp.status !== 'none');
+  const checkinButtonLabel = qp.status === 'claimable' ? '立即签到' : (checkinFailed ? '重试签到' : '检查签到');
   const detailHtml = detailParts.length ? `<div class="checkin-detail">${esc(detailParts.join(' · '))}</div>` : '';
   return {
     html: `<div class="acc-quota ${qp.quotaOk ? '' : 'is-empty'}" title="${esc(qp.o?.quotaError || '')}">
@@ -103,8 +108,8 @@ function renderQuotaBlock(a) {
       </div>
       <div class="acc-quota-side">
         <span class="checkin-pill ${qp.status}" title="${esc(qp.pillTitle)}">${esc(qp.pillText)}</span>
-        ${qp.status === 'claimable' || qp.auto?.state === 'failed' || qp.auto?.state === 'claim_rejected'
-          ? `<button class="btn sm ${qp.status === 'claimable' ? 'primary' : ''}" type="button" data-action="checkin-now" data-id="${esc(a.id)}">${qp.status === 'claimable' ? '立即签到' : '重试签到'}</button>`
+        ${showCheckinButton
+          ? `<button class="btn sm ${qp.status === 'claimable' ? 'primary' : ''}" type="button" data-action="checkin-now" data-id="${esc(a.id)}">${checkinButtonLabel}</button>`
           : ''}
       </div>
     </div>
@@ -129,7 +134,7 @@ export function renderAccountCard(a, { index, total, checked }) {
         <label class="select-check" title="选择账号"><input type="checkbox" data-select-id="${esc(a.id)}" ${checked ? 'checked' : ''} aria-label="选择账号 ${esc(a.label)}"></label>
         <div class="avatar">${esc(String(a.nickname || a.label || '豆').slice(0, 1).toUpperCase())}</div>
         <div class="acc-head-main">
-          <div class="acc-title"><span class="rank-chip">#${index + 1}</span><span class="acc-name" title="${esc(a.nickname || a.label)}">${esc(a.label)}</span>${a.nickname && a.nickname !== a.label ? `<span class="acc-nick" title="豆包账号昵称">${esc(a.nickname)}</span>` : ''}${roleBadge}<span class="badge ${a.enabled ? 'ok' : ''}">${a.enabled ? '已启用' : '已停用'}</span>${a.identity ? `<span class="badge ok" title="独立设备身份 ${esc(a.identity.deviceIdMasked || '')}">${esc(a.identity.label || a.surface)}</span>` : `<span class="badge warn" title="旧账号未绑定独立设备身份，建议点击扫码续期重新绑定">身份未绑定</span>`}</div>
+          <div class="acc-title"><span class="rank-chip">#${index + 1}</span><span class="acc-name" title="${esc(a.nickname || a.label)}">${esc(a.label)}</span>${a.nickname && a.nickname !== a.label ? `<span class="acc-nick" title="豆包账号昵称">${esc(a.nickname)}</span>` : ''}${roleBadge}<span class="badge ${a.enabled ? 'ok' : ''}" title="${a.enabled ? '参与网关路由与请求' : '停用仅停止网关路由与请求，后台仍会自动签到'}">${a.enabled ? '已启用' : '已停用'}</span>${a.identity ? `<span class="badge ok" title="独立设备身份 ${esc(a.identity.deviceIdMasked || '')}">${esc(a.identity.label || a.surface)}</span>` : `<span class="badge warn" title="旧账号未绑定独立设备身份，建议点击扫码续期重新绑定">身份未绑定</span>`}</div>
           <div class="acc-sub" title="账号 ID：${esc(a.id)}">优先级 ${esc(a.priority)} · 更新 ${esc(fmtTime(a.updatedAt))} · <span class="mono">${esc(a.id)}</span></div>
         </div>
         <button class="acc-refresh-btn" type="button" data-action="refresh-account" data-id="${esc(a.id)}" title="刷新该账号额度、签到与名称" aria-label="刷新账号 ${esc(a.label)}">${icon('refresh', 'sm')}</button>
