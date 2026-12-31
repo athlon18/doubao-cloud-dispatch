@@ -1,5 +1,5 @@
 // 账号用量弹窗：积分、签到与 Token 消耗明细，以及立即签到操作。
-import { $, api, esc, icon, toast, showToastError, fmtInt, fmtTime, fmtDuration, state, loadTab } from '../core/shared.js';
+import { $, api, esc, toast, showToastError, fmtInt, fmtTime, fmtDuration, state, loadTab } from '../core/shared.js';
 import { deriveCheckin } from '../core/checkin.js';
 
   // ---- account usage dialog (quota + token) ----

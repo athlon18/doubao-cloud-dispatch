@@ -92,13 +92,6 @@
   }
 
   const PACK_SURFACE_LABELS = { 'mac-client': 'macOS', 'windows-client': 'Windows', android: 'Android', ios: 'iOS' };
-  const PACK_FIELD_NAMES = [
-    'appVersion', 'state', 'label', 'build', 'versionCode', 'packageName',
-    'runtimeVersion', 'chromiumVersion', 'channel', 'signerProfile', 'signerVersion',
-    'verification', 'verifiedAt', 'lastVerifiedVersion', 'lastVerifiedAt',
-    'stateReason', 'protocol.profile', 'protocol.endpoint', 'protocol.transport', 'protocol.signing',
-    'userAgent', 'capabilities', 'requires',
-  ];
 
   function packErrorText(err) {
     return String(err?.message || err || '操作失败');
@@ -113,21 +106,6 @@
       throw new Error(msg);
     }
     return data || {};
-  }
-
-  function formatCapabilities(caps) {
-    if (!caps || typeof caps !== 'object') return '—';
-    const parts = [];
-    for (const [key, value] of Object.entries(caps)) {
-      if (value === true) parts.push(key);
-      else if (value && typeof value === 'object') {
-        const supported = value.supported !== false && value.enabled !== false;
-        if (!supported) continue;
-        const opts = Array.isArray(value.options) ? value.options.map((x) => (typeof x === 'string' ? x : (x && (x.key || x.id || x.value)) || '')).filter(Boolean) : [];
-        parts.push(opts.length ? `${key}(${opts.join('/')})` : key);
-      }
-    }
-    return parts.length ? parts.join(' · ') : '—';
   }
 
   function packStateBadge(state) {

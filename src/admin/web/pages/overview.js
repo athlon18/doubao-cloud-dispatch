@@ -1,5 +1,5 @@
 // 概览页：核心统计、接入信息、快捷入口与版本提示。
-import { $, api, esc, icon, fmtDuration, state, paintReleaseVersion, refreshReleaseVersion } from '../core/shared.js';
+import { api, esc, icon, fmtDuration, state, paintReleaseVersion, refreshReleaseVersion } from '../core/shared.js';
 
   async function renderOverview(c) {
     const ov = await api('/overview'); state.overview = ov;
@@ -67,7 +67,7 @@ dcd doctor</div>
           <button class="quick-link" type="button" data-goto-tab="accounts">${icon('accounts', 'sm')}<span><b>账号池</b><small>登录态、额度与自动签到</small></span></button>
           <button class="quick-link" type="button" data-goto-tab="config">${icon('config', 'sm')}<span><b>网关配置</b><small>模型、通道、流式与路由参数</small></span></button>
           <button class="quick-link" type="button" data-goto-tab="risk">${icon('shield', 'sm')}<span><b>风控中心</b><small>线路隔离、动态策略与事件</small></span></button>
-          <button class="quick-link" type="button" data-goto-tab="status">${icon('status', 'sm')}<span><b>运行状态</b><small>调用统计与冷却台账</small></span></button>
+          <button class="quick-link" type="button" data-goto-tab="status">${icon('status', 'sm')}<span><b>运行状态</b><small>调用统计与冷却记录</small></span></button>
         </div>
       </div>`;
     paintReleaseVersion(ov, ov.releaseVersion);

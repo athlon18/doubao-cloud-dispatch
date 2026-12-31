@@ -1,5 +1,5 @@
 // 快速测试页：流式/非流式对话测试与工具调用预览。
-import { $, api, esc, icon, toast, showToastError, state, loadTab } from '../core/shared.js';
+import { $, api, esc, icon, toast, copyText, fmtDuration, fmtInt, state, notifyUnauthorized } from '../core/shared.js';
 import { comboboxHtml, initCombobox } from '../components/combobox.js';
 
   async function renderTest(c) {
@@ -101,7 +101,7 @@ import { comboboxHtml, initCombobox } from '../components/combobox.js';
     async function runTest(payload) {
       const started = performance.now();
       const res = await fetch('/api/admin/test', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
-      if (res.status === 401) { showLogin(); throw new Error('登录已过期，请重新登录'); }
+      if (res.status === 401) { notifyUnauthorized(); throw new Error('登录已过期，请重新登录'); }
       const ct = res.headers.get('content-type') || '';
       if (!res.ok || !ct.includes('text/event-stream')) {
         let data = null;

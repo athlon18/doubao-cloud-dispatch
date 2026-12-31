@@ -283,7 +283,7 @@ import { $, $$, api, toast, showToastError, loadTab } from '../core/shared.js';
       qrState.timer = null;
       if (!qrDialog.open || qrState.id !== id) return;
       try { const view = await api('/accounts/qr/' + encodeURIComponent(id)); if (qrState.id !== id) return; qrApply(view); }
-      catch (err) {
+      catch {
         if (qrState.id !== id) return;
         $('#qrStatusText').textContent = '网络异常，重试中…';
         scheduleQrPoll(2500);

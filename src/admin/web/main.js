@@ -8,7 +8,7 @@ import './styles/dialogs.css';
 import './styles/packs.css';
 import './styles/theme.css';
 
-import { $, $$, api, icon, copyText, state, titles, NAV, loadTab as navigateTab, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
+import { $, $$, api, icon, copyText, state, titles, NAV, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
 import { initTheme, toggleTheme } from './core/theme.js';
 import { stopQrPolling } from './dialogs/qr.js';
 import './dialogs/account-edit.js';

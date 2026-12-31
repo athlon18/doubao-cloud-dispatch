@@ -65,4 +65,4 @@ import { api } from './api.js';
   function isManualCooldown(x) { return x?.requiresManualVerification === true; }
   function cooldownSummary(x) { return isManualCooldown(x) ? ('需人工验证' + (x.subtype ? ' · ' + x.subtype : '')) : ('冷却 ' + fmtDuration(x.remainingMs)); }
 
-export { releaseStatusInfo, paintReleaseVersion, refreshReleaseVersion, isManualCooldown, cooldownSummary };
+export { paintReleaseVersion, refreshReleaseVersion, isManualCooldown, cooldownSummary };

@@ -1,5 +1,5 @@
 // 运行状态页：账号统计、通道冷却与清理操作。
-import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab, cooldownSummary, isManualCooldown } from '../core/shared.js';
+import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab, isManualCooldown } from '../core/shared.js';
 
   async function renderStatus(c) {
     const data = await api('/status'); state.status = data;
@@ -29,7 +29,7 @@ import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, 
           <div class="table-wrap"><table><thead><tr><th>账号</th><th>请求</th><th>成功</th><th>失败</th><th>上次耗时</th><th>上次使用</th><th>最近错误</th></tr></thead><tbody>${statRows}</tbody></table></div>
         </div>
         <div class="card">
-          <div class="card-head"><div><h2>通道冷却 / 验证台账</h2><div class="desc">通道条目按 <span class="mono">channel:场景</span> 记录共享风控，线路条目按 <span class="mono">账号ID:profile</span> 记录单号+通道线路冷却，账号条目按 <span class="mono">账号ID:*</span> 记录单号限流/验证；参数与事件在「风控中心」动态维护，清理不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
+          <div class="card-head"><div><h2>通道冷却 / 验证记录</h2><div class="desc">通道条目按 <span class="mono">channel:场景</span> 记录共享风控，线路条目按 <span class="mono">账号ID:profile</span> 记录单号+通道线路冷却，账号条目按 <span class="mono">账号ID:*</span> 记录单号限流/验证；参数与事件在「风控中心」动态维护，清理不会影响正在进行的请求</div></div><button class="btn sm danger" id="clearAllCd">全部清除</button></div>
           <div class="table-wrap"><table><thead><tr><th>条目</th><th>状态</th><th>标记时间</th><th>冷却至</th><th>剩余</th><th>错误码</th><th>原因</th><th>操作</th></tr></thead><tbody>${cdRows}</tbody></table></div>
         </div>
       </div>`;

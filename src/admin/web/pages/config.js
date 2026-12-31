@@ -1,5 +1,5 @@
 // 网关配置页：基础/高级分组表单、等效 CLI 命令与保存。
-import { $, $$, api, esc, icon, toast, showToastError, state, loadTab, cliQuote } from '../core/shared.js';
+import { $, $$, api, esc, icon, toast, showToastError, copyText, state, loadTab, cliQuote } from '../core/shared.js';
 import { comboboxHtml, initCombobox } from '../components/combobox.js';
 
   async function renderConfig(c) {
@@ -257,12 +257,15 @@ import { comboboxHtml, initCombobox } from '../components/combobox.js';
         ['--stream-enabled', $('#cfgStreamEnabled', c).checked ? 'true' : 'false'],
         ['--non-stream-enabled', $('#cfgNonStreamEnabled', c).checked ? 'true' : 'false'],
         ['--stream-keepalive-ms', $('#cfgKeepalive', c).value.trim()],
+        ['--first-byte-timeout-sec', $('#cfgFirstByteTimeout', c).value.trim()],
+        ['--stream-idle-timeout-sec', $('#cfgStreamIdleTimeout', c).value.trim()],
         ['--chat-stream-include-usage', $('#cfgIncludeUsage', c).checked ? 'true' : 'false'],
         ['--routing-strategy', $('#cfgRoutingStrategy', c).value],
         ['--failover-enabled', $('#cfgFailoverEnabled', c).checked ? 'true' : 'false'],
         ['--session-sticky-enabled', $('#cfgSessionSticky', c).checked ? 'true' : 'false'],
         ['--context-reuse-enabled', $('#cfgContextReuse', c).checked ? 'true' : 'false'],
         ['--max-account-attempts', $('#cfgMaxAttempts', c).value.trim()],
+        ['--zero-quota-weight', $('#cfgZeroQuotaWeight', c).value.trim()],
         ['--cooldown-sec', $('#cfgCooldownSec', c).value.trim()],
         ['--account-min-interval-ms', $('#cfgAccountMinInterval', c).value.trim()],
         ['--enable-responses', $('#cfgEnableResponses', c).checked ? 'true' : 'false'],
