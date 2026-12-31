@@ -82,6 +82,7 @@ export function parseModelCatalog(reply) {
     if (typeof extra === 'string') {
       try { extra = JSON.parse(extra); } catch { extra = null; }
     }
+    const contextLength = parseContextLengthConfig(entry?.context_length_config ?? mode?.context_length_config);
     const model = {
       id,
       name: clean(entry.name) || id,
@@ -90,10 +91,16 @@ export function parseModelCatalog(reply) {
       modeName: clean(mode.name),
       deepThink: modeId === '2' && depth === 4 ? 3 : depth,
       extra: plain(extra) ? { ...extra } : {},
+      ...(contextLength ? { contextLength } : {}),
     };
     const rank = (m) => (String(m.modeId) === '3' && Number(m.agentMode) === 1 ? 3 : String(m.modeId) === '3' ? 2 : Number(m.agentMode) === 1 ? 1 : 0);
     const prev = index.get(id);
-    if (!prev || rank(model) >= rank(prev)) index.set(id, model);
+    if (!prev || rank(model) >= rank(prev)) {
+      if (!model.contextLength && prev?.contextLength) model.contextLength = prev.contextLength;
+      index.set(id, model);
+    } else if (model.contextLength && !prev.contextLength) {
+      prev.contextLength = model.contextLength;
+    }
   }
 
   for (const item of arr(reply?.data?.entry_list)) {
@@ -134,9 +141,69 @@ export function workModeModels(catalog) {
   return arr(models).filter((m) => String(m?.modeId || '') === '3' && Number(m?.agentMode) === 1);
 }
 
-export function modelContextWindow(model) {
+const CONTEXT_WINDOW_UNITS = { k: 1000, m: 1000000 };
+
+function contextWindowTokens(value, fallbackText) {
+  const direct = Number.parseInt(value, 10);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  const text = String(fallbackText ?? '').trim();
+  const match = text.match(/^(\d+(?:\.\d+)?)\s*([kKmM])$/);
+  if (!match) return null;
+  const number = Number(match[1]);
+  if (!Number.isFinite(number) || number <= 0) return null;
+  return Math.round(number * CONTEXT_WINDOW_UNITS[match[2].toLowerCase()]);
+}
+
+/** 解析官方模型条目下发的 context_length_config（上下文档位）。 */
+export function parseContextLengthConfig(raw) {
+  let cfg = raw;
+  if (typeof cfg === 'string') {
+    try { cfg = JSON.parse(cfg); } catch { return null; }
+  }
+  if (!plain(cfg)) return null;
+  const rawOptions = arr(cfg.option_list ?? cfg.options ?? cfg.optionList);
+  const seen = new Set();
+  const options = [];
+  for (const opt of rawOptions) {
+    if (!opt || typeof opt !== 'object') continue;
+    const key = clean(opt.key ?? opt.value ?? opt.id).trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const name = clean(opt.name ?? opt.label ?? opt.display_name) || key;
+    const contextWindow = contextWindowTokens(opt.total_window_size ?? opt.window_size ?? opt.tokens, name)
+      ?? contextWindowTokens(null, key);
+    options.push({ key, name, ...(contextWindow ? { contextWindow } : {}) });
+  }
+  if (!options.length) return null;
+  const rawDefault = clean(cfg.default_key ?? cfg.defaultKey ?? cfg.default).trim();
+  const defaultKey = options.some((o) => o.key === rawDefault) ? rawDefault : options[0].key;
+  return { defaultKey, options };
+}
+
+export function contextLengthOptions(model) {
+  return arr(model?.contextLength?.options).map((o) => ({ ...o }));
+}
+
+export function modelContextWindow(model, contextKey = '') {
+  const cfg = model?.contextLength;
+  if (cfg?.options?.length) {
+    const key = String(contextKey || '').trim();
+    const hit = (key && cfg.options.find((o) => o.key === key))
+      || cfg.options.find((o) => o.key === cfg.defaultKey)
+      || cfg.options[0];
+    if (hit?.contextWindow) return hit.contextWindow;
+  }
   const n = Number.parseInt(model?.extra?.total_window_size, 10);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function modelContextLengthKey(model, requestedKey = '') {
+  const cfg = model?.contextLength;
+  const key = String(requestedKey || '').trim();
+  if (!key) return undefined;
+  if (!cfg?.options?.length) return null;
+  const hit = cfg.options.find((o) => o.key === key) || cfg.options.find((o) => o.key.toLowerCase() === key.toLowerCase());
+  return hit ? hit.key : null;
 }
 
 /**

@@ -51,6 +51,16 @@
 - `DOUBAO_GATEWAY_MODEL` / `defaultModel` 只决定默认模型，不是白名单；留空时取目录第一项。
 - `fallbackModels` 是模型级排队回退链（最多 20 个，按顺序去重）：主模型返回“前方还有 N 个任务，正在排队中”或同类排队错误时，网关会自动切换到下一个目录内存在的备用模型；不会因为账号限流/人机验证切换模型。Web 管理后台「配置 → 模型与路由」可增删和排序，保存后热生效。
 
+### 上下文窗口档位
+
+官方模型目录里部分模型带 `context_length_config`（例如 Windows 豆包 2.43.6 的 DeepSeek V4.1 Flash 支持 `256k / 300k / 1m`，默认 `300k`）。网关解析该配置并提供两种选择方式：
+
+- **模型能力接口**：`/v1/models` 的基础条目保留 `context_window`（默认档位数值）并附加 `context_window_options`（`key / name / context_window / default`）；同时为每个非默认档位生成虚拟模型变体 `<model-id>--ctx-<key>`（`display_name` 带档位后缀，`base_model` / `context_length_key` 标注来源，`context_window` 为该档数值）。Anthropic 格式的 `/v1/models` 也会列出这些变体。
+- **请求参数**：三协议入口均接受顶层 `context_length`（别名 `contextLength` / `memory_profile_key`）或 `model_config.memory_profile_key`。使用变体模型时不传参数即按变体档位下发；变体档位与请求参数冲突、模型未声明可选档位却显式传档位、或档位不在模型 `option_list` 中，返回 `400 invalid_context_length`；不传参数且使用基础模型时不下发 `memory_profile_key`，沿用官方默认档位。
+- **协议透传**：桌面 `/chat/completion`、Android/iOS 移动协议写入 `option.model_config.memory_profile_key`；Samantha 普通聊天官方 2.43.6 请求本身不带 `model_config`，仅当显式选择档位时在顶层附带 `model_config`（含 `model_item_key`、`memory_profile_key` 等），不选择时保持原请求不变。模型级 fallback 切到备用模型时会清除档位，避免给未声明该档位的模型下发；会话复用按档位隔离。
+- **Codex / Qoder 等只支持选模型的客户端**：直接选 `<model-id>--ctx-<key>` 虚拟模型即可；`bin/sync-model-catalog.mjs` 从 `/v1/models` 同步时会把这些变体写入目录，并让变体继承基础模型的 reasoning 档位元数据。
+- 说明：档位配置完全由上游模型目录驱动，不在网关硬编码。若当前账号身份的目录未下发 `context_length_config`（例如当前生产 Mac 账号目录），`/v1/models` 不会凭空生成档位；待上游下发或接入对应客户端身份的目录后自动出现。
+
 ### 调用示例
 
 ```bash

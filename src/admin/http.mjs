@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
+import { fetchModelCatalog, modelContextWindow, contextLengthOptions } from '../cloud/model-catalog.mjs';
 import {
   loadRateLimitState, clearProfileCooldowns, clearCooldownEntry,
   getRiskOverview, saveRiskPolicy, clearRiskBlocks,
@@ -138,12 +138,28 @@ function sanitizeBlock(block, now = Date.now()) {
 
 function modelList(catalog) {
   const models = Array.isArray(catalog) ? catalog : catalog?.models || [];
-  return models.map((m) => ({
-    id: m.id,
-    name: m.name || m.id,
-    modeName: m.modeName || '',
-    contextWindow: Number.parseInt(m?.extra?.total_window_size, 10) || null,
-  }));
+  return models.map((m) => {
+    const options = contextLengthOptions(m);
+    const contextWindow = modelContextWindow(m);
+    const defaultKey = String(m?.contextLength?.defaultKey || '') || options[0]?.key || '';
+    return {
+      id: m.id,
+      name: m.name || m.id,
+      modeName: m.modeName || '',
+      contextWindow,
+      ...(options.length ? {
+        contextLength: {
+          defaultKey,
+          options: options.map((o) => ({
+            key: o.key,
+            name: o.name,
+            contextWindow: o.contextWindow ?? contextWindow,
+            default: o.key === defaultKey,
+          })),
+        },
+      } : {}),
+    };
+  });
 }
 
 const QUICK_TEST_PROTOCOLS = {
@@ -160,12 +176,14 @@ function normalizeQuickTestProtocol(raw) {
   return 'openai-chat-completions';
 }
 
-function buildQuickTestBody({ protocol, model, message, system, stream }) {
+function buildQuickTestBody({ protocol, model, message, system, stream, contextLength }) {
   const messages = [];
   if (system) messages.push({ role: 'system', content: system });
   messages.push({ role: 'user', content: message });
+  const contextKey = String(contextLength || '').trim();
+  const contextField = contextKey ? { context_length: contextKey } : {};
   if (protocol === 'openai-responses') {
-    const body = { model, input: messages, stream };
+    const body = { model, input: messages, stream, ...contextField };
     return body;
   }
   if (protocol === 'anthropic-messages') {
@@ -175,9 +193,10 @@ function buildQuickTestBody({ protocol, model, message, system, stream }) {
       ...(system ? { system } : {}),
       messages: [{ role: 'user', content: message }],
       stream,
+      ...contextField,
     };
   }
-  const body = { model, messages, stream };
+  const body = { model, messages, stream, ...contextField };
   if (stream) body.stream_options = { include_usage: true };
   return body;
 }
@@ -1426,7 +1445,8 @@ export function createAdminHandler({
           if (protocol === 'anthropic-messages') headers['x-api-key'] = apiKey;
         }
         if (protocol === 'anthropic-messages') headers['anthropic-version'] = '2023-06-01';
-        const payload = buildQuickTestBody({ protocol, model, message, system, stream });
+        const contextLength = String(body.contextLength ?? body.context_length ?? body.memory_profile_key ?? '').trim();
+        const payload = buildQuickTestBody({ protocol, model, message, system, stream, contextLength });
         const timeoutSec = Number(live.timeoutSec ?? 0) || 0;
         const timeoutMs = timeoutSec > 0 ? Math.max(30000, timeoutSec * 1000) : 120000;
         const controller = new AbortController();

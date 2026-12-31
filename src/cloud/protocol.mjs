@@ -164,6 +164,7 @@ export function buildPayload(text, opts = {}) {
 
   const modelKey = t.modelItemKey;
   const effort = normalizeReasoningEffort(opts.reasoningEffort);
+  const memoryProfileKey = typeof opts.memoryProfileKey === 'string' ? opts.memoryProfileKey.trim() : '';
   const modeId = opts.modeId != null ? String(opts.modeId) : '3';
   const agentMode = opts.agentMode != null ? Number(opts.agentMode) : 1;
   const deepThink = opts.deepThink != null ? Number(opts.deepThink) : 10001;
@@ -243,7 +244,7 @@ export function buildPayload(text, opts = {}) {
       message_storage_type: 0,
       related_deleted_message_ids: {},
       connector_info_list: [],
-      model_config: { model_item_key: modelKey, model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), reasoning_effort: effort },
+      model_config: { model_item_key: modelKey, model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams), reasoning_effort: effort, ...(memoryProfileKey ? { memory_profile_key: memoryProfileKey } : {}) },
       aggregate_params: {
         mention_skill_list: '[]',
         mention_plugin_list: '[]',
@@ -400,6 +401,7 @@ export function buildSamanthaPayload(text, opts = {}) {
   const sectionId = opts.sectionId || opts.lastSectionId || '0';
   const extraOption = opts.completionOption && typeof opts.completionOption === 'object' ? opts.completionOption : {};
   const extraBody = opts.extraBody && typeof opts.extraBody === 'object' && !Array.isArray(opts.extraBody) ? opts.extraBody : {};
+  const memoryProfileKey = typeof opts.memoryProfileKey === 'string' ? opts.memoryProfileKey.trim() : '';
   const thinkFlags = samanthaThinkFlags(opts);
   const eventId = opts.eventId != null ? String(opts.eventId) : '0';
   const completionOption = {
@@ -446,6 +448,17 @@ export function buildSamanthaPayload(text, opts = {}) {
   if (botId) payload.bot_id = String(botId);
   if (opts.ext && typeof opts.ext === 'object') payload.ext = opts.ext;
   if (opts.userContext && typeof opts.userContext === 'object') payload.user_context = opts.userContext;
+  // 官方 2.43.6 普通 Samantha 请求本身不带 model_config；仅在显式选择上下文档位时附带顶层扩展，
+  // 让 Samantha 链路也能把模型与 memory_profile_key 传给服务端（服务端已实测接受该额外字段，不回显选择结果）。
+  if (memoryProfileKey) {
+    const modelKey = opts.modelItemKey || resolveTarget(opts).modelItemKey;
+    payload.model_config = {
+      model_item_key: modelKey,
+      model_extra_params: modelExtraParamsFor(modelKey, opts.modelExtraParams),
+      memory_profile_key: memoryProfileKey,
+      ...(opts.reasoningEffort != null && opts.reasoningEffort !== '' ? { reasoning_effort: normalizeReasoningEffort(opts.reasoningEffort) } : {}),
+    };
+  }
   return payload;
 }
 

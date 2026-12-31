@@ -138,8 +138,8 @@ export function syncCodex({ models, args, overrides } = {}) {
       context_window: ctx,
       max_context_window: ctx,
     };
-    // 按 slug 回灌仓库内置 reasoning 元数据；上游清单缺失/不同步时以内置为准。
-    const ov = overrides?.[slug];
+    // 按 slug 回灌仓库内置 reasoning 元数据；上下文变体沿用基础模型的 reasoning 档位。
+    const ov = overrides?.[slug] || (m.base_model ? overrides?.[String(m.base_model)] : undefined);
     if (ov) {
       for (const f of REASONING_OVERRIDE_FIELDS) {
         if (ov[f] !== undefined) next[f] = ov[f];

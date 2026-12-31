@@ -70,6 +70,8 @@ curl http://127.0.0.1:18787/v1/chat/completions \
 
 Codex / OpenAI SDK 将 `base_url` 指向 `http://127.0.0.1:18787/v1` 即可；Anthropic SDK 使用 `http://127.0.0.1:18787` 并携带对应 API 密钥。端点、流式事件、工具桥与模型目录细节见 [docs/gateway-protocol.md](docs/gateway-protocol.md)。
 
+模型目录声明了 `context_length_config`（如 `256K / 300K / 1M` 上下文窗口）时，`/v1/models` 会同时暴露 `context_window_options` 与各档位虚拟模型 `<model-id>--ctx-<key>`，Codex 等客户端可直接选择档位；请求也可用 `context_length` 参数指定，管理后台模型目录与快速测试同步支持。详见 [上下文窗口档位](docs/gateway-protocol.md#上下文窗口档位)。
+
 ## 容器运行
 
 仓库提供单镜像 `Dockerfile` 与 `compose.yaml`。扫码登录、桌面设备身份注册、管理后台、账号池、自动签到与风控台账全部在容器内脱机完成，不依赖宿主机官方客户端或 GUI：

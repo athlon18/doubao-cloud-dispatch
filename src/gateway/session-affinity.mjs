@@ -247,7 +247,8 @@ export function createSessionAwareChat({ baseChat, sessionCache, logger = consol
     const blocks = Array.isArray(sessionBlocks) ? sessionBlocks : null;
     const hasBlocks = Boolean(blocks && blocks.length > 0);
     const accountId = String(args.accountId || '');
-    const model = String(args.model || '').trim();
+    const baseModel = String(args.model || '').trim();
+    const model = args.memoryProfileKey ? `${baseModel}#ctx=${String(args.memoryProfileKey).trim()}` : baseModel;
     if (!sessionCache || !sessionKey || !accountId) {
       return baseChat(args);
     }
