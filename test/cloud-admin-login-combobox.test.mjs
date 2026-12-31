@@ -51,3 +51,24 @@ test('应用壳导航路由拆分与组合框外部点击收口', () => {
   assert.match(main, /closeComboboxes\(\)/);
   assert.doesNotMatch(main, /function tabFromHash\(\)/);
 });
+
+test('登录弹窗视图收口：标题/阶段/状态文案与 aria-live/aria-current', () => {
+  const view = read('src/admin/web/components/login/login-dialog-view.js');
+  const controller = read('src/admin/web/components/login/login-dialog.js');
+  const html = read('src/admin/ui.html');
+  assert.ok(view.includes('export function renderLoginTitleView'));
+  assert.ok(view.includes('export function setQrStatusMessage'));
+  assert.ok(view.includes('export function renderSmsSetupStageView'));
+  assert.ok(view.includes('export function renderQrStageOpenView'));
+  assert.ok(view.includes("el.setAttribute('aria-current', 'step')"));
+  assert.match(controller, /renderLoginTitleView\(/);
+  assert.match(controller, /setQrStatusMessage\(/);
+  assert.doesNotMatch(controller, /\$\('#qrTitle'\)\.textContent/);
+  assert.doesNotMatch(controller, /\$\('#qrStatusText'\)\.textContent/);
+  assert.match(html, /id="qrStatusText"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(html, /id="smsStatusText"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(html, /data-step="scan"[^>]*aria-current="step"/);
+  assert.match(html, /data-sms-step="send"[^>]*aria-current="step"/);
+  const smsView = read('src/admin/web/components/login/sms-login-view.js');
+  assert.ok(smsView.includes("el.setAttribute('aria-current', 'step')"));
+});

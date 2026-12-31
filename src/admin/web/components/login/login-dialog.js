@@ -1,6 +1,6 @@
 // 登录弹窗组件：扫码会话轮询/约 50 秒自动刷新、登录端选择、扫码/手机号模式切换与目标账号上下文。
 import { $, api, toast, loadTab } from '../../core/shared.js';
-import { renderLoginSurfaceView, renderLoginModeView, renderQrStepsView, resetQrStageView, renderQrStartingView, renderQrErrorView, renderQrStatusView } from './login-dialog-view.js';
+import { renderLoginSurfaceView, renderLoginModeView, renderQrStepsView, resetQrStageView, renderQrStartingView, renderQrErrorView, renderQrStatusView, renderLoginTitleView, setQrStatusMessage, renderSmsSetupStageView, renderQrStageOpenView, renderQrSetupCollapsedView } from './login-dialog-view.js';
 
 export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }) {
   // ---- QR login dialog ----
@@ -18,8 +18,8 @@ export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }
     renderLoginModeView(qrDialog, loginMode);
     if (!$('#qrStage').classList.contains('hidden') || !$('#smsStage').classList.contains('hidden')) return;
     const target = qrState.targetId || smsLogin.getTargetId();
-    $('#qrTitle').textContent = (target ? '更新登录态 · ' + (qrState.targetLabel || smsLogin.getTargetLabel()) : '')
-      || (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号');
+    renderLoginTitleView((target ? '更新登录态 · ' + (qrState.targetLabel || smsLogin.getTargetLabel()) : '')
+      || (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号'));
   }
   function stopQrPolling() { if (qrState.timer) { clearTimeout(qrState.timer); qrState.timer = null; } }
   function stopQrAutoRefresh() { if (qrState.refreshTimer) { clearTimeout(qrState.refreshTimer); qrState.refreshTimer = null; } }
@@ -37,11 +37,8 @@ export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }
     setLoginSurface(surface || getLoginSurface());
     qrState.targetId = accountId; qrState.targetLabel = label; qrState.label = label;
     smsLogin.setTarget(accountId, label);
-    $('#qrStage').classList.add('hidden'); $('#smsStage').classList.add('hidden');
-    $('#qrSetup').classList.remove('hidden');
-    $('#qrLabel').value = label || '';
+    renderSmsSetupStageView({ accountId, label });
     setLoginMode('sms');
-    $('#qrTitle').textContent = accountId ? '手机号登录更新账号 · ' + label : '手机号登录豆包账号';
     $('#smsMobile').focus();
   }
   function qrApply(view) {
@@ -49,7 +46,7 @@ export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }
     const status = renderQrStatusView(qrDialog, view);
     if (status === 'waiting_scan') {
       // 上游二维码有效期约 63 秒；自动在约 50 秒时换新码，避免用户扫到过期二维码。
-      $('#qrStatusText').textContent = (view.message || '请使用豆包 App 扫码登录') + ' · 约 50 秒后自动刷新';
+      setQrStatusMessage((view.message || '请使用豆包 App 扫码登录') + ' · 约 50 秒后自动刷新');
       scheduleQrAutoRefresh();
     } else if (status === 'scanned' || status === 'confirmed' || status === 'expired' || status === 'error') {
       // 已扫码进入手机确认阶段时不换码，避免打断确认。
@@ -91,7 +88,7 @@ export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }
       try { const view = await api('/accounts/qr/' + encodeURIComponent(id)); if (qrState.id !== id) return; qrApply(view); }
       catch {
         if (qrState.id !== id) return;
-        $('#qrStatusText').textContent = '网络异常，重试中…';
+        setQrStatusMessage('网络异常，重试中…');
         scheduleQrPoll(2500);
       }
     }, delay);
@@ -120,19 +117,15 @@ export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }
     setLoginSurface(inferred);
     qrState.targetId = accountId; qrState.targetLabel = label; qrState.label = label;
     smsLogin.setTarget(accountId, label);
-    $('#smsMobile').value = '';
-    $('#qrTitle').textContent = accountId ? '扫码更新登录态 · ' + label : '扫码登录豆包账号';
-    $('#qrSetup').classList.add('hidden'); $('#smsStage').classList.add('hidden'); $('#qrStage').classList.remove('hidden');
-    $('#qrManualBtn').textContent = accountId ? '改用 Cookie 手动更新' : '改用 Cookie 手动导入';
+    renderQrStageOpenView({ accountId, label, manualText: accountId ? '改用 Cookie 手动更新' : '改用 Cookie 手动导入' });
     if (!qrDialog.open) qrDialog.showModal();
     if (accountId) {
       startQrSession({ accountId, label, enabled: true, surface: getLoginSurface() });
     } else {
       qrReset();
-      $('#qrStage').classList.add('hidden'); $('#qrSetup').classList.remove('hidden');
+      renderQrSetupCollapsedView();
       setLoginMode('qr');
-      $('#qrTitle').textContent = '扫码登录豆包账号';
-      $('#qrLabel').value = '';
+      renderLoginTitleView('扫码登录豆包账号');
       $('#qrLabel').focus();
     }
   }
@@ -148,9 +141,9 @@ export function createLoginDialog({ dialog: qrDialog, smsLogin, onManualCookie }
   $('#loginModeSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-mode]'); if (!btn) return;
     setLoginMode(btn.dataset.mode);
-    $('#qrTitle').textContent = (qrState.targetId || smsLogin.getTargetId())
+    renderLoginTitleView((qrState.targetId || smsLogin.getTargetId())
       ? (loginMode === 'qr' ? '扫码更新登录态 · ' : '手机号登录更新账号 · ') + (qrState.targetLabel || smsLogin.getTargetLabel())
-      : (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号');
+      : (loginMode === 'qr' ? '扫码登录豆包账号' : '手机号登录豆包账号'));
     if (loginMode === 'sms') $('#smsMobile').focus(); else $('#qrLabel').focus();
   });
   smsLogin.bindEvents();

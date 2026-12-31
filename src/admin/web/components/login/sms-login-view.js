@@ -5,7 +5,9 @@ function smsStepsView(step) {
   const order = ['send', 'verify', 'done'];
   const cur = order.indexOf(step);
   for (const el of $('#qrDialog').querySelectorAll('[data-sms-step]')) {
-    el.classList.toggle('active', order.indexOf(el.dataset.smsStep) === cur);
+    const on = order.indexOf(el.dataset.smsStep) === cur;
+    el.classList.toggle('active', on);
+    if (on) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
   }
 }
 

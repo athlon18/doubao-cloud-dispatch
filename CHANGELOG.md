@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+- **登录弹窗视图收口与状态播报（0.13.0）**：`login-dialog.js` 剩余的标题、扫码/手机号阶段切换、二维码状态文案与弹窗打开视图组装全部收敛到 `login-dialog-view.js`（新增 `renderLoginTitleView` / `setQrStatusMessage` / `renderSmsSetupStageView` / `renderQrStageOpenView` / `renderQrSetupCollapsedView`），控制器不再直接改写 `#qrTitle` / `#qrStatusText`；扫码与手机号状态文本补 `role="status"` / `aria-live="polite"` / `aria-atomic="true"`，扫码与短信步骤当前项补 `aria-current="step"` 并随步骤切换同步；新增静态回归断言，版本从 `0.12.0` 升至 `0.13.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.12.0] - 2027-01-01
 
 - **移动端侧栏抽屉与命令面板 ARIA 收口（0.12.0）**：新增 `components/shell/sidebar-drawer.js`（`setupSidebarDrawer()`）统一移动端侧栏抽屉：动态遮罩 `.sidebar-backdrop`、点击遮罩/侧栏外部关闭、`Escape` 关闭并把焦点归还菜单按钮、窗口恢复桌面宽度自动关闭，菜单按钮同步维护 `aria-controls="side"` / `aria-expanded` / `aria-label`（打开/关闭菜单）；`main.js` 导航点击改走 `drawer.close()`；命令面板触发按钮补 `aria-controls="commandDialog"` / 初始 `aria-expanded="false"`，关闭时清理搜索框 `aria-activedescendant`；新增静态回归测试，版本从 `0.11.0` 升至 `0.12.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
