@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createAdminStore } from '../src/admin/store.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
 import { defaultMobileOfflineFile, resolveMobileOfflineFile } from '../src/cloud/mobile-offline.mjs';
@@ -36,14 +37,16 @@ async function withServer(store, cfg = {}, fn) {
 }
 
 test('DCD_CONFIG_DIR 统一驱动全部运行数据路径', () => {
-  const env = { HOME: '/tmp/old-home', DCD_CONFIG_DIR: '/tmp/dcd-data' };
-  assert.equal(defaultMobileOfflineFile('ios', env), '/tmp/dcd-data/mobile-ios.json');
-  assert.equal(resolveMobileOfflineFile('mobile-ios-a.json', 'ios', env), '/tmp/dcd-data/mobile-ios-a.json');
-  assert.equal(resolveMobileOfflineFile('/abs/mobile-ios.json', 'ios', env), '/abs/mobile-ios.json');
-  assert.equal(defaultStateFile(env), '/tmp/dcd-data/sessions.json');
-  assert.equal(defaultCookieFile(env), '/tmp/dcd-data/cookies.json');
-  assert.equal(defaultRateLimitFile(env), '/tmp/dcd-data/risk-ledger.sqlite3');
-  assert.equal(resolveRiskDbFile('', env), '/tmp/dcd-data/risk-ledger.sqlite3');
+  const dataDir = path.join(os.tmpdir(), 'dcd-data');
+  const env = { HOME: path.join(os.tmpdir(), 'old-home'), DCD_CONFIG_DIR: dataDir };
+  assert.equal(defaultMobileOfflineFile('ios', env), path.join(dataDir, 'mobile-ios.json'));
+  assert.equal(resolveMobileOfflineFile('mobile-ios-a.json', 'ios', env), path.join(dataDir, 'mobile-ios-a.json'));
+  const absFile = path.join(os.tmpdir(), 'abs-mobile-ios.json');
+  assert.equal(resolveMobileOfflineFile(absFile, 'ios', env), absFile);
+  assert.equal(defaultStateFile(env), path.join(dataDir, 'sessions.json'));
+  assert.equal(defaultCookieFile(env), path.join(dataDir, 'cookies.json'));
+  assert.equal(defaultRateLimitFile(env), path.join(dataDir, 'risk-ledger.sqlite3'));
+  assert.equal(resolveRiskDbFile('', env), path.join(dataDir, 'risk-ledger.sqlite3'));
 });
 
 test('/healthz 无鉴权存活；/readyz 按账号池返回 200/503；/health 带版本号', async () => {
@@ -93,7 +96,7 @@ test('migrate-config 将 accounts.json 中旧目录 offlineFile 改写为相对�
       ],
     }],
   }, null, 2), { mode: 0o600 });
-  const script = new URL('../scripts/migrate-config.mjs', import.meta.url).pathname;
+  const script = fileURLToPath(new URL('../scripts/migrate-config.mjs', import.meta.url));
   const dry = JSON.parse(execFileSync(process.execPath, [script, '--from', src, '--to', dst], { encoding: 'utf8' }));
   assert.equal(dry.mode, 'dry-run');
   assert.equal(dry.offlinePathsRewritten, 1);
