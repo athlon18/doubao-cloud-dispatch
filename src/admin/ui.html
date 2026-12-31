@@ -89,7 +89,7 @@
   </main>
 </div>
 
-<dialog id="qrDialog">
+<dialog id="qrDialog" aria-labelledby="qrTitle">
   <div class="modal-card">
     <div class="modal-head">
       <h2 id="qrTitle">扫码登录豆包账号</h2>
@@ -179,7 +179,7 @@
   </div>
 </dialog>
 
-<dialog id="cookieDialog">
+<dialog id="cookieDialog" aria-labelledby="cookieDialogTitle">
   <form method="dialog" class="modal-card" id="cookieForm">
     <div class="modal-head">
       <h2 id="cookieDialogTitle">更新登录态</h2>
@@ -199,7 +199,7 @@
   </form>
 </dialog>
 
-<dialog id="accountEditDialog">
+<dialog id="accountEditDialog" aria-labelledby="accountEditTitle">
   <form method="dialog" class="modal-card" id="accountEditForm">
     <div class="modal-head">
       <h2 id="accountEditTitle">编辑账号</h2>
@@ -244,7 +244,7 @@
   </form>
 </dialog>
 
-<dialog id="accountUsageDialog">
+<dialog id="accountUsageDialog" aria-labelledby="accountUsageTitle">
   <div class="modal-card">
     <div class="modal-head">
       <h2 id="accountUsageTitle">账号用量</h2>
@@ -259,7 +259,7 @@
   </div>
 </dialog>
 
-<dialog id="commandDialog" aria-label="快速跳转">
+<dialog id="commandDialog" aria-label="快速跳转" aria-modal="true">
   <div class="command-card">
     <div class="command-search">
       <span id="commandSearchIcon"></span>
@@ -275,7 +275,7 @@
   </div>
 </dialog>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="false"></div>
 
 
 </body>

@@ -13,6 +13,8 @@ function bindDismiss(dialog, finish, value) {
 export function confirmAction({ title = '确认操作', message = '', confirmText = '确认', cancelText = '取消', danger = false } = {}) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', title);
     dialog.innerHTML = `<div class="modal-card">
       <div class="modal-head"><h2></h2></div>
       <div class="modal-body"><div class="confirm-message"></div></div>
@@ -50,6 +52,8 @@ export function promptAction({
 } = {}) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', title);
     dialog.innerHTML = `<form method="dialog" class="modal-card">
       <div class="modal-head"><h2></h2></div>
       <div class="modal-body">

@@ -107,6 +107,7 @@ function buildCommands() {
     { group: '操作', label: '刷新当前页面', hint: '重新读取当前页数据', icon: 'refresh', keywords: ['refresh', 'reload', '刷新'], action: () => loadTab(state.tab, true) },
     { group: '操作', label: '复制网关 API 地址', hint: location.origin + '/v1', icon: 'copy', keywords: ['copy', 'api', 'url'], action: () => copyText(location.origin + '/v1') },
     { group: '操作', label: '复制管理后台地址', hint: location.origin + '/admin', icon: 'copy', keywords: ['copy', 'admin'], action: () => copyText(location.origin + '/admin') },
+    { group: '操作', label: '复制当前页面链接', hint: '包含当前页签的直达地址', icon: 'copy', keywords: ['copy', 'link', 'url', '页面'], action: () => copyText(location.origin + '/admin' + location.hash) },
     { group: '外观', label: '主题：浅色', hint: '使用浅色外观', icon: 'sun', keywords: ['theme', 'light'], action: () => setThemePreference('light') },
     { group: '外观', label: '主题：深色', hint: '使用深色外观', icon: 'moon', keywords: ['theme', 'dark'], action: () => setThemePreference('dark') },
     { group: '外观', label: '主题：跟随系统', hint: '随系统浅色/深色自动切换', icon: 'monitor', keywords: ['theme', 'system', 'auto'], action: () => setThemePreference('system') },

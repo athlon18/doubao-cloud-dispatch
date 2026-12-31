@@ -41,7 +41,7 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 
 `pages/versions.js` 渲染宿主 `<div data-version-center>` 后依次 `await mountDesktopVersionPanels(host)`、`await mountVersionMonitorPanel(host)`：
 
-- `panels/desktop-adapters-ui.js` 只导出 `mountDesktopVersionPanels(host)` 做拉取与挂载编排；三个面板组件在 `components/version-center/`：`desktop-adapters-panel.js`（适配器矩阵）、`client-versions-panel.js`（跨端版本态势）、`client-packs-panel.js`（画像包控制）、`client-pack-view.js`（版本明细表/灰度/回退历史列表纯渲染）、`client-pack-detail.js`（徽标/运行时/协议/能力单元格与详情展开行）、`client-pack-form-view.js`（新增/编辑表单模板）、`client-pack-form.js`（表单预填与 payload 收集）。删除/灰度操作直接调用 `core/dialog.js`，不再依赖 `window.__dcdConfirm/__dcdPrompt`。
+- `panels/desktop-adapters-ui.js` 只导出 `mountDesktopVersionPanels(host)` 做拉取与挂载编排；三个面板组件在 `components/version-center/`：`desktop-adapters-panel.js`（适配器矩阵）、`client-versions-panel.js`（跨端版本态势）、`client-packs-panel.js`（面板骨架/提示/重挂载）、`client-pack-actions.js`（详情展开/设为当前/灰度/回滚/增删改动作与 API 编排）、`client-pack-view.js`（版本明细表/灰度/回退历史列表纯渲染）、`client-pack-detail.js`（徽标/运行时/协议/能力单元格与详情展开行）、`client-pack-form-view.js`（新增/编辑表单模板）、`client-pack-form.js`（表单预填与 payload 收集）。删除/灰度操作直接调用 `core/dialog.js`，不再依赖 `window.__dcdConfirm/__dcdPrompt`。
 - `panels/version-monitor-ui.js` 只做入口转发；版本巡检面板实现在 `components/version-center/version-monitor-panel.js`（拉取 `/api/admin/version-monitor`、绑定「立即检查」）与 `version-monitor-view.js`（巡检摘要、适配器快照、漂移/变化/告警纯渲染）。
 - 不再使用 `MutationObserver` 轮询 `#content`，页面卸载或重复进入时不会重复挂载。
 
@@ -51,11 +51,12 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 
 - 配置页：`components/config/config-field-renderer.js` 按 `/api/admin/meta` schema 纯渲染字段、分组与模式页签，`gateway-config-form.js` 只做挂载、备用模型编辑器组合与 payload/CLI 收集，`config-summary-card.js` / `cli-preview-card.js` / `fallback-models-editor.js` 各自独立；`pages/config.js` 只做取数、保存与模式编排。
 - 应用壳：`components/shell/auth-panel.js` 的 `createAuthPanel()` 负责登录表单、首次初始化提示、退出登录与 `/session` 探测；`components/shell/theme-menu.js` 负责三态主题菜单；`main.js` 保留入口装配、导航高亮、哈希路由与页面加载错误重试按钮（`data-goto-tab`）。
+- 弹窗与可访问性：静态弹窗通过 `aria-labelledby` 关联标题，`core/dialog.js` 动态确认/输入框带 `aria-modal` 与 `aria-label`，Toast 容器与消息带 `role=status` / `role=alert` 与 `aria-live`；命令面板新增「复制当前页面链接」。
 - 风控页：`components/risk/risk-policy-form.js`（schema 策略表单）、`components/risk/risk-tables.js`（横幅/通道/线路池/冷却记录纯渲染）、`components/risk/risk-events.js`（每页 20 条分页事件组件，页码状态内聚）；`pages/risk.js` 只做取数与清除动作编排。
 - 版本中心：`panels/desktop-adapters-ui.js` 与 `panels/version-monitor-ui.js` 作为显式 `mount*` 入口，由 `pages/versions.js` 挂载；巡检视图与面板组件在 `components/version-center/`。
 - 账号池：`components/account-card.js`（单卡组合）、`components/accounts/account-pool-summary.js`（路由概览/账号汇总/批量栏/线路徽标纯渲染）、`components/accounts/quota-block.js`（单卡额度与签到区块）、`components/accounts/accounts-panel.js`（页面骨架/工具栏/空态）、`components/accounts/account-actions.js`（批量与单卡动作事件委托）、`components/accounts/manual-cookie-form.js`（手动 Cookie 导入有状态表单）、`components/accounts/usage-quota-section.js` / `usage-checkin-section.js` / `usage-token-section.js`（用量弹窗额度、签到、Token 三个纯展示区块，`usage-sections.js` 只做聚合）；`pages/accounts.js` 只保留筛选/选择状态与数据重绘编排，`dialogs/account-usage.js` 只保留取数与开关弹窗流程。
 - 快速测试：`components/test/test-form.js`（协议/模型/上下文窗口表单与上下文档位同步、忙碌态）、`components/test/test-result.js`（元信息徽标、错误/SSE 增量渲染、原始响应、复制/清空）；`pages/test.js` 只编排请求与 SSE 读取。
-- 版本中心面板：`panels/desktop-adapters-ui.js` 只保留 `mountDesktopVersionPanels(host)` 拉取与挂载编排；`components/version-center/desktop-adapters-panel.js`、`client-versions-panel.js`、`client-packs-panel.js`（控制）、`client-pack-view.js`（列表纯渲染）、`client-pack-detail.js`（详情/单元格纯渲染）、`client-pack-form-view.js`（表单模板）、`client-pack-form.js`（表单预填/收集）分别承担展示与交互。
+- 版本中心面板：`panels/desktop-adapters-ui.js` 只保留 `mountDesktopVersionPanels(host)` 拉取与挂载编排；`components/version-center/desktop-adapters-panel.js`、`client-versions-panel.js`、`client-packs-panel.js`（骨架/重挂载）、`client-pack-actions.js`（动作/API 编排）、`client-pack-view.js`（列表纯渲染）、`client-pack-detail.js`（详情/单元格纯渲染）、`client-pack-form-view.js`（表单模板）、`client-pack-form.js`（表单预填/收集）分别承担展示与交互。
 - 扫码/手机号登录弹窗：`dialogs/qr.js` 缩为装配入口（组合登录弹窗组件 + 手动 Cookie 更新弹窗，33 行）；`components/login/login-dialog.js` 的 `createLoginDialog()` 负责登录端选择、扫码/手机号模式切换、目标账号上下文、扫码会话轮询与约 50 秒自动刷新；二维码画布重绘在 `components/login/qr-canvas.js`，手机号验证码发送/冷却/验证/确认状态机在 `components/login/sms-login.js` 的 `createSmsLogin()`。
 
 ## 验证方式
