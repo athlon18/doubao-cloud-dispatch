@@ -21,11 +21,10 @@
 .brand span{display:block;font-size:11px;color:var(--sidebar-muted);margin-top:1px}
 .nav-label{font-size:10.5px;font-weight:600;color:#64748b;letter-spacing:.08em;text-transform:uppercase;padding:6px 12px 7px}
 .nav{display:flex;flex-direction:column;gap:3px}
-.nav button{border:1px solid transparent;background:transparent;color:var(--sidebar-text);text-align:left;padding:9px 12px;border-radius:10px;display:flex;align-items:center;gap:10px;font-size:13.5px;width:100%;transition:.15s}
-.nav button:hover{background:rgba(255,255,255,.06);color:#fff}
-.nav button.active{background:linear-gradient(90deg,rgba(59,130,246,.22),rgba(59,130,246,.10));border-color:rgba(96,165,250,.24);color:#fff;font-weight:600}
-.nav button .nav-dot{margin-left:auto;width:6px;height:6px;border-radius:50%;background:#3b82f6;opacity:0}
-.nav button.active .nav-dot{opacity:1}
+.nav .nav-item{border:1px solid transparent;background:transparent;color:var(--sidebar-text);text-align:left;padding:9px 12px;border-radius:10px;display:flex;align-items:center;gap:10px;font-size:13.5px;width:100%;transition:.15s;text-decoration:none;cursor:pointer}
+.nav .nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav .nav-item.active{background:linear-gradient(90deg,rgba(59,130,246,.22),rgba(59,130,246,.10));border-color:rgba(96,165,250,.24);color:#fff;font-weight:600}
+.nav .nav-item:focus-visible{outline:2px solid rgba(96,165,250,.55);outline-offset:1px}
 .side-card{margin-top:auto;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:12px}
 .side-card .row{gap:7px}
 .side-card .label{font-size:11px;color:var(--sidebar-muted)}

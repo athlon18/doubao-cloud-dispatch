@@ -1,5 +1,6 @@
 // API 密钥管理页：生成、显示/隐藏、启用停用、设为当前与删除。
 import { $, api, esc, icon, maskKey, fmtTime, toast, showToastError, state, loadTab } from '../core/shared.js';
+import { confirmAction, promptAction } from '../core/dialog.js';
 
   async function renderKeys(c) {
     const data = await api('/keys'); state.keys = data;
@@ -47,10 +48,18 @@ import { $, api, esc, icon, maskKey, fmtTime, toast, showToastError, state, load
       }
       const btn = e.target.closest('button[data-key-action]'); if (!btn) return;
       const id = btn.dataset.id, act = btn.dataset.keyAction;
-      if (act === 'rename') { const label = prompt('新的密钥备注：', btn.dataset.label || ''); if (label == null) return; btn.disabled = true; try { await api('/keys/' + encodeURIComponent(id), { method: 'PATCH', body: { label: label.trim() } }); toast('已重命名'); await loadTab('keys'); } catch (err) { showToastError(err); btn.disabled = false; } }
+      if (act === 'rename') {
+        const label = await promptAction({ title: '重命名密钥', label: '密钥备注', value: btn.dataset.label || '', placeholder: '输入新的密钥备注', confirmText: '重命名', maxLength: 80 });
+        if (label == null) return;
+        btn.disabled = true; try { await api('/keys/' + encodeURIComponent(id), { method: 'PATCH', body: { label: label.trim() } }); toast('已重命名'); await loadTab('keys'); } catch (err) { showToastError(err); btn.disabled = false; }
+      }
       else if (act === 'toggle') { btn.disabled = true; try { await api('/keys/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: btn.dataset.enabled === '1' } }); toast('已更新密钥状态'); await loadTab('keys'); } catch (err) { showToastError(err); btn.disabled = false; } }
       else if (act === 'active') { btn.disabled = true; try { await api('/keys/' + encodeURIComponent(id), { method: 'PATCH', body: { active: true } }); toast('已设为当前密钥'); await loadTab('keys'); } catch (err) { showToastError(err); btn.disabled = false; } }
-      else if (act === 'delete') { if (!confirm('确认删除密钥「' + (btn.dataset.label || id) + '」？使用此密钥的客户端会立即失效。')) return; btn.disabled = true; try { await api('/keys/' + encodeURIComponent(id), { method: 'DELETE' }); toast('密钥已删除'); await loadTab('keys'); } catch (err) { showToastError(err); btn.disabled = false; } }
+      else if (act === 'delete') {
+        const ok = await confirmAction({ title: '删除 API 密钥', message: '确认删除密钥「' + (btn.dataset.label || id) + '」？使用此密钥的客户端会立即失效。', confirmText: '删除', danger: true });
+        if (!ok) return;
+        btn.disabled = true; try { await api('/keys/' + encodeURIComponent(id), { method: 'DELETE' }); toast('密钥已删除'); await loadTab('keys'); } catch (err) { showToastError(err); btn.disabled = false; }
+      }
     };
   }
 

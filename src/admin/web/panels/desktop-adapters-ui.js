@@ -539,14 +539,19 @@
       actionBtn.disabled = true;
       try {
         if (action === 'delete') {
-          if (!window.confirm(`确认删除外部画像包 ${packId}？删除后不可恢复，若它正被 active/灰度引用会自动回退。`)) { actionBtn.disabled = false; return; }
+          const confirmed = window.__dcdConfirm
+            ? await window.__dcdConfirm({ title: '删除外部画像包', message: `确认删除外部画像包 ${packId}？删除后不可恢复，若它正被 active/灰度引用会自动回退。`, confirmText: '删除', danger: true })
+            : window.confirm(`确认删除外部画像包 ${packId}？删除后不可恢复，若它正被 active/灰度引用会自动回退。`);
+          if (!confirmed) { actionBtn.disabled = false; return; }
           const data = await adminJson(`/api/admin/client-packs/${encodeURIComponent(packId)}${surface ? `?surface=${encodeURIComponent(surface)}` : ''}`, { method: 'DELETE' });
           replacePanel(data.catalog, `已删除 ${packId}`);
         } else if (action === 'activate') {
           const data = await adminJson('/api/admin/client-packs/activate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface, packId }) });
           replacePanel(data.catalog, `已切换当前版本为 ${packId}`);
         } else if (action === 'canary') {
-          const input = window.prompt(`设置 ${packId} 的灰度百分比（0-100，0 表示清除）`, '20');
+          const input = window.__dcdPrompt
+            ? await window.__dcdPrompt({ title: '设置灰度比例', label: '灰度百分比（0-100，0 表示清除）', value: '20', placeholder: '0-100', confirmText: '应用', maxLength: 3 })
+            : window.prompt(`设置 ${packId} 的灰度百分比（0-100，0 表示清除）`, '20');
           if (input === null) { actionBtn.disabled = false; return; }
           const percent = Number(input);
           if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error('灰度百分比必须是 0-100 的数字');

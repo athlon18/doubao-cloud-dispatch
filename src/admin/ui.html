@@ -7,9 +7,10 @@
 <title>Doubao Cloud Dispatch · 管理后台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Cpath d='M8 11l8-4 8 4-8 4-8-4zm0 5l8 4 8-4v5l-8 4-8-4v-5z' fill='%23fafafa'/%3E%3C/svg%3E">
 <script>
-  // 首屏前应用已保存主题，避免深色模式闪烁。
+  // 首屏前应用已保存主题，避免深色模式闪烁；'system' 或未保存时按系统偏好解析。
   try {
     var t = localStorage.getItem('dcd_admin_theme');
+    document.documentElement.dataset.themePreference = (t === 'light' || t === 'dark' || t === 'system') ? t : 'system';
     if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t;
     else if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
   } catch (e) {}
@@ -69,7 +70,17 @@
         </div>
       </div>
       <div class="top-actions">
-        <button class="btn icon-only sm" id="themeBtn" type="button" title="切换深色/浅色主题" aria-label="切换深色/浅色主题"></button>
+        <button class="btn sm command-trigger" id="commandBtn" type="button" aria-label="快速跳转" aria-haspopup="dialog">
+          <span id="commandBtnIcon"></span><span class="command-trigger-label">快速跳转</span><kbd id="commandKbd">⌘K</kbd>
+        </button>
+        <div class="theme-picker" id="themePicker">
+          <button class="btn icon-only sm" id="themeBtn" type="button" title="主题" aria-label="切换主题" aria-haspopup="menu" aria-expanded="false"></button>
+          <div class="theme-menu hidden" id="themeMenu" role="menu" aria-label="主题">
+            <button class="theme-option" type="button" role="menuitemradio" data-theme-choice="light" aria-checked="false"><span class="theme-option-icon" data-theme-icon="sun"></span><span>浅色</span><span class="theme-check">✓</span></button>
+            <button class="theme-option" type="button" role="menuitemradio" data-theme-choice="dark" aria-checked="false"><span class="theme-option-icon" data-theme-icon="moon"></span><span>深色</span><span class="theme-check">✓</span></button>
+            <button class="theme-option" type="button" role="menuitemradio" data-theme-choice="system" aria-checked="false"><span class="theme-option-icon" data-theme-icon="monitor"></span><span>跟随系统</span><span class="theme-check">✓</span></button>
+          </div>
+        </div>
         <button class="btn sm" id="refreshBtn">刷新</button>
         <button class="btn sm ghost" id="logoutBtn">退出登录</button>
       </div>
@@ -244,6 +255,22 @@
       <span class="muted small" id="accountUsageFoot" style="margin-right:auto">Token 为网关按文本长度估算</span>
       <button class="btn" type="button" id="accountUsageRefreshBtn">刷新</button>
       <button class="btn primary" type="button" id="accountUsageDoneBtn">关闭</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="commandDialog" aria-label="快速跳转">
+  <div class="command-card">
+    <div class="command-search">
+      <span id="commandSearchIcon"></span>
+      <input id="commandInput" type="text" placeholder="搜索页面或操作…" autocomplete="off" spellcheck="false" aria-label="搜索页面或操作">
+      <kbd>Esc</kbd>
+    </div>
+    <div class="command-list" id="commandList" role="listbox" aria-label="命令列表"></div>
+    <div class="command-foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+      <span><kbd>↵</kbd> 打开</span>
+      <span><kbd id="commandFootKbd">⌘K</kbd> 随时唤起</span>
     </div>
   </div>
 </dialog>

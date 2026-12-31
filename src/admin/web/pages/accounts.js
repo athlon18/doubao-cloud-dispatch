@@ -4,6 +4,7 @@ import {
   isManualCooldown,
 } from '../core/shared.js';
 import { quotaOverviewParts } from '../core/checkin.js';
+import { confirmAction } from '../core/dialog.js';
 import {
   renderRouteOverview, renderAccountSummary, renderBulkBar, renderAccountCard,
 } from '../components/account-card.js';
@@ -174,7 +175,10 @@ async function renderAccounts(c) {
         const action = bulkBtn.dataset.bulk;
         if (action === 'clear') { state.accSelected.clear(); updateSelectionUI(c); return; }
         const ids = [...state.accSelected]; if (!ids.length) return;
-        if (action === 'delete' && !confirm('确认批量删除选中的 ' + ids.length + ' 个账号？此操作不可撤销。')) return;
+        if (action === 'delete') {
+          const ok = await confirmAction({ title: '批量删除账号', message: '确认批量删除选中的 ' + ids.length + ' 个账号？此操作不可撤销。', confirmText: '批量删除', danger: true });
+          if (!ok) return;
+        }
         bulkBtn.disabled = true;
         try {
           await api('/accounts/batch', { method: 'POST', body: { action, ids } });
@@ -210,7 +214,10 @@ async function renderAccounts(c) {
       } else if (action === 'clear-cd') {
         const acc = state.accounts.find((a) => a.id === id);
         const manual = Boolean(acc?.cooldowns?.some(isManualCooldown));
-        if (manual && !confirm('确认已在豆包官方客户端完成该账号的人机验证（滑块/语义验证）？清除后网关会重新放行该账号，且不会自动探测。')) return;
+        if (manual) {
+          const ok = await confirmAction({ title: '确认已完成人机验证', message: '确认已在豆包官方客户端完成该账号的人机验证（滑块/语义验证）？清除后网关会重新放行该账号，且不会自动探测。', confirmText: '确认恢复', danger: true });
+          if (!ok) return;
+        }
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id) + '/clear-cooldowns', { method: 'POST' }); toast(manual ? '已恢复账号，网关将重新放行' : '已清除该账号冷却'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }
@@ -228,7 +235,8 @@ async function renderAccounts(c) {
         catch (err) { showToastError(err); }
         finally { btn.disabled = false; btn.textContent = '测试连通'; }
       } else if (action === 'delete') {
-        if (!confirm('确认删除账号「' + (btn.dataset.label || id) + '」？此操作不可撤销。')) return;
+        const ok = await confirmAction({ title: '删除账号', message: '确认删除账号「' + (btn.dataset.label || id) + '」？此操作不可撤销。', confirmText: '删除账号', danger: true });
+        if (!ok) return;
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id), { method: 'DELETE' }); toast('账号已删除'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }

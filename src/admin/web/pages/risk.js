@@ -1,5 +1,6 @@
 // 风控中心页：动态策略表单与最近风控事件分页记录。
 import { $, api, esc, icon, fmtTime, fmtDuration, toast, showToastError, state, loadTab } from '../core/shared.js';
+import { confirmAction } from '../core/dialog.js';
 import { routingForAccount, routeStatusBadge } from '../components/account-card.js';
 
   async function renderRisk(c) {
@@ -149,7 +150,8 @@ import { routingForAccount, routeStatusBadge } from '../components/account-card.
     $('#riskEventNext').addEventListener('click', () => { riskEventPage += 1; paintRiskEvents(); });
     $('#riskRefresh').addEventListener('click', () => loadTab('risk'));
     $('#riskClearChannels').addEventListener('click', async () => {
-      if (!confirm('确认清除全部通道冷却记录？仅清除本地记录。')) return;
+      const ok = await confirmAction({ title: '清除全部通道冷却', message: '确认清除全部通道冷却记录？仅清除本地记录。', confirmText: '清除', danger: true });
+      if (!ok) return;
       try { const r = await api('/risk/clear', { method: 'POST', body: { scope: 'channel' } }); toast('已清除 ' + (r.cleared || 0) + ' 条通道冷却'); await loadTab('risk'); } catch (err) { showToastError(err); }
     });
     c.onclick = async (e) => {
