@@ -17,6 +17,7 @@ import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } f
 import { getDesktopAdapterOverview } from '../cloud/desktop-adapters.mjs';
 import { getClientVersionOverview } from '../cloud/client-versions.mjs';
 import { getVersionTimeline, queryVersionHistory } from '../cloud/client-version-history.mjs';
+import { createReleaseVersionChecker } from '../cloud/release-version.mjs';
 import { fetchAccountQuota, fetchDailyCheckin, claimDailyCheckin, summarizeQuotaForRouting } from '../cloud/account-quota.mjs';
 import { fetchAccountProfile } from '../cloud/account-profile.mjs';
 import { chinaDateKey, sameChinaDate, nextChinaDayStartMs } from '../cloud/checkin-time.mjs';
@@ -800,10 +801,15 @@ export function createAdminHandler({
   getApiKey = null,
   versionMonitor = null,
   getVersionMonitor = null,
+  releaseVersionChecker = null,
   logger = console,
 } = {}) {
   if (!store) throw new Error('createAdminHandler: store is required');
   const monitorRef = () => (typeof getVersionMonitor === 'function' ? getVersionMonitor() : versionMonitor);
+  const releaseChecker = releaseVersionChecker || createReleaseVersionChecker({
+    cacheFile: store.configDir ? path.join(store.configDir, 'release-version-cache.json') : '',
+    logger,
+  });
 
   const quotaOverview = createQuotaOverviewCache({
     getAccountQuota, getAccountCheckin, runAccountCheckin,
@@ -973,6 +979,7 @@ export function createAdminHandler({
         return sendJson(res, 200, {
           ok: true,
           version: packageVersion(),
+          releaseVersion: releaseChecker.snapshot(packageVersion()),
           uptimeSec: Math.round(process.uptime()),
           gateway: { ...live, apiKeyConfigured: Boolean(getLegacyKeyConfigured()) || keyData.keys.length > 0 },
           bound: { host: bound.host, port: bound.port },
@@ -992,6 +999,12 @@ export function createAdminHandler({
             snapshots: clientVersionsOverview.surfaces,
           }),
         }), true;
+      }
+
+      if (req.method === 'GET' && sub === '/release-version') {
+        const force = url?.searchParams?.get('force') === '1' || url?.searchParams?.get('refresh') === '1';
+        const releaseVersion = await releaseChecker.check(packageVersion(), { force });
+        return sendJson(res, 200, { ok: true, releaseVersion }), true;
       }
 
       if (req.method === 'GET' && (sub === '/version-monitor' || sub === '/version-monitor/status')) {

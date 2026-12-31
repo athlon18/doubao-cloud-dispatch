@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-31
+
+### Added
+
+- **管理后台网关版本状态**：概览页与侧边栏展示「当前版本 / 最新版本 / 已是最新或未升级」，有新版时顶部提示并附 GitHub Release 链接；新增 `GET /api/admin/release-version` 与 `overview.releaseVersion`（`dcd.release-version/v1`），由后端读取 GitHub 最新 Release（`DCD_RELEASE_REPO` 可覆盖仓库，默认 `athlon18/doubao-cloud-dispatch`）。
+- **发布版本检查模块**：新增 `src/cloud/release-version.mjs`，支持 semver 风格版本比较、1 小时缓存（`release-version-cache.json`）、失败冷却与旧缓存降级；GitHub 不可用时返回 `status: unknown` 与错误信息，不阻塞管理后台概览。
+
+### Verification
+
+- 新增 `test/cloud-release-version.test.mjs` 覆盖版本比较、缓存复用、失败降级与 `/api/admin/release-version` 会话鉴权；`npm test` 全量通过。
+- 容器部署后通过 `/api/admin/overview` 与 `/api/admin/release-version` 实测当前版本与 GitHub 最新 Release 对齐。
+
 ## [0.6.0] - 2026-12-31
 
 ### Added
