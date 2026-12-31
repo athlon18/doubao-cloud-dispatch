@@ -1,0 +1,31 @@
+/* table */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;padding:10px 12px;background:#f8fafc;border-bottom:1px solid var(--line);white-space:nowrap;letter-spacing:.02em}
+td{padding:11px 12px;border-bottom:1px solid #f0f2f6;vertical-align:middle;font-size:12.5px}
+tr:last-child td{border-bottom:0}
+tbody tr:hover td{background:#fcfdff}
+.empty{padding:32px 16px;text-align:center;color:var(--muted);font-size:13px}
+.key-text{display:inline-block;background:#f8fafc;border:1px solid #eef1f5;border-radius:7px;padding:3px 7px;font-size:11.5px}
+.codebox{background:#0b1220;color:#cfe0ff;border-radius:12px;padding:13px 14px;font-size:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;line-height:1.75}
+.copy-row{display:flex;gap:8px;align-items:center;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:7px 8px 7px 11px;word-break:break-all}
+.copy-row code{flex:1;font-size:11.5px;color:#344054}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:9px 12px;font-size:12.5px;margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;word-break:break-all}
+.alert{border-radius:11px;padding:11px 13px;font-size:12.5px;border:1px solid transparent;line-height:1.65}
+.alert.warn{background:var(--warn-soft);color:#93370d;border-color:#fedf89}
+.alert.ok{background:var(--ok-soft);color:#085d3a;border-color:#abefc6}
+.alert.danger{background:var(--danger-soft);color:#912018;border-color:#fecdca}
+.alert.info{background:var(--brand-soft);color:#1d4ed8;border-color:#d1e0ff}
+.details-card{border:1px dashed #d0d5dd;border-radius:13px;background:#fcfdff;padding:0 16px}
+.details-card summary{cursor:pointer;padding:14px 0;font-size:12.5px;font-weight:600;color:#475467;display:flex;align-items:center;gap:8px;list-style:none}
+.details-card summary::-webkit-details-marker{display:none}
+.details-card summary .chev{margin-left:auto;transition:.15s;color:var(--muted)}
+.details-card[open] summary .chev{transform:rotate(180deg)}
+.details-body{padding:0 0 16px}
+
+/* status / test */
+.result-box{border:1px dashed var(--line-strong);border-radius:12px;padding:16px;min-height:180px;white-space:pre-wrap;word-break:break-word;font-size:13px;line-height:1.75;background:#fcfdff}
+.result-box.empty{display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted)}
+.response-meta{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}

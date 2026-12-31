@@ -26,8 +26,8 @@ import { createCheckinScheduler, checkinSchedulerConfig } from '../gateway/check
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(__dirname, 'ui.html');
-const DESKTOP_ADAPTERS_UI_FILE = path.join(__dirname, 'desktop-adapters-ui.js');
-const VERSION_MONITOR_UI_FILE = path.join(__dirname, 'version-monitor-ui.js');
+const UI_JS_FILE = path.join(__dirname, 'web-dist', 'admin.js');
+const UI_CSS_FILE = path.join(__dirname, 'web-dist', 'admin.css');
 const PACKAGE_JSON = path.resolve(__dirname, '../../package.json');
 const COOKIE_NAME = 'dcd_admin';
 
@@ -925,41 +925,29 @@ export function createAdminHandler({
   }
 
   async function handleAdminRequest({ req, res, url, path: pathname }) {
-    if (pathname === '/api/admin/desktop-adapters-ui.js') {
+    if (pathname === '/api/admin/ui.js' || pathname === '/api/admin/ui.css') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
-      let js;
-      try { js = fs.readFileSync(DESKTOP_ADAPTERS_UI_FILE, 'utf8'); } catch { js = ''; }
-      res.writeHead(200, {
-        'content-type': 'application/javascript; charset=utf-8',
+      const isJs = pathname.endsWith('.js');
+      let body;
+      try { body = fs.readFileSync(isJs ? UI_JS_FILE : UI_CSS_FILE, 'utf8'); } catch { body = ''; }
+      res.writeHead(body ? 200 : 503, {
+        'content-type': isJs ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8',
         'cache-control': 'no-store',
         'x-content-type-options': 'nosniff',
       });
-      res.end(js);
-      return true;
-    }
-    if (pathname === '/api/admin/version-monitor-ui.js') {
-      if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
-      let js;
-      try { js = fs.readFileSync(VERSION_MONITOR_UI_FILE, 'utf8'); } catch { js = ''; }
-      res.writeHead(200, {
-        'content-type': 'application/javascript; charset=utf-8',
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      });
-      res.end(js);
+      res.end(body || (isJs ? 'console.error("admin ui bundle missing; run npm run build:admin");' : ''));
       return true;
     }
     if (pathname === '/admin' || pathname === '/admin/') {
       if (req.method !== 'GET' && req.method !== 'HEAD') return sendJson(res, 405, { error: { message: 'method not allowed' } });
       let html;
       try { html = fs.readFileSync(UI_FILE, 'utf8'); } catch { html = '<!doctype html><meta charset="utf-8"><title>Setup required</title><p>Admin UI file is missing.</p>'; }
-      if (html.includes('</body>')) html = html.replace('</body>', '<script src="/api/admin/desktop-adapters-ui.js" defer></script><script src="/api/admin/version-monitor-ui.js" defer></script></body>');
       res.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
         'referrer-policy': 'no-referrer',
-        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
       });
       res.end(html);
       return true;

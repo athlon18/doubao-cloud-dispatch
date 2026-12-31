@@ -204,7 +204,10 @@ test('管理后台 HTTP：/risk 读取、动态策略保存与清除熔断', asy
     assert.equal(r.data.cleared, 1);
     assert.equal(clearRiskBlocks({ file: store.paths.rateLimit, all: true }), 0);
     const page = await api('/admin');
-    assert.match(page.text, /风控中心/);
+    assert.match(page.text, /\/api\/admin\/ui\.js/);
+    const ui = await api('/api/admin/ui.js');
+    assert.equal(ui.res.status, 200);
+    assert.match(ui.text, /风控中心/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

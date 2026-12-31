@@ -284,8 +284,11 @@ test('管理后台模型接口返回上下文档位，快速测试透传 context
   }
   try {
     const page = await api('/admin', { auth: false });
-    assert.match(page.text, /testContextField/);
-    assert.match(page.text, /context_window_options|contextLength\?\.options/);
+    assert.match(page.text, /\/api\/admin\/ui\.js/);
+    const ui = await api('/api/admin/ui.js', { auth: false });
+    assert.equal(ui.res.status, 200);
+    assert.match(ui.text, /testContextField/);
+    assert.match(ui.text, /context_window_options|contextLength\?\.options/);
     const login = await api('/api/admin/login', { method: 'POST', body: { token: adminToken }, auth: false });
     cookie = String(login.res.headers.get('set-cookie') || '').split(';')[0];
     const models = await api('/api/admin/models');

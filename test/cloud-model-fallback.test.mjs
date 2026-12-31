@@ -169,8 +169,10 @@ test('DCD 配置与 CLI/Web：fallbackModels 可保存、去重、页面可见',
   try {
     const page = await fetch(base + '/admin');
     const html = await page.text();
-    assert.match(html, /cfgFallbackModels/);
-    assert.match(html, /备用模型/);
+    assert.match(html, /\/api\/admin\/ui\.js/);
+    const ui = await (await fetch(base + '/api/admin/ui.js')).text();
+    assert.match(ui, /cfgFallbackModels/);
+    assert.match(ui, /备用模型/);
 
     const login = await fetch(base + '/api/admin/login', {
       method: 'POST', headers: { 'content-type': 'application/json' },

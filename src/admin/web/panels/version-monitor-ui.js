@@ -1,4 +1,4 @@
-// 管理后台「版本巡检」卡片：挂载到概览页，读取 /api/admin/version-monitor，
+// 管理后台「版本巡检」卡片：挂载到「版本中心」页，读取 /api/admin/version-monitor，
 // 支持「立即检查」按钮触发 POST /api/admin/version-monitor/check。仅展示公开版本元数据。
 (function mountVersionMonitorPanel() {
   function esc(v) {
@@ -148,20 +148,21 @@
   let loading = false;
   async function ensurePanel() {
     const content = document.getElementById('content');
-    if (!content || content.querySelector('[data-version-monitor-panel]')) return;
-    if (!content.textContent.includes('连接信息') || !content.textContent.includes('命令行快速开始')) return;
+    if (!content) return;
+    const host = content.querySelector('[data-version-center]');
+    if (!host || host.querySelector('[data-version-monitor-panel]')) return;
     if (loading) return;
     if (!anchor || !anchor.isConnected) {
       anchor = document.createElement('div');
       anchor.dataset.versionMonitorAnchor = '1';
-      content.appendChild(anchor);
+      host.appendChild(anchor);
     }
     loading = true;
     try {
       const panel = buildPanel();
       const btn = panel.querySelector('[data-version-monitor-check]');
       btn?.addEventListener('click', () => runCheck(btn, panel));
-      if (anchor.isConnected && content.contains(anchor)) anchor.replaceWith(panel);
+      if (anchor.isConnected && host.contains(anchor)) anchor.replaceWith(panel);
       else { loading = false; return; }
       renderPanel(panel);
     } finally {
@@ -173,7 +174,7 @@
   function boot() {
     const content = document.getElementById('content');
     if (!content) return;
-    observer.observe(content, { childList: true, subtree: false });
+    observer.observe(content, { childList: true, subtree: true });
     ensurePanel();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });

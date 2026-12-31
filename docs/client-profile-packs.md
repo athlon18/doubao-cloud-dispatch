@@ -218,7 +218,7 @@ npm run packs -- rollback --surface mac-client     # 回滚到历史栈上一个
 - `POST /api/admin/client-packs/rollback`：body `{ "surface": "mac-client" }`。
 - `GET /api/admin/overview` 新增 `clientVersionPacks`（同时保留 `clientVersions.clientProfilePacks`）。
 
-管理后台概览页在「桌面客户端适配器」「跨端版本态势」下方展示「客户端画像包（Client Profile Pack）」面板，按登录端拆成独立卡片：
+管理后台「版本中心」页在「桌面客户端适配器」「跨端版本态势」下方展示「客户端画像包（Client Profile Pack）」面板，按登录端拆成独立卡片：
 - 卡片头部显示当前生效版本、指纹、版本数量，以及 `active.json` 来源 / 灰度 / 自动回退提示；
 - **历史回滚栈**来自目录接口 `surfaces[].rollbackHistory`（最近上一版在前，含 `id / appVersion / state / source / fingerprintId`），可点击 chip 展开对应历史版本详情；无记录时显示暂无切换记录；
 - **版本明细表格**一列一个版本：版本号 + 当前/灰度标记、状态、来源（内置基线/外部文件）、运行时/签名、协议入口、能力标签、指纹、操作（查看详情 / 设为当前 / 灰度 / 编辑 / 删除），内置基线只读；表格采用自适应固定列宽，桌面 1440 宽度下全列及操作列完整可见，窄屏横向滚动；
