@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 基础设施 | `src/admin/web/core/` | DOM/API 封装、状态、格式化、图标、主题、元数据缓存、统一弹窗、哈希路由、导航；`main.js` 只做入口装配（壳图标、导航、页面路由与命令清单） |
 | UI 基础组件 | `src/admin/web/components/ui/` | 无状态展示组件：`Card` / `Alert` / `Badge` / `Table` / `EmptyState` / `SummaryPill` / `Field` / `TextInput` / `NumberInput` / `TextareaInput` / `SwitchRow` / `SegmentedControl` / `CheckboxGroup` / `FormSection` / `FormActions` |
-| 功能组件 | `src/admin/web/components/<domain>/` | 有状态 / 业务组件：应用壳（`shell/auth-panel.js` 登录会话面板、`shell/theme-menu.js` 主题菜单）、配置字段渲染器/表单控制器/备用模型编辑器/摘要卡/CLI 预览卡、风控策略表单/表格/分页事件表、账号池摘要/额度区块/账号卡/批量动作/手动 Cookie 表单/用量展示区、快速测试表单与结果面板、版本中心面板、登录画布/登录弹窗/短信状态机；通用模型选择器、命令面板也在 `components/` 下 |
+| 功能组件 | `src/admin/web/components/<domain>/` | 有状态 / 业务组件：应用壳（`shell/auth-panel.js` 登录会话面板、`shell/theme-menu.js` 主题菜单、`shell/nav-router.js` 哈希页签解析/history 同步/侧栏高亮）、配置字段渲染器/表单控制器/备用模型编辑器/摘要卡/CLI 预览卡、风控策略表单/表格/分页事件表、账号池摘要/额度区块/账号卡/批量动作/手动 Cookie 表单/用量展示区、快速测试表单与结果面板、版本中心面板、登录画布/登录弹窗/短信状态机；通用模型选择器、命令面板也在 `components/` 下 |
 | 页面编排 | `src/admin/web/pages/` | 只负责取数（`/api/admin/meta`、业务接口）、拼装布局、挂载组件与页面级事件，不重复写字段/卡片/表格结构 |
 | 功能面板 | `src/admin/web/panels/` | 版本中心面板导出 `mountDesktopVersionPanels(host)` / `mountVersionMonitorPanel(host)`，由页面显式 `await` 挂载，禁止 IIFE + `MutationObserver` 监听 `#content` |
 | 弹窗流程 | `src/admin/web/dialogs/` | 扫码登录、账号编辑、账号用量等独立弹窗流程，统一使用 `core/dialog.js` 的确认/输入弹窗；扫码弹窗的画布与手机号登录状态机已拆为 `components/login/` 组件 |
@@ -51,7 +51,7 @@ pages/config.js (编排: 拉取 /config /models /admin/meta + 保存 + 模式切
 
 - 配置页：`components/config/config-field-renderer.js` 按 `/api/admin/meta` schema 纯渲染字段、分组与模式页签，`gateway-config-form.js` 只做挂载、备用模型编辑器组合与 payload/CLI 收集，`config-summary-card.js` / `cli-preview-card.js` / `fallback-models-editor.js` 各自独立；`pages/config.js` 只做取数、保存与模式编排。
 - 应用壳：`components/shell/auth-panel.js` 的 `createAuthPanel()` 负责登录表单、首次初始化提示、退出登录与 `/session` 探测；`components/shell/theme-menu.js` 负责三态主题菜单；`main.js` 保留入口装配、导航高亮、哈希路由与页面加载错误重试按钮（`data-goto-tab`）。
-- 模型组合框可访问性：`components/combobox.js` 的搜索输入框声明 `role=combobox` / `aria-controls` / `aria-autocomplete=list` / `aria-activedescendant`，选项带稳定 `id=cbOpt*` 并用 `.highlight` 标记当前高亮；支持 `ArrowDown` / `ArrowUp` / `Home` / `End` 移动、`Enter` 选中当前高亮项、`Escape` 关闭并归还触发按钮焦点，打开时同步维护触发按钮与搜索框的 `aria-expanded`。
+- 模型组合框可访问性：`components/combobox.js` 的搜索输入框声明 `role=combobox` / `aria-controls` / `aria-autocomplete=list` / `aria-activedescendant`，选项带稳定 `id=cbOpt*` 并用 `.highlight` 标记当前高亮；支持 `ArrowDown` / `ArrowUp` / `Home` / `End` 移动、`Enter` 选中当前高亮项、`Escape` 关闭并归还触发按钮焦点，打开时同步维护触发按钮与搜索框的 `aria-expanded`；`closeComboboxes()` 统一互斥关闭与外部点击关闭并复位 ARIA 状态，触发按钮支持 `ArrowDown` 展开并聚焦搜索框。
 - 弹窗与可访问性：静态弹窗通过 `aria-labelledby` 关联标题，`core/dialog.js` 动态确认/输入框带 `aria-modal` 与 `aria-label`，关闭后恢复触发元素焦点，Toast 容器与消息带 `role=status` / `role=alert` 与 `aria-live`；命令面板新增「复制当前页面链接」，输入框采用 `role=combobox` / `aria-controls` / `aria-activedescendant` 关联当前高亮项（每项带 `id=commandItem*`），支持 `Home` / `End` 跳转首尾项。
 - 风控页：`components/risk/risk-policy-form.js`（schema 策略表单）、`components/risk/risk-tables.js`（横幅/通道/线路池/冷却记录纯渲染）、`components/risk/risk-events.js`（每页 20 条分页事件组件，页码状态内聚）；`pages/risk.js` 只做取数与清除动作编排。
 - 版本中心：`panels/desktop-adapters-ui.js` 与 `panels/version-monitor-ui.js` 作为显式 `mount*` 入口，由 `pages/versions.js` 挂载；巡检视图与面板组件在 `components/version-center/`。

@@ -18,6 +18,17 @@ let comboboxSeq = 0;
       </div>
     </div>`;
   }
+  function closeComboboxes(except = null) {
+    $$('.combobox.open').forEach((el) => {
+      if (el === except) return;
+      el.classList.remove('open');
+      $('.combobox-menu', el)?.classList.add('hidden');
+      $('.combobox-trigger', el)?.setAttribute('aria-expanded', 'false');
+      const s = $('.cb-search', el);
+      if (s) { s.setAttribute('aria-expanded', 'false'); s.removeAttribute('aria-activedescendant'); }
+    });
+  }
+
   function initCombobox(root, models, { allowCustom = true } = {}) {
     const box = $('[data-combobox]', root); if (!box) return;
     const hidden = $('input[type=hidden]', box), trigger = $('.combobox-trigger', box), menu = $('.combobox-menu', box);
@@ -90,12 +101,7 @@ let comboboxSeq = 0;
       setActive(initial, { scroll: false });
     }
     function open() {
-      $$('.combobox.open').forEach((el) => {
-        if (el === box) return;
-        el.classList.remove('open'); $('.combobox-menu', el)?.classList.add('hidden');
-        const t = $('.combobox-trigger', el); t?.setAttribute('aria-expanded', 'false');
-        const s = $('.cb-search', el); if (s) { s.setAttribute('aria-expanded', 'false'); s.removeAttribute('aria-activedescendant'); }
-      });
+      closeComboboxes(box);
       box.classList.add('open'); menu.classList.remove('hidden');
       trigger.setAttribute('aria-expanded', 'true');
       search.setAttribute('aria-expanded', 'true');
@@ -110,6 +116,9 @@ let comboboxSeq = 0;
     }
     box.dataset.placeholder = box.dataset.placeholder || '选择模型…';
     trigger.addEventListener('click', () => box.classList.contains('open') ? close() : open());
+    trigger.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!box.classList.contains('open')) open(); }
+    });
     search.addEventListener('input', () => { run.query = search.value; renderOptions(); });
     search.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); close(); trigger.focus(); return; }
@@ -127,4 +136,4 @@ let comboboxSeq = 0;
     renderSelected();
   }
 
-export { comboboxHtml, initCombobox };
+export { comboboxHtml, initCombobox, closeComboboxes };
