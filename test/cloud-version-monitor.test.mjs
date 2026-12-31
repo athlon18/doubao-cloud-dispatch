@@ -305,11 +305,15 @@ test('version monitor：管理 API 复用 admin 鉴权、手动检查、客户�
 
     const page = await api('/admin', { auth: false });
     assert.equal(page.res.status, 200);
-    assert.match(page.text, /\/api\/admin\/version-monitor-ui\.js/);
-    const ui = await api('/api/admin/version-monitor-ui.js', { auth: false });
+    assert.match(page.text, /\/api\/admin\/ui\.js/);
+    const ui = await api('/api/admin/ui.js', { auth: false });
     assert.equal(ui.res.status, 200);
     assert.match(ui.text, /立即检查/);
     assert.match(ui.text, /\/api\/admin\/version-monitor\/check/);
+    const css = await api('/api/admin/ui.css', { auth: false });
+    assert.equal(css.res.status, 200);
+    assert.match(css.text, /data-theme=("?|'?)dark/);
+    assert.match(css.text, /quick-links/);
 
     const login = await api('/api/admin/login', { method: 'POST', body: { token: adminToken }, auth: false });
     assert.equal(login.res.status, 200);

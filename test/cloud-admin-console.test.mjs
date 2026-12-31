@@ -38,6 +38,21 @@ function catalogRecorder() {
   };
 }
 
+function readFrontendSource() {
+  const root = new URL('../src/admin/', import.meta.url);
+  let out = fs.readFileSync(new URL('ui.html', root), 'utf8');
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'web-dist') continue;
+      const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+      if (entry.isDirectory()) walk(child);
+      else out += '\n' + fs.readFileSync(child, 'utf8');
+    }
+  };
+  walk(new URL('web/', root));
+  return out;
+}
+
 test('admin store：配置文件 0600、管理员令牌只存哈希、账号/密钥 CRUD 不泄漏 Cookie', () => {
   const dir = tempDir();
   const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
@@ -427,7 +442,7 @@ test('管理后台 HTTP：扫码登录创建/更新账号，接口不泄漏 Cook
 });
 
 test('后台二维码 UI：约 50 秒自动刷新，scanned 确认阶段不换码', () => {
-  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
+  const html = readFrontendSource();
   assert.match(html, /QR_AUTO_REFRESH_MS = 50000/);
   assert.match(html, /function scheduleQrAutoRefresh\(\)/);
   assert.match(html, /if \(view\.status === 'waiting_scan'\) \{[\s\S]*startQrSession\(payload, \{ autoRefresh: true \}\)/);
@@ -436,8 +451,8 @@ test('后台二维码 UI：约 50 秒自动刷新，scanned 确认阶段不换�
 });
 
 test('后台管理 UI：窄屏响应式、CSP 自包含与配置预览展开', () => {
-  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
-  const vm = fs.readFileSync(new URL('../src/admin/version-monitor-ui.js', import.meta.url), 'utf8');
+  const html = readFrontendSource();
+  const vm = fs.readFileSync(new URL('../src/admin/web/panels/version-monitor-ui.js', import.meta.url), 'utf8');
   assert.match(html, /\.stack\{display:grid;grid-template-columns:minmax\(0,1fr\)/);
   assert.match(html, /\.card-head\{[^}]*flex-wrap:wrap/);
   assert.match(html, /\.form-grid\.test-setup-grid\{grid-template-columns:1fr\}/);
@@ -452,7 +467,7 @@ test('后台管理 UI：窄屏响应式、CSP 自包含与配置预览展开', (
 });
 
 test('风控中心最近事件：每页 20 条分页并支持上一页/下一页', () => {
-  const html = fs.readFileSync(new URL('../src/admin/ui.html', import.meta.url), 'utf8');
+  const html = readFrontendSource();
   assert.match(html, /const RISK_EVENT_PAGE_SIZE = 20;/);
   assert.match(html, /function paintRiskEvents\(\)/);
   assert.match(html, /id="riskEventPager"/);

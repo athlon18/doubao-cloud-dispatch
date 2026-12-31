@@ -4,21 +4,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const uiPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'admin', 'ui.html');
-const html = fs.readFileSync(uiPath, 'utf8');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const checkinSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'core', 'checkin.js'), 'utf8');
+const usageDialogSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'dialogs', 'account-usage.js'), 'utf8');
+const frontendSource = [
+  checkinSource, usageDialogSource,
+  fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'account-card.js'), 'utf8'),
+  fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'panels', 'version-monitor-ui.js'), 'utf8'),
+].join('\n');
 
-function extractFn(name, nextMarker) {
-  const start = html.indexOf(`function ${name}(`);
-  assert.ok(start > -1, `${name} not found in ui.html`);
-  const end = html.indexOf(nextMarker, start);
+function extractFn(source, name, nextMarker) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.ok(start > -1, `${name} not found in frontend module`);
+  const end = source.indexOf(nextMarker, start);
   assert.ok(end > start, `${name} end marker not found`);
-  return html.slice(start, end);
+  return source.slice(start, end);
 }
 
-const deriveCheckin = new Function('return ' + extractFn('deriveCheckin', 'function quotaOverviewParts').trim())();
+const deriveCheckin = new Function('return ' + extractFn(checkinSource, 'deriveCheckin', 'function quotaOverviewParts').trim())();
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—');
 const esc = (v) => String(v ?? '');
-const autoInfoHtml = new Function('esc', 'fmtTime', 'return ' + extractFn('autoInfoHtml', 'function usageCheckinHtml').trim())(esc, fmtTime);
+const autoInfoHtml = new Function('esc', 'fmtTime', 'return ' + extractFn(usageDialogSource, 'autoInfoHtml', 'function usageCheckinHtml').trim())(esc, fmtTime);
 
 const overview = (patch = {}) => ({
   quotaOverview: {
@@ -95,11 +101,11 @@ test('后台自动签到 UI：失败状态在积分·Token 弹窗里展示失败
 });
 
 test('后台自动签到 UI：账号卡片与弹窗都接入手动触发/刷新入口', () => {
-  assert.ok(html.includes('data-action="checkin-now"'));
-  assert.ok(html.includes('async function triggerCheckinNow(id, btn)'));
-  assert.ok(html.includes("api('/accounts/' + encodeURIComponent(id) + '/checkin'"));
-  assert.ok(html.includes("$('#accountUsageBody').addEventListener('click'"));
-  assert.ok(html.includes('立即签到') && html.includes('重试签到') && html.includes('立即检查'));
-  assert.ok(html.includes('data-action="refresh-account"'));
-  assert.ok(html.includes("loadAccountUsage(state.accountId, { refresh: true })") || html.includes("loadAccountUsage(usageDialogState.accountId, { refresh: true })"));
+  assert.ok(frontendSource.includes('data-action="checkin-now"'));
+  assert.ok(frontendSource.includes('async function triggerCheckinNow(id, btn)'));
+  assert.ok(frontendSource.includes("api('/accounts/' + encodeURIComponent(id) + '/checkin'"));
+  assert.ok(frontendSource.includes("$('#accountUsageBody').addEventListener('click'"));
+  assert.ok(frontendSource.includes('立即签到') && frontendSource.includes('重试签到') && frontendSource.includes('立即检查'));
+  assert.ok(frontendSource.includes('data-action="refresh-account"'));
+  assert.ok(frontendSource.includes("loadAccountUsage(state.accountId, { refresh: true })") || frontendSource.includes("loadAccountUsage(usageDialogState.accountId, { refresh: true })"));
 });

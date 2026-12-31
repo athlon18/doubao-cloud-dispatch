@@ -586,7 +586,7 @@ test('CRUD：外部 pack 新增继承基线/更新状态与能力/删除清理 a
 test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM + 真实 pack 存储）', async () => {
   const { JSDOM } = await import('jsdom');
   const { dir, cfg, env } = tempEnv('dcd-packs-ui-');
-  const dom = new JSDOM('<!doctype html><html><body><div id="content">连接信息 命令行快速开始</div></body></html>', {
+  const dom = new JSDOM('<!doctype html><html><body><div id="content"><div data-version-center="1"></div></div></body></html>', {
     url: 'http://127.0.0.1:18787/admin',
     runScripts: 'dangerously',
   });
@@ -622,7 +622,7 @@ test('管理后台画像包面板可实际新增/编辑/删除外部 pack（DOM 
       return respond({ error: { message: err.message } }, status);
     }
   };
-  window.eval(fs.readFileSync(path.join(root, 'src/admin/desktop-adapters-ui.js'), 'utf8'));
+  window.eval(fs.readFileSync(path.join(root, 'src/admin/web/panels/desktop-adapters-ui.js'), 'utf8'));
   const waitFor = async (fn, label) => {
     for (let i = 0; i < 100; i += 1) {
       const v = fn();

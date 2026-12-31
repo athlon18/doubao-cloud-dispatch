@@ -84,7 +84,7 @@
 
 关键实现位置：
 
-- `src/cloud/desktop-adapters.mjs`：桌面适配器注册表；输出公开版本矩阵（不包含 Cookie、`device_id`、`iid`、`fp` 或本地绝对路径），供管理后台概览使用。
+- `src/cloud/desktop-adapters.mjs`：桌面适配器注册表；输出公开版本矩阵（不包含 Cookie、`device_id`、`iid`、`fp` 或本地绝对路径），供管理后台版本中心使用。
 - `src/cloud/samantha-runtime.mjs`：按 `surface` 隔离的版本源码发现、30s 缓存、完整版本画像读取、`web_tab_id` 生成。
 - `src/cloud/channels.mjs`：`win:samantha` / `mac:samantha` 通道归一化、接口与 transport 映射。
 - `src/cloud/protocol.mjs`：`buildSamanthaQuery` / `buildSamanthaHeaders` 对 Windows 与 macOS 同时读取对应 `surface` 的动态画像并生成平台化 UA-CH / `sec-ch-ua-platform`。
@@ -92,7 +92,7 @@
 - `src/gateway/cloud.mjs`：绑定 `windows-client` 或 `mac-client` 身份的账号均走 Samantha 普通聊天；传统 `profile=desktop` 无身份账号保持工作模式 legacy。
 - `src/cloud/account-request.mjs`：账号元数据查询按 `surface` 返回 `desktop` / `mac` 请求上下文，避免 Windows 账号错误套用 Mac 请求形态。
 - `src/cloud/version-drift.mjs`：版本漂移检测按 `surface` 分别计算期望 runtime / 画像。
-- `src/admin/http.mjs` + `src/admin/desktop-adapters-ui.js`：`GET /api/admin/overview` 返回 `desktopAdapters`，管理后台概览通过独立脚本挂载「桌面客户端适配器」矩阵（`/admin` 响应注入脚本标签，CSP 允许同源脚本）。
+- `src/admin/http.mjs` + `src/admin/web/panels/desktop-adapters-ui.js`：`GET /api/admin/overview` 返回 `desktopAdapters`，管理后台「版本中心」页通过组件模块挂载「桌面客户端适配器」矩阵（由 Vite 打包进 `/api/admin/ui.js`）。
 - `scripts/desktop-client-inventory.mjs`（`npm run desktop:inventory`）：本机只读盘点入口，打印脱敏版本/来源摘要。
 - `scripts/desktop-sync-manifest.mjs`（`npm run desktop:sync`）：按端生成/写入同步清单（默认 dry-run，`--write` 原子写入 `0600` 并备份旧清单），不读写任何 Cookie/设备标识。
 
@@ -177,7 +177,7 @@ npm run versions:upgrade -- rollback --surface mac-client --app-version <新版�
 
 ## 7. 管理后台与安全边界
 
-- 管理后台 → 概览 → 「桌面客户端适配器」卡片展示：平台/登录端、`profile`、通道/transport、普通聊天接口、生效版本画像（`pc` / `runtime` / `chromium`）、runtime 来源与校验状态。
+- 管理后台 → 版本中心 → 「桌面客户端适配器」卡片展示：平台/登录端、`profile`、通道/transport、普通聊天接口、生效版本画像（`pc` / `runtime` / `chromium`）、runtime 来源与校验状态。
 - 后台 API `GET /api/admin/overview` 的 `desktopAdapters` 只包含公开版本元数据；不返回任何 Cookie、`device_id`、`iid`、`fp`、`web_id`、`tea_uuid` 或本地绝对路径。
 - 本机 `desktop:inventory` 命令输出同样不包含上述凭据或设备标识。
 

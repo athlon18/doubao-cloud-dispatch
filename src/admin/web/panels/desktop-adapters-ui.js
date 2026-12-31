@@ -1,4 +1,4 @@
-// 管理后台「桌面客户端适配器」面板：通过 MutationObserver 挂载到概览页，
+// 管理后台「桌面客户端适配器」面板：通过 MutationObserver 挂载到「版本中心」页，
 // 由 /api/admin/overview 的 desktopAdapters 公开矩阵渲染。仅展示公开版本元数据。
 (function mountDesktopAdaptersPanel() {
   const SOURCE_LABELS = { explicit: '显式覆盖', env: '环境变量', 'hot-update': '客户端热更新', bundled: '安装包内置', identity: '账号身份', fallback: '静态基线' };
@@ -613,13 +613,14 @@
   let inflight = null;
   async function ensurePanel() {
     const content = document.getElementById('content');
-    if (!content || content.querySelector('[data-desktop-adapters-panel]')) return;
-    // 仅在概览页挂载：概览页包含连接信息/命令行快速开始卡片，其它 tab 不含该标识。
-    if (!content.textContent.includes('连接信息') || !content.textContent.includes('命令行快速开始')) return;
-    if (content.querySelector('[data-desktop-adapters-anchor]')) return;
+    if (!content) return;
+    // 仅在「版本中心」页挂载：面板统一渲染到 [data-version-center] 宿主内，不再堆在概览页。
+    const host = content.querySelector('[data-version-center]');
+    if (!host || host.querySelector('[data-desktop-adapters-panel]')) return;
+    if (host.querySelector('[data-desktop-adapters-anchor]')) return;
     const anchor = document.createElement('div');
     anchor.dataset.desktopAdaptersAnchor = '1';
-    content.appendChild(anchor);
+    host.appendChild(anchor);
     try {
       if (!inflight && Date.now() - lastFetchAt > 1500) {
         inflight = fetch('/api/admin/overview', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).finally(() => { inflight = null; lastFetchAt = Date.now(); });
@@ -630,7 +631,7 @@
       const versionsPanel = buildClientVersionsPanel(data?.clientVersions, data?.clientVersionTimeline);
       const catalog = data?.clientVersionPacks || data?.clientVersions?.clientProfilePacks;
       const packsPanel = buildClientPacksPanel(catalog);
-      if (anchor.isConnected && content.contains(anchor)) anchor.replaceWith(panel, versionsPanel, packsPanel);
+      if (anchor.isConnected && host.contains(anchor)) anchor.replaceWith(panel, versionsPanel, packsPanel);
       else anchor.remove();
     } catch {
       anchor.remove();
@@ -641,7 +642,7 @@
   function boot() {
     const content = document.getElementById('content');
     if (!content) return;
-    observer.observe(content, { childList: true, subtree: false });
+    observer.observe(content, { childList: true, subtree: true });
     ensurePanel();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });

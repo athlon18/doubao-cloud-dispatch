@@ -16,7 +16,7 @@
 - **自动签到与生命周期自检**：后台自动执行脱机签到；离线会话包到期、临期、缺失或损坏会进入 `/health` 与后台概览。
 - **进程内版本巡检**：`VersionMonitor` 默认每 30 分钟检查一次客户端/网关版本漂移，状态落盘 `version-monitor.json`，后台可查看并手动触发，客户端可上报公开版本元数据。
 - **客户端画像包（Client Profile Pack）**：macOS / Windows / Android / iOS 同一端多版本共存，每版声明版本字段、协议入口、能力（如 `context_length` 档位）、依赖、状态与公开指纹；配置目录 `client-packs/` 热加载，支持管理后台/API 新增/编辑/删除外部 pack、active 切换、key 分桶灰度、失效自动回退与回滚，派发结果回传实际使用的 pack/指纹。见 [docs/client-profile-packs.md](docs/client-profile-packs.md)。
-- **管理后台与 CLI**：`/admin` 覆盖扫码登录、账号池、密钥、配置、模型目录、快速测试、风控中心与运行状态；`dcd` 提供完整命令行入口。
+- **管理后台与 CLI**：`/admin` 覆盖概览、版本中心、账号池、密钥、配置、模型目录、快速测试、风控中心与运行状态，支持浅色/深色主题切换；`dcd` 提供完整命令行入口。
 
 ## 架构
 
@@ -93,7 +93,7 @@ curl http://127.0.0.1:18787/readyz
 - 登录：使用 `dcd setup` 打印的管理员令牌；服务端仅保存令牌的 scrypt 哈希和 HMAC 会话，Cookie 为 `HttpOnly; SameSite=Strict`，24 小时过期
 - 默认只监听 `127.0.0.1`；对外监听时请配置防火墙 / 反向代理 / HTTPS，不要直接裸露到公网
 
-后台采用统一的中性色 shadcn/ui 风格（浅色侧栏、紧凑表格/表单/徽标、桌面与移动端自适应）。提供概览、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态和版本巡检；概览页的「跨端版本态势」下方展示「客户端画像包」面板（当前生效 pack、指纹、全部版本、能力与灰度，并可直接新增/编辑/删除/切换/灰度/回滚）。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
+后台采用原生 ES 模块组件 + Vite 打包（运行时无 React/Vue 依赖），源码位于 `src/admin/web/`（`core/`、`components/`、`dialogs/`、`pages/`、`panels/`、`styles/`），构建产物 `src/admin/web-dist/admin.js` 与 `admin.css` 由 `/api/admin/ui.js`、`/api/admin/ui.css` 提供。UI 为中性色 shadcn/ui 风格，顶栏主题按钮可在浅色 / 深色间切换并持久化（默认跟随系统 `prefers-color-scheme`），桌面与移动端自适应。提供概览、版本中心、账号池、API 密钥、网关配置、模型目录、快速测试、风控中心、运行状态 9 个页签；「版本中心」集中展示桌面客户端适配器、跨端版本态势、客户端画像包与版本巡检，画像包面板可按端查看历史版本表、新增/编辑/删除/切换/灰度/回滚。账号页支持扫码新增与续期、独立设备注册、线路配置、额度/签到状态、批量操作、排序与冷却清理；扫码登录与账号管理接口见 [docs/admin-api.md](docs/admin-api.md)。
 
 ## 运行与健康检查
 
@@ -112,6 +112,8 @@ dcd cooldown list
 npm test
 npm run secret:scan
 npm run check:legacy
+npm run build:admin            # 重建管理后台前端产物（改 src/admin/web/ 后执行）
+npm run smoke:admin            # 真实 Chromium 渲染冒烟（逐页渲染检查、主题切换、弹窗、移动端）
 ```
 
 离线包自检默认在启动 10 秒后首检、之后每 10 分钟检查一次，检查结果写入 `/health.selfCheck` 和后台概览；`expiresAt` 是本地保护期，到期后先延长并用真实请求验证，只有上游拒绝或登录态失效才需要重新导出会话材料。账号池路由、线路冷却与签到策略见 [docs/account-routing-and-checkin.md](docs/account-routing-and-checkin.md)。
@@ -147,7 +149,7 @@ npm run secret:scan            # 敏感信息扫描
 npm run check:legacy           # 旧请求路径审计
 ```
 
-- 运行时：Node.js >= 22，ESM，无构建步骤
+- 运行时：Node.js >= 22，ESM，网关运行时无构建步骤；管理后台前端由 Vite 预构建并提交 `src/admin/web-dist/`
 - 入口：`src/gateway/server.mjs`（网关）、`src/admin/http.mjs`（后台）、`bin/dcd.mjs`（CLI）
 - 新增协议字段、配置或文档时，同步更新 `docs/` 与 `CHANGELOG.md`；凭据、Cookie、Token、真实设备标识与私有签名材料不得入库
 
