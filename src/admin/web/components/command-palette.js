@@ -36,6 +36,12 @@ export function initCommandPalette({ getCommands }) {
       el.setAttribute('aria-selected', on ? 'true' : 'false');
       if (on && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
     });
+    syncActiveDescendant();
+  }
+
+  function syncActiveDescendant() {
+    const active = items[activeIndex];
+    input.setAttribute('aria-activedescendant', active ? 'commandItem' + activeIndex : '');
   }
 
   function render() {
@@ -43,6 +49,7 @@ export function initCommandPalette({ getCommands }) {
     if (activeIndex >= items.length) activeIndex = Math.max(0, items.length - 1);
     if (!items.length) {
       list.innerHTML = '<div class="command-empty">没有找到匹配的页面或操作</div>';
+      syncActiveDescendant();
       return;
     }
     let html = '';
@@ -53,13 +60,14 @@ export function initCommandPalette({ getCommands }) {
         lastGroup = cmd.group;
       }
       const active = index === activeIndex;
-      html += `<button type="button" class="command-item${active ? ' active' : ''}" data-command-index="${index}" role="option" aria-selected="${active ? 'true' : 'false'}">
+      html += `<button type="button" id="commandItem${index}" class="command-item${active ? ' active' : ''}" data-command-index="${index}" role="option" aria-selected="${active ? 'true' : 'false'}">
         <span class="command-item-icon">${icon(cmd.icon || 'chevron', 'sm')}</span>
         <span class="command-item-main"><span class="command-item-label">${esc(cmd.label)}</span>${cmd.hint ? `<span class="command-item-hint">${esc(cmd.hint)}</span>` : ''}</span>
         <span class="command-item-enter">↵</span>
       </button>`;
     });
     list.innerHTML = html;
+    syncActiveDescendant();
   }
 
   function setOpenState(open) {
@@ -91,6 +99,8 @@ export function initCommandPalette({ getCommands }) {
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); if (items.length) { activeIndex = (activeIndex + 1) % items.length; updateActive(); } }
     else if (e.key === 'ArrowUp') { e.preventDefault(); if (items.length) { activeIndex = (activeIndex - 1 + items.length) % items.length; updateActive(); } }
+    else if (e.key === 'Home') { e.preventDefault(); if (items.length) { activeIndex = 0; updateActive(); } }
+    else if (e.key === 'End') { e.preventDefault(); if (items.length) { activeIndex = items.length - 1; updateActive(); } }
     else if (e.key === 'Enter') { e.preventDefault(); run(activeIndex); }
   });
   list.addEventListener('click', (e) => {

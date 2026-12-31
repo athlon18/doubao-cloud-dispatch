@@ -4,8 +4,11 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
 ### Changed
 
+- **管理后台登录弹窗视图拆分、命令面板键盘导航与发布版本 0.8.0**：扫码/手机号登录弹窗的 DOM 渲染抽到 `components/login/login-dialog-view.js`（登录端/模式切换、扫码步骤、状态徽标、遮罩、错误态与重置视图），`login-dialog.js` 只保留会话状态机、轮询与约 50 秒自动刷新；`core/dialog.js` 为统一确认/输入弹窗补充焦点归还；命令面板输入框补齐 `combobox` / `aria-activedescendant` 语义并支持 `Home` / `End` 快速定位；版本从 `0.7.0` 升至 `0.8.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
 - **管理后台画像包动作组件与可访问性收口**：画像包面板把详情展开、设为当前、灰度、回滚、编辑/删除与新增/编辑表单提交抽到 `components/version-center/client-pack-actions.js` 的 `bindClientPackActions()`，`client-packs-panel.js` 从 158 行降到 53 行只保留骨架、提示与重挂载；静态弹窗补充 `aria-labelledby`，统一确认/输入弹窗补充 `aria-modal` / `aria-label`，Toast 增加 `role=status` / `role=alert` 与 `aria-live`；命令面板新增「复制当前页面链接」。同步文档、README 与 CHANGELOG。
 - **管理后台应用壳与账号卡片组件化收口**：账号卡片拆为 `components/account-card.js`（单卡组合）、`components/accounts/account-pool-summary.js`（路由概览/账号汇总/批量栏/线路徽标纯渲染）、`components/accounts/quota-block.js`（单卡额度与签到区块），风险表格与账号面板改为直接引用新模块；`main.js` 拆出 `components/shell/auth-panel.js`（`createAuthPanel()` 接管登录表单、初始化提示、退出登录与 `/session` 探测）与 `components/shell/theme-menu.js`（三态主题菜单），并把页面加载失败状态改为带「重试」按钮的错误提示；同步文档、README 与单测源文件清单。真实 Chromium 验收登录/退出/重新登录、主题菜单与账号池渲染无控制台错误与横向溢出。
 - **管理后台配置字段渲染与账务区块组件化收口**：网关配置表单拆为 `components/config/config-field-renderer.js`（schema 字段/分组/模式页签纯渲染，导出 `fieldRawValue`、`configModeTabsHtml`、`renderSection`）与 `gateway-config-form.js`（挂载、备用模型编辑器组合、payload/CLI 收集）；账号用量弹窗展示拆为 `components/accounts/usage-quota-section.js`、`usage-checkin-section.js`、`usage-token-section.js` 三个纯渲染区块，`usage-sections.js` 只保留聚合入口；同步更新单测读取路径与文档。真实 Chromium 验收网关配置页与账号用量弹窗渲染无控制台错误与横向溢出。

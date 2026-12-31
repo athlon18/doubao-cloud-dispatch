@@ -29,6 +29,7 @@ export function confirmAction({ title = '确认操作', message = '', confirmTex
     const okBtn = dialog.querySelector('[data-dialog-ok]');
     cancelBtn.textContent = cancelText;
     okBtn.textContent = confirmText;
+    const previousFocus = document.activeElement;
     let done = false;
     const finish = (value) => {
       if (done) return;
@@ -36,6 +37,7 @@ export function confirmAction({ title = '确认操作', message = '', confirmTex
       resolve(value);
       if (dialog.open) dialog.close();
       dialog.remove();
+      try { if (previousFocus && typeof previousFocus.focus === 'function' && document.contains(previousFocus)) previousFocus.focus(); } catch { /* ignore */ }
     };
     cancelBtn.addEventListener('click', () => finish(false));
     okBtn.addEventListener('click', () => finish(true));
@@ -81,6 +83,7 @@ export function promptAction({
     const okBtn = dialog.querySelector('button[type="submit"]');
     cancelBtn.textContent = cancelText;
     okBtn.textContent = confirmText;
+    const previousFocus = document.activeElement;
     let done = false;
     const finish = (result) => {
       if (done) return;
@@ -88,6 +91,7 @@ export function promptAction({
       resolve(result);
       if (dialog.open) dialog.close();
       dialog.remove();
+      try { if (previousFocus && typeof previousFocus.focus === 'function' && document.contains(previousFocus)) previousFocus.focus(); } catch { /* ignore */ }
     };
     form.addEventListener('submit', (e) => { e.preventDefault(); finish(input.value); });
     cancelBtn.addEventListener('click', () => finish(null));
