@@ -1,6 +1,6 @@
-// 账号池页面：搜索筛选、批量操作、账号卡片交互与手动 Cookie 导入。
+// 账号池页面：编排账号面板/卡片组件，处理搜索筛选、批量操作、选择状态与账号动作。
 import {
-  $, $$, api, esc, icon, toast, showToastError, state, loadTab,
+  $, $$, api, esc, toast, showToastError, state, loadTab,
   isManualCooldown,
 } from '../core/shared.js';
 import { quotaOverviewParts } from '../core/checkin.js';
@@ -8,6 +8,9 @@ import { confirmAction } from '../core/dialog.js';
 import {
   renderRouteOverview, renderAccountSummary, renderBulkBar, renderAccountCard,
 } from '../components/account-card.js';
+import { renderAccountsPanel, renderAccountsEmptyState } from '../components/accounts/accounts-panel.js';
+import { mountManualCookieForm } from '../components/accounts/manual-cookie-form.js';
+import { Alert } from '../components/ui/index.js';
 import { openQrDialog } from '../dialogs/qr.js';
 import { openAccountEditDialog } from '../dialogs/account-edit.js';
 import { openAccountUsageDialog, triggerCheckinNow } from '../dialogs/account-usage.js';
@@ -42,47 +45,9 @@ async function renderAccounts(c) {
   const ids = new Set(state.accounts.map((a) => a.id));
   state.accSelected = new Set([...state.accSelected].filter((id) => ids.has(id)));
   const filterDefs = [ ['all', '全部'], ['enabled', '启用'], ['disabled', '停用'], ['attention', '需关注'] ];
-  c.innerHTML = `
-    ${data.legacyKeyConfigured && !state.accounts.length ? '<div class="alert info" style="margin-bottom:14px">当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。</div>' : ''}
-    <div class="card">
-      <div class="card-head">
-        <div><h2>豆包账号池</h2><div class="desc">多账号池实时分流：备用账号按实时额度加权、主账号仅兜底；同账号可挂多条通道线路，冷却只作用于失败的「账号+通道线路」，自动切该账号其它通道或下个账号，不再整号/整池冷却；后台按调度自动签到（停用账号也会签）。动态策略与事件在「风控中心」。</div></div>
-        <div class="row">
-          <button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
-          <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>
-        </div>
-      </div>
-      <div class="route-overview" id="routeOverview"></div>
-      <div class="acc-summary" id="accSummary"></div>
-      <div class="toolbar">
-        <div class="toolbar-left">
-          <div class="search-box">${icon('search', 'sm')}<input id="accSearch" type="text" placeholder="搜索备注 / ID / profile" value="${esc(state.accQuery)}" aria-label="搜索账号"></div>
-          <div class="segmented" id="accFilterSeg" role="tablist" aria-label="账号筛选">
-            ${filterDefs.map(([v, label]) => `<button type="button" class="seg-btn ${state.accFilter === v ? 'active' : ''}" data-filter="${v}" role="tab" aria-selected="${state.accFilter === v}">${label}</button>`).join('')}
-          </div>
-        </div>
-        <label class="chip-check"><input type="checkbox" id="accSelectAll"> 全选当前结果</label>
-      </div>
-      <div id="accBulk"></div>
-      <div class="account-grid" id="accountGrid"></div>
-    </div>
-    <div class="card" style="margin-top:16px">
-      <div class="details-card">
-        <details>
-          <summary>${icon('manual', 'sm')}高级：手动粘贴 Cookie 导入 <span class="chev">${icon('chevron', 'sm')}</span></summary>
-          <div class="details-body">
-            <form id="accountForm" class="stack">
-              <div class="inline">
-                <div class="field"><label for="accLabel">账号名称（可选）</label><input id="accLabel" type="text" placeholder="留空自动使用豆包昵称" maxlength="80"></div>
-                <div class="field" style="flex:0 0 auto;min-width:auto"><label>启用</label><label class="chip-check"><input id="accEnabled" type="checkbox" checked> 添加后立即参与路由</label></div>
-              </div>
-              <div class="field"><label for="accCookie">Cookie 登录态</label><textarea id="accCookie" placeholder="粘贴 doubao.com 的 Cookie 头字符串，或 {&quot;sessionid&quot;:&quot;...&quot;} 形式的 JSON 对象" required></textarea><div class="help">需要包含 sessionid / sessionid_ss 等登录字段；添加前会校验格式并只返回脱敏摘要。</div></div>
-              <div class="row"><button class="btn primary" type="submit" id="accAddBtn">添加账号</button></div>
-            </form>
-          </div>
-        </details>
-      </div>
-    </div>`;
+  c.innerHTML = `${data.legacyKeyConfigured && !state.accounts.length
+    ? Alert({ tone: 'info', className: 'accounts-legacy-alert', text: '当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。' })
+    : ''}${renderAccountsPanel({ query: state.accQuery, filter: state.accFilter, filterDefs })}<div id="accountsManualHost"></div>`;
 
   function filteredList() { return state.accounts.filter(accountMatchesFilter); }
   function paint(c) {
@@ -112,13 +77,9 @@ async function renderAccounts(c) {
     const filtered = filteredList();
     const grid = $('#accountGrid', c);
     if (!list.length) {
-      grid.innerHTML = `<div class="empty" style="border:1px dashed var(--line-strong);border-radius:14px;padding:42px 18px;grid-column:1/-1">
-        <div style="font-size:14px;color:var(--text);font-weight:600;margin-bottom:6px">还没有豆包账号</div>
-        <div style="margin-bottom:14px">点击「扫码登录」用豆包 App 登录，登录态会自动写入账号池</div>
-        <button class="btn primary" type="button" data-action="qr-add">${icon('qr', 'sm')}扫码登录添加账号</button>
-      </div>`;
+      grid.innerHTML = renderAccountsEmptyState('empty');
     } else if (!filtered.length) {
-      grid.innerHTML = `<div class="empty" style="border:1px dashed var(--line-strong);border-radius:14px;padding:36px 18px;grid-column:1/-1">没有匹配当前搜索或筛选的账号<br><button class="btn sm" type="button" data-action="clear-filters" style="margin-top:10px">清除筛选</button></div>`;
+      grid.innerHTML = renderAccountsEmptyState('filtered');
     } else {
       grid.innerHTML = filtered.map((a) => {
         const idx = list.findIndex((x) => x.id === a.id);
@@ -146,6 +107,13 @@ async function renderAccounts(c) {
   }
   paint(c);
   bindAccountEvents(c, paint, updateSelectionUI);
+  mountManualCookieForm($('#accountsManualHost', c), {
+    onSubmit: async (payload) => {
+      await api('/accounts', { method: 'POST', body: payload });
+      toast('账号已添加');
+      await loadTab('accounts');
+    },
+  });
 
   const search = $('#accSearch', c);
   search.addEventListener('input', () => { state.accQuery = search.value; state.accSelected.clear(); paint(c); });
@@ -242,14 +210,6 @@ async function renderAccounts(c) {
         catch (err) { showToastError(err); btn.disabled = false; }
       }
     };
-    const form = $('#accountForm', c);
-    if (form) form.addEventListener('submit', async (e) => {
-      e.preventDefault(); const btn = $('#accAddBtn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> 添加中';
-      try {
-        await api('/accounts', { method: 'POST', body: { label: $('#accLabel').value.trim(), cookie: $('#accCookie').value.trim(), enabled: $('#accEnabled').checked } });
-        toast('账号已添加'); await loadTab('accounts');
-      } catch (err) { showToastError(err); btn.disabled = false; btn.textContent = '添加账号'; }
-    });
   }
 
 export { renderAccounts };

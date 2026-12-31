@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const checkinSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'core', 'checkin.js'), 'utf8');
 const usageDialogSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'dialogs', 'account-usage.js'), 'utf8');
+const usageSectionsSource = fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'accounts', 'usage-sections.js'), 'utf8');
 const frontendSource = [
-  checkinSource, usageDialogSource,
+  checkinSource, usageDialogSource, usageSectionsSource,
   fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'components', 'account-card.js'), 'utf8'),
   fs.readFileSync(path.join(root, 'src', 'admin', 'web', 'panels', 'version-monitor-ui.js'), 'utf8'),
 ].join('\n');
@@ -24,7 +25,7 @@ function extractFn(source, name, nextMarker) {
 const deriveCheckin = new Function('return ' + extractFn(checkinSource, 'deriveCheckin', 'function quotaOverviewParts').trim())();
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString('zh-CN', { hour12: false }) : '—');
 const esc = (v) => String(v ?? '');
-const autoInfoHtml = new Function('esc', 'fmtTime', 'return ' + extractFn(usageDialogSource, 'autoInfoHtml', 'function usageCheckinHtml').trim())(esc, fmtTime);
+const autoInfoHtml = new Function('esc', 'fmtTime', 'return ' + extractFn(usageSectionsSource, 'autoInfoHtml', 'export function usageCheckinHtml').trim())(esc, fmtTime);
 
 const overview = (patch = {}) => ({
   quotaOverview: {
