@@ -11,6 +11,9 @@ import { api } from './api.js';
       if (rv?.error) return { cls: 'err', latestText: '最新版本获取失败', detail: rv.error, alert: '' };
       return { cls: '', latestText: '最新版本检查中…', detail: '', alert: '' };
     }
+    if (rv?.refreshing) {
+      return { cls: '', latestText: `最新 v${latest} · 后台检查更新中…`, detail: '', alert: '' };
+    }
     if (rv.status === 'update_available' || rv.updateAvailable === true) {
       const link = rv.releaseUrl ? `<a href="${esc(rv.releaseUrl)}" target="_blank" rel="noopener noreferrer" style="margin-left:6px;text-decoration:underline">查看 Release</a>` : '';
       return {
@@ -45,12 +48,20 @@ import { api } from './api.js';
     const alertBox = $('#releaseAlert');
     if (alertBox) alertBox.innerHTML = info.alert ? `<div class="alert warn" style="margin-bottom:14px">${info.alert}</div>` : '';
   }
-  async function refreshReleaseVersion(ov) {
+  let releasePollTimer = null;
+  async function refreshReleaseVersion(ov, depth = 0) {
+    if (depth === 0 && releasePollTimer) { clearTimeout(releasePollTimer); releasePollTimer = null; }
     try {
       const r = await api('/release-version');
       if (r?.releaseVersion) {
         if (state.overview && state.overview === ov) state.overview.releaseVersion = r.releaseVersion;
         paintReleaseVersion(ov, r.releaseVersion);
+        if (r.releaseVersion.refreshing && depth < 4 && state.overview === ov) {
+          releasePollTimer = setTimeout(() => {
+            releasePollTimer = null;
+            if (state.overview === ov) refreshReleaseVersion(ov, depth + 1).catch(() => {});
+          }, 1500);
+        }
       }
     } catch (err) {
       const sideRelease = $('#sideReleaseVersion');

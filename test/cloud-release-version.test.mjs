@@ -91,9 +91,14 @@ test('release-version：最新 Release 检查、缓存复用与旧缓存降级',
   assert.equal(snap.status, 'update_available');
   assert.equal(snap.stale, false);
 
-  // 缓存过期且网络失败时保留旧快照并带出错误，不阻塞概览。
+  // 缓存过期时先立即返回旧快照并后台刷新；网络失败后保留旧快照并带出错误，不阻塞概览。
   clock += 120_000;
   next = async () => { calls += 1; throw new Error('network down'); };
+  const stale = await checker.check('0.6.0');
+  assert.equal(calls, 2);
+  assert.equal(stale.refreshing, true);
+  assert.equal(stale.latestVersion, '0.7.0');
+  await checker.waitForRefresh();
   const degraded = await checker.check('0.6.0');
   assert.equal(calls, 2);
   assert.equal(degraded.latestVersion, '0.7.0');
@@ -121,14 +126,20 @@ test('release-version：最新 Release 检查、缓存复用与旧缓存降级',
   assert.equal(ahead.ahead, true);
   assert.equal(ahead.updateAvailable, false);
 
-  // 缓存内版本低于当前运行版本时自动重新拉取一次，发布新版本后不再停在“高于公开版”的旧提示。
+  // 缓存内版本低于当前运行版本时立即返回旧缓存并后台刷新，不阻塞页面；刷新完成后下次请求拿到新版本。
   next = async () => { calls += 1; return releaseResponse('v0.8.0'); };
+  const pendingHeal = await checker.check('0.8.0');
+  assert.equal(calls, 5);
+  assert.equal(pendingHeal.refreshing, true);
+  assert.equal(pendingHeal.ahead, true);
+  assert.equal(pendingHeal.fetched, undefined);
+  await checker.waitForRefresh();
   const healed = await checker.check('0.8.0');
   assert.equal(calls, 5);
   assert.equal(healed.latestVersion, '0.8.0');
   assert.equal(healed.status, 'up_to_date');
   assert.equal(healed.ahead, false);
-  assert.equal(healed.fetched, true);
+  assert.equal(healed.refreshing, undefined);
   const settled = await checker.check('0.8.0');
   assert.equal(calls, 5);
   assert.equal(settled.ahead, false);

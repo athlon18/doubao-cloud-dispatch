@@ -6,16 +6,24 @@ import { statLine, routingForAccount, routeStatusBadge } from './accounts/accoun
 import { renderQuotaBlock } from './accounts/quota-block.js';
 
 function renderRoutes(a) {
-  return (a.routes || []).map((r) => {
+  const routes = a.routes || [];
+  const enabledCount = routes.filter((r) => r.enabled !== false).length;
+  return routes.map((r, idx) => {
     const b = routeStatusBadge(r);
     const offline = r.offlineConfigured || /iOS 离线/i.test(r.label || '');
     const offlineBadge = offline
       ? (r.offlineConfigured ? ' <span class="badge">脱机包</span>' : ' <span class="badge warn">未配置脱机包</span>')
       : '';
-    return `<div class="route-row">
+    const on = r.enabled !== false;
+    const cannotDisable = on && enabledCount <= 1;
+    const toggleLabel = on ? '停用线路' : '启用线路';
+    const title = cannotDisable ? '至少保留一条启用线路；要停用整个账号请用底部“停用”' : (on ? '停用后该账号派发不再尝试这条线路' : '重新启用该线路');
+    return `<div class="route-row${on ? '' : ' is-disabled'}">
+      <span class="route-order" title="线路尝试顺序：从上到下">${idx + 1}</span>
       <span class="route-name">${esc(r.label || r.profile)}${offlineBadge}</span>
       <span class="route-channel mono">${esc(r.channel || r.surface || '')}</span>
       <span class="badge ${b.cls}">${esc(b.text)}</span>
+      <button class="btn sm route-toggle" type="button" data-action="toggle-route" data-id="${esc(a.id)}" data-profile="${esc(r.profile)}" data-enabled="${on ? '0' : '1'}" title="${esc(title)}" ${cannotDisable ? 'disabled' : ''}>${toggleLabel}</button>
     </div>`;
   }).join('');
 }
@@ -47,7 +55,7 @@ export function renderAccountCard(a, { index, total, checked }) {
         <div><div class="k">登录端身份</div><div class="v">${a.identity ? `${esc(a.identity.label || a.surface)} · <span class="mono">${esc(a.identity.deviceIdMasked || a.identity.fpMasked)}</span>` : '未绑定独立身份'}</div></div>
         <div><div class="k">最近使用</div><div class="v">${a.stats?.lastUsedAt ? esc(fmtTime(a.stats.lastUsedAt)) : '尚未调用'}</div></div>
       </div>
-      <div class="route-list">${renderRoutes(a)}</div>
+      <div class="route-list" title="从上到下依次尝试；单条线路失败/冷却会自动切下一条及下一个账号">${renderRoutes(a)}</div>
       ${quota.html}
       <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${cooldownHtml}</div>
       <div class="acc-usage-brief"><span>Token 消耗（估算）</span><b>${fmtInt(a.usage?.totals?.totalTokens || 0)}</b><small>${fmtInt(a.usage?.totals?.requests || 0)} 次成功请求</small></div>

@@ -159,3 +159,18 @@
 .config-advanced .form-section{padding-top:20px;margin-top:20px}
 .config-advanced .form-section:first-child{padding-top:0;margin-top:0;border-top:0}
 .mini-help{font-size:11.5px;color:var(--muted);line-height:1.65;margin-top:7px}
+
+.route-guide{border:1px solid #dbe7ff;border-radius:12px;padding:10px 13px;background:#f7faff;margin-bottom:12px;font-size:12px;color:#475467;line-height:1.65}
+.route-guide>summary{cursor:pointer;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-weight:650;color:#173a8a;list-style:none}
+.route-guide>summary::-webkit-details-marker{display:none}
+.route-guide>summary::before{content:"▸";font-size:11px;color:#5b6b82}
+.route-guide[open]>summary::before{content:"▾"}
+.route-guide-hint{margin-left:auto;font-weight:500;color:var(--muted);font-size:11px}
+.route-guide-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:9px;padding-top:9px;border-top:1px solid #e3ecfb}
+.route-guide-col p{margin:0 0 5px}
+.route-guide-col p:last-child{margin-bottom:0}
+.route-guide-title{font-weight:650;color:#344054;margin-bottom:4px}
+.route-row .route-order{width:18px;height:18px;border-radius:6px;background:#eef2f7;color:#475467;font-size:10.5px;font-weight:700;display:inline-grid;place-items:center;flex:0 0 auto}
+.route-row.is-disabled{opacity:.68;background:#f8fafc}
+.route-row .route-toggle{height:24px;padding:0 7px;font-size:10.5px;border-radius:7px}
+@media (max-width:760px){.route-guide-grid{grid-template-columns:1fr}.route-guide-hint{margin-left:0}}

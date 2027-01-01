@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.21.3] - 2027-01-01
+
+### 修复
+- **发布版本检查卡顿**：`src/cloud/release-version.mjs` 改为 stale-while-revalidate。有缓存且非显式 `force=1` 时立即返回缓存结果；缓存过期或当前版本高于缓存时在后台刷新（`refreshing: true`），不再让概览页每次加载都同步等待 GitHub API（此前境外请求常 1~3 秒，超时 2.5 秒）。GitHub 请求超时放宽到 5 秒，后台刷新完成后下次请求或前端轮询自动更新状态；`timeoutMs` 默认 5000。
+- **概览版本提示**：后台刷新中显示「后台检查更新中…」，前端对 `refreshing` 结果最多轮询 4 次，避免误显示“当前高于公开版”旧提示。
+
+### 新增
+- **账号池通道说明与线路操作**：账号池页新增「通道线路说明 · 与网关配置的关系」面板，明确账号线路（iOS 离线通道 / Mac 官方通道）来自账号自身 `routes`，以及它们与网关配置「模型与路由 / 默认通道 profile / 故障切换通道」的优先级关系；每张账号卡片线路按尝试顺序编号，展示停用线路，并提供「停用线路 / 启用线路」操作（`PATCH /api/admin/accounts/:id` 新增 `routeEnabled: { profile, enabled }`，至少保留一条启用线路，不覆盖身份/Cookie/离线包）。
+- 网关配置「默认通道 profile / 故障切换通道」帮助文案补充“账号线路优先、仅作用于未绑定身份/线路的旧账号”说明。
+
+### 测试与文档
+- 更新 `test/cloud-release-version.test.mjs` 覆盖缓存后台刷新与失败降级；`test/cloud-admin-routing-view.test.mjs` 新增线路启停、停用线路展示与身份/Cookie 保留测试。
+- 更新 `docs/account-routing-and-checkin.md`、`docs/admin-api.md`、`README.md`。
+
+### 版本
+- **版本**：`0.21.2` → `0.21.3`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.21.2] - 2027-01-01
 
 ### 修复

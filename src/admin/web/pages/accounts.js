@@ -40,7 +40,7 @@ async function renderAccounts(c) {
   const filterDefs = [ ['all', '全部'], ['enabled', '启用'], ['disabled', '停用'], ['attention', '需关注'] ];
   c.innerHTML = `${data.legacyKeyConfigured && !state.accounts.length
     ? Alert({ tone: 'info', className: 'accounts-legacy-alert', text: '当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。' })
-    : ''}${renderAccountsPanel({ query: state.accQuery, filter: state.accFilter, filterDefs })}<div id="accountsManualHost"></div>`;
+    : ''}${renderAccountsPanel({ query: state.accQuery, filter: state.accFilter, filterDefs, accounts: state.accounts })}<div id="accountsManualHost"></div>`;
 
   function filteredList() { return state.accounts.filter(accountMatchesFilter); }
   function paint(c) {
