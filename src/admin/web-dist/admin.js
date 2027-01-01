@@ -916,7 +916,7 @@ dcd doctor</div>
       <div><div class="value text">${ei(t.updated_at)}</div><div class="hint">${t.from_cache?"当前为缓存数据":"本次为实时读取"} · 每 60 秒缓存</div></div>
     </div>
   </div>`}function ei(t){return re(t)||"-"}function ai(t){const e=Array.isArray(t.providers)?t.providers:[];return`<div class="events-toolbar" data-events-toolbar>
-    <div class="events-filter" role="group" aria-label="按平台筛选活动">${[`<button class="events-filter-chip active" type="button" data-events-filter="all" aria-pressed="true">全部平台<span>${t.events.length}</span></button>`,...e.map(s=>`<button class="events-filter-chip" type="button" data-events-filter="${s.id}" aria-pressed="false">${i(s.name)}<span>${s.event_count}</span></button>`)].join("")}</div>
+    <div class="events-filter" role="group" aria-label="按平台筛选活动">${[`<button class="events-filter-chip active" type="button" data-events-filter="all" aria-pressed="true">全部平台<span>${t.events.length}</span></button>`,...e.map(s=>`<button class="events-filter-chip" type="button" data-events-filter="${s.id}" aria-pressed="false">${i(s.name||s.title||s.provider_name||s.id)}<span>${s.event_count}</span></button>`)].join("")}</div>
     <button class="btn sm" type="button" data-events-refresh>${S("refresh","sm")}刷新全部</button>
   </div>`}function ni(t,e="all"){const a=Array.isArray(t.events)?t.events:[];return a.length?`<div class="events-list" data-events-list>${a.map(s=>Xs(s,{hidden:e!=="all"&&s.provider!==e})).join("")}</div>`:`<div class="card">${ft({text:"暂无可用的活动数据。请确认对应签到平台已启用并配置账号。"})}</div>`}function si(t,e="all"){const a=Array.isArray(t.providers)?t.providers.filter(n=>n.enabled!==!1):[],s={...t,providers:a};return`${ti(s)}
     ${ai(s)}

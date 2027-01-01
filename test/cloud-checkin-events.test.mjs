@@ -247,5 +247,7 @@ test('活动中心静态契约：前端活动页只按通用契约渲染，不�
   assert.match(page, /data-events-filter/);
   assert.match(page, /data-events-refresh/);
   assert.match(page, /\/checkin\/events\/action/);
+  assert.match(page, /provider\.title/);
+  assert.match(fs.readFileSync(new URL('../src/checkin/events/providers/qoder.mjs', import.meta.url), 'utf8'), /nickname \|\| ''\)\.trim\(\) \|\| String/);
   assert.ok([QODER_EVENT_ID, WORKBUDDY_EVENT_ID, XIAODOU_EVENT_ID].every(Boolean));
 });

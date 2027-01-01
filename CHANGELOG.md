@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.20.1] - 2027-01-01
+
+### 修复
+- 活动中心顶部平台筛选 chips 读取后端 `providers[].title` 作为平台名（之前读不存在的 `name` 字段导致只显示数字）；保留 `name/provider_name/id` 兜底。
+- Qoder 活动账号展示名优先昵称，但昵称或名称只要是邮箱形态就统一脱敏本地部分（如 `at***@126.com`），避免完整邮箱出现在活动中心页面与截图。
+- 活动中心页面与卡片增加 `min-width:0 / max-width:100% / overflow-x:clip` 约束，修复 390px 移动端 2px 横向溢出；新增对应单测断言。
+
+### 版本
+- **版本**：`0.20.0` → `0.20.1`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.20.0] - 2027-01-01
 
 ### 新增

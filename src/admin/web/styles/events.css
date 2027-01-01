@@ -1,5 +1,5 @@
 /* 活动中心：统一活动卡片、指标、奖励条、邀请码与响应式账号表，三平台共用同一套样式契约。 */
-.events-page{gap:16px}
+.events-page{gap:16px;min-width:0;max-width:100%;overflow-x:clip}
 .events-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .events-filter{display:flex;gap:8px;flex-wrap:wrap}
 .events-filter-chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:12px;font-weight:600;color:var(--muted);transition:background .15s,color .15s,border-color .15s}
@@ -8,7 +8,7 @@
 .events-filter-chip.active{background:var(--brand);border-color:var(--brand);color:#fff}
 .events-filter-chip.active span{background:rgba(255,255,255,.2);color:#fff}
 .events-list{display:grid;gap:16px}
-.event-card{padding:18px 20px;box-shadow:var(--shadow-sm)}
+.event-card{padding:18px 20px;box-shadow:var(--shadow-sm);min-width:0}
 .event-card.hidden{display:none}
 .event-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
 .event-brand{display:flex;gap:12px;align-items:flex-start;min-width:0}
