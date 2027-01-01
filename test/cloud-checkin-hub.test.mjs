@@ -96,8 +96,8 @@ test('签到管理路由：/api/admin/checkin 列出提供方，按 provider 分
     const cookie = await login(base, adminToken);
     const providers = await getJson(base, cookie, '/api/admin/checkin');
     assert.equal(providers.status, 200);
-    assert.equal(providers.body.providers.length, 2);
-    assert.deepEqual(providers.body.providers.map((p) => p.id), ['qoder', 'doubao']);
+    assert.equal(providers.body.providers.length, 3);
+    assert.deepEqual(providers.body.providers.map((p) => p.id), ['qoder', 'doubao', 'workbuddy']);
     assert.equal(providers.body.providers[0].title, 'Qoder 签到');
     assert.equal(providers.body.providers[0].icon, 'qoder');
     assert.equal(providers.body.providers[0].schedule.reset_at, '10:00');
@@ -107,6 +107,15 @@ test('签到管理路由：/api/admin/checkin 列出提供方，按 provider 分
     assert.equal(providers.body.providers[1].schedule.reset_at, '00:00');
     assert.equal(providers.body.providers[1].schedule.run_at, '00:05');
     assert.equal(providers.body.providers[1].schedule.driver, 'gateway');
+    assert.equal(providers.body.providers[2].title, 'WorkBuddy 签到');
+    assert.equal(providers.body.providers[2].schedule.reset_at, '00:00');
+    assert.equal(providers.body.providers[2].schedule.run_at, '00:05');
+    assert.equal(providers.body.providers[2].schedule.driver, 'hub');
+    const workbuddy = await getJson(base, cookie, '/api/admin/checkin/workbuddy/status');
+    assert.equal(workbuddy.status, 200);
+    assert.equal(workbuddy.body.provider, 'workbuddy');
+    assert.deepEqual(workbuddy.body.accounts, []);
+    assert.equal(workbuddy.body.schedule.driver, 'hub');
 
     const doubao = await getJson(base, cookie, '/api/admin/checkin/doubao/status');
     assert.equal(doubao.status, 200);

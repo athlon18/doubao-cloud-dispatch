@@ -8,7 +8,7 @@
 - 登录：使用 `dcd setup` 打印的管理员令牌；服务端只保存 token 的 scrypt 哈希和 HMAC 签名会话，浏览器写入 `HttpOnly; SameSite=Strict` 的 `dcd_admin` Cookie，有效期 24 小时
 - 安全建议：默认只监听 `127.0.0.1`；如需对外监听，请配合防火墙/反向代理和 HTTPS，不要直接裸露到公网
 
-页面包含 9 个页签（前端为原生 ES 模块组件 + Vite 打包，源码 `src/admin/web/`，产物 `src/admin/web-dist/`，通过 `/api/admin/ui.js`、`/api/admin/ui.css` 提供；支持 `#/<tab>` 哈希深链、`⌘K` / `Ctrl+K` 命令面板、浅色 / 深色 / 跟随系统三态主题菜单、页面切换骨架屏与统一确认 / 输入弹窗）：
+页面包含 10 个页签（前端为原生 ES 模块组件 + Vite 打包，源码 `src/admin/web/`，产物 `src/admin/web-dist/`，通过 `/api/admin/ui.js`、`/api/admin/ui.css` 提供；支持 `#/<tab>` 哈希深链、`⌘K` / `Ctrl+K` 命令面板、浅色 / 深色 / 跟随系统三态主题菜单、页面切换骨架屏与统一确认 / 输入弹窗）：
 
 | 页签 | 能力 |
 | --- | --- |
@@ -20,6 +20,7 @@
 | 模型目录 | 默认读取本地快照；点强制刷新（`?refresh=1`）才用账号身份请求上游并更新快照；模型声明 `context_length_config` 时在「上下文窗口」列展示全部档位并标出默认档 |
 | 快速测试 | 选择模型发送一条消息，查看返回内容、耗时、使用的账号与通道；协议下拉选项来自 `/api/admin/meta` 的 `protocols`；带多档上下文的模型会显示「上下文窗口」选择器并通过 `contextLength` 透传 |
 | 风控中心 | 通道级熔断、24h 延迟/响应字节遥测、事件流水、动态风控策略编辑与清除；策略表单字段、数值范围、默认值与 JSON 字段布局由 `/api/admin/meta` 的 `riskPolicy` schema 下发（含共享失败升级时自动撤销误伤账号冷却开关）；识别「秒拒不费流量」与共享出口风控 |
+| 自动签到 | 多平台签到提供方页签（Qoder / 豆包 / WorkBuddy），页签展示各自调度时刻；Qoder 扫码/PAT/立即签到/启停/改名/删除/日志；豆包账号池签到快照与手动检查；WorkBuddy 账号/令牌/网页扫码授权/立即签到/启停/改名/删除/日志 |
 | 运行状态 | 各账号请求/成功/失败/耗时统计、最近错误、通道/账号冷却/验证台账；710022004 按通道冷却自动恢复 |
 
 管理后台 API 与页面共用同一进程和会话鉴权；除 `GET /admin`、`GET /api/admin/session`、`POST /api/admin/login`、`POST /api/admin/logout` 外，`/api/admin/*` 均需有效登录会话。
@@ -36,6 +37,13 @@
 - `POST /api/admin/accounts/batch`：body `{ "action": "enable" | "disable" | "delete", "ids": ["..."] }` 批量操作
 - `POST /api/admin/accounts/reorder`：body `{ "ids": ["..."] }` 传入全部账号并按顺序重排 `priority`，首位自动设为主账号
 - `POST /api/admin/accounts/:id/clear-cooldowns`：清除该账号名下的冷却记录
+
+签到提供方接口（均需管理员会话，写操作使用 `POST`，错误统一 `{ ok:false, error:{ message }, message }`）：
+
+- `GET /api/admin/checkin` / `GET /api/admin/checkin/providers`：返回 `{ providers: hub.list() }`，含 `id` / `title` / `icon` / `enabled` / `schedule` 等公开元信息（不含凭据）。
+- `GET|POST /api/admin/checkin/<provider>/<suffix...>`：统一分发给内置提供方（`qoder` / `doubao` / `workbuddy`），未知提供方 404、未启用 503；旧 `/api/admin/qoder/*` 保留兼容别名。
+- 豆包：`GET /api/admin/checkin/doubao/status`、`GET /api/admin/checkin/doubao/accounts`、`POST /api/admin/checkin/doubao/run`。
+- WorkBuddy：`GET /api/admin/checkin/workbuddy/status|results|logs|accounts|login/sites`、`GET /api/admin/checkin/workbuddy/login/status?state=`、`GET /api/admin/checkin/workbuddy/login/qr?state=`（PNG）；`POST /api/admin/checkin/workbuddy/run`（`{ account?, force?, dry_run?, wait? }`）、`/accounts`（`{ name, region: 'cn'|'intl', access_token|token, refresh_token?, user_id?, enterprise_id?, nickname? }`）、`/accounts/delete|toggle|rename`、`/login/start`（`{ region?, name? }`，返回二维码 data URL 与授权链接）、`/login/cancel`。账号与状态视图只返回脱敏凭证；完整字段见 [workbuddy-checkin.md](workbuddy-checkin.md)。
 
 版本巡检接口：
 

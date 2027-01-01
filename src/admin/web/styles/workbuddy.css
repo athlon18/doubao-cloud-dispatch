@@ -1,0 +1,48 @@
+/* WorkBuddy 签到页：沿用后台卡片/表格/徽标体系，仅补充页面级排版与弹窗尺寸。 */
+.workbuddy-page .workbuddy-stats .stat-icon .icon{width:16px;height:16px}
+.workbuddy-page .card-head-actions{flex-wrap:wrap}
+.workbuddy-page .workbuddy-accounts-table td{vertical-align:top}
+.workbuddy-page .workbuddy-accounts-table td:first-child{min-width:150px}
+.workbuddy-page .workbuddy-accounts-table td:nth-child(5){min-width:210px}
+.workbuddy-page .workbuddy-acc-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.workbuddy-page .workbuddy-detail{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.5;word-break:break-word}
+.workbuddy-page .workbuddy-detail.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10.5px}
+.workbuddy-page .workbuddy-region{font-size:12px;color:var(--text)}
+.workbuddy-page .workbuddy-row-off td{background:var(--bg);color:var(--muted)}
+.workbuddy-page .workbuddy-row-off .workbuddy-acc-name b{color:var(--muted)}
+.workbuddy-page .workbuddy-reward{color:var(--ok);font-weight:600}
+.workbuddy-page .workbuddy-actions{display:flex;gap:6px;flex-wrap:wrap;min-width:168px}
+.workbuddy-page .workbuddy-actions .btn.sm{height:28px;padding:0 8px;font-size:11px;border-radius:7px}
+.workbuddy-page .workbuddy-bottom{align-items:start}
+.workbuddy-page .workbuddy-log{margin:0;padding:12px 14px;border-radius:10px;background:#18181b;color:#e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.65;max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.workbuddy-page .workbuddy-running-alert{display:flex;align-items:center;gap:8px}
+.workbuddy-page .workbuddy-running-alert .spinner{width:14px;height:14px;border-width:2px;margin:0}
+
+/* 弹窗 */
+dialog.workbuddy-dialog{padding:0;border:0;background:transparent;max-width:min(760px,94vw);width:100%}
+dialog.workbuddy-login-dialog{max-width:min(820px,94vw)}
+.workbuddy-account-modal{width:min(640px,94vw)}
+.workbuddy-login-modal{width:min(820px,94vw)}
+.workbuddy-account-modal .modal-body,.workbuddy-login-modal .modal-body{padding:18px 22px}
+.workbuddy-dialog .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.workbuddy-dialog .modal-head .desc{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.5}
+.workbuddy-dialog .copy-row{max-width:100%}
+.workbuddy-dialog .copy-row code{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;min-width:0}
+.workbuddy-login-panel{margin-top:2px}
+.workbuddy-login-grid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}
+.workbuddy-qr-frame{position:relative;width:240px;height:240px;border:1px solid var(--line);border-radius:14px;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.workbuddy-qr-frame img{width:100%;height:100%;object-fit:contain;display:block}
+.workbuddy-qr-mask{position:absolute;inset:0;background:rgba(250,250,250,.94);display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;font-weight:600;color:#3f3f46;padding:16px}
+.workbuddy-login-side{gap:10px;min-width:0}
+.workbuddy-login-state{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.workbuddy-login-msg{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.5}
+.workbuddy-login-side .help{font-size:11px;color:var(--muted);line-height:1.65}
+.workbuddy-login-side .row{flex-wrap:wrap;gap:8px}
+:root[data-theme="dark"] .workbuddy-qr-frame{background:#fff}
+:root[data-theme="dark"] .workbuddy-page .workbuddy-log{background:#09090b;color:#d4d4d8}
+@media (max-width:760px){
+  .workbuddy-login-grid{grid-template-columns:1fr;justify-items:center}
+  .workbuddy-login-side{width:100%}
+  .workbuddy-dialog .form-grid{grid-template-columns:1fr}
+  .workbuddy-page .workbuddy-actions{min-width:0}
+}

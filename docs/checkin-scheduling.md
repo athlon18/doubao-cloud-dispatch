@@ -1,4 +1,4 @@
-# 多平台签到调度与统一池边界（0.16.0）
+# 多平台签到调度与统一池边界（0.17.0）
 
 ## 结论
 
@@ -7,7 +7,7 @@
 - **签到池（Check-in Hub）**：所有平台的签到提供方注册到 `src/checkin/`，统一生命周期、管理后台页签、`/api/admin/checkin/<provider>/*` 与 CLI 分发；每个提供方在契约里声明自己的业务日切（`reset_at`）、默认执行时刻（`run_at`）与调度归属（`driver`）。
 - **豆包账号池**（`data/accounts.json` / `data/account-overview.json`）：豆包 Cookie、设备身份、网关路由与既有 `checkinScheduler` 的权威数据源，**不迁移**；签到中心通过 `doubao` 提供方适配器读取快照并复用既有调度器。
 - **Qoder 账号池**（`data/qoder/`）：Qoder OAuth/PAT 令牌与签到状态独立存放，**不并入豆包账号池**；它已经是签到池的第一个提供方（`qoder`）。
-- **WorkBuddy**（尚未接入账号）：协议与调度槽位已经按同一契约预留；接入时新增 `workbuddy` 提供方并声明 `reset_at=00:00`、`driver=hub`，由通用调度器驱动，不需要再写一套 tick/退避/跨日逻辑。
+- **WorkBuddy 账号池**（`data/workbuddy/`）：0.17.0 已作为 `workbuddy` 提供方接入，国内版/国际版令牌与签到状态独立存放（`accounts.json` / `state.json` / `checkin.log` 均 `0600`），声明 `reset_at=00:00`、`run_at=00:05`、`driver=hub`，由通用调度器驱动，不写第二套 tick/退避/跨日逻辑；管理后台页签、API、CLI 与扫码授权登录见 [workbuddy-checkin.md](workbuddy-checkin.md)。
 
 一句话：**换日时间不同（Qoder 10:00，豆包 / WorkBuddy 00:00）不是拆成多套调度的理由；把「换日」和「执行时刻」拆开，就能用一个池子管不同平台。**
 
@@ -40,7 +40,7 @@
 | --- | --- | --- | --- | --- |
 | `qoder` | 10:00 | 10:00 | `service` | 每日 10:00 活动换轮后执行，实际 cron 以 Qoder 配置为准 |
 | `doubao` | 00:00 | 00:05 | `gateway` | 复用账号池既有签到调度，不新建第二套调度 |
-| `workbuddy`（规划） | 00:00 | 00:05（可错峰） | `hub` | 新平台默认走通用调度器，不再自写 tick/退避 |
+| `workbuddy` | 00:00 | 00:05 | `hub` | 腾讯 WorkBuddy 国内版/国际版；通用调度器驱动，`runScheduled` 聚合结果并带 5 秒账号间隔；失败退避 1/2/4/8/16/32 分钟 |
 
 ## 通用调度器（`src/checkin/scheduler.mjs`）
 
@@ -60,13 +60,9 @@
 2. **豆包账号池（不应合并凭据）**：Qoder 是 OAuth/PAT 令牌体系，豆包是 Cookie + 设备身份 + 线路路由体系；把 Qoder 令牌塞进 `data/accounts.json` 会破坏豆包网关的账号模型与身份隔离。正确做法是保持独立数据目录（`data/qoder/`），只把「签到状态/动作」通过提供方适配器投影到签到池。若未来要让 Qoder 作为模型/额度通道经统一网关转发，应另建「多提供商账号池」抽象（类似 `workbuddy2api` 按 provider 分目录），这是网关层改造，不应和签到池混在一起。
 3. **豆包现有自动签到（已完成适配）**：`doubao` 提供方只读 `account-overview.json` 快照并通过 `quotaOverview.syncCheckin`/`checkinScheduler.runCycle` 手动触发，账号、Cookie、签名、领取逻辑、原账号页都不动；停用账号仍然参与后台签到。
 
-## WorkBuddy 接入方案（待账号凭据与真实协议验证）
+## WorkBuddy 接入现状（0.17.0）
 
-1. 新建 `src/workbuddy/` 领域模块（数据目录 `data/workbuddy/`，凭据 `0600`），实现登录态读取/刷新与签到协议（参考 `dsh-checkin-all` 的 `buddy.js`：先查 `checkin-activity-status` 判断今日是否已签，再调用 `daily-checkin`；国内/国际分池；401 只刷新一次）。
-2. 新建 `src/checkin/providers/workbuddy.mjs`，声明：
-   ```js
-   schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', catch_up: true, driver: 'hub', jitter_seconds: 30, account_gap_seconds: 5 }
-   ```
-   服务实现 `runScheduled({ dayKey })`：逐账号执行，任一个账号可领时合并结果；返回 `{ outcome, message }`（`claimed/already/no_task/not_yet/needs_login/failed`），`needs_login`/`not_yet` 不标记完成，交给通用调度器退避重试，登录态更新后当天可补签。
-3. 注册到 `BUILTIN_CHECKIN_PROVIDERS` 一行 + 前端注册表一条；调度、防重复、退避、状态落盘全部复用 `createHubScheduler`，不再改网关/HTTP/CLI 分发器/签到中心页。
-4. 用真实 WorkBuddy 账号完成「查询状态 → 领取 → 幂等复查」验收后再开启自动调度；未验证前不伪造账号或声称已支持。
+1. `src/workbuddy/` 领域模块已落地：双区域（国内版 `copilot.tencent.com` / 国际版 `www.workbuddy.ai`）协议头与错误码映射、账号/状态/日志 `0600` 存储与凭证脱敏、网页授权二维码轮询登录（默认 2 秒、总 TTL 5 分钟，补 `version` + `loginSessionId`）、余额/活动状态/领取/幂等复查执行器、dry-run 与并发保护。
+2. `src/checkin/providers/workbuddy.mjs`（+ `workbuddy-admin.mjs` / `workbuddy-cli.mjs`）已注册到 `BUILTIN_CHECKIN_PROVIDERS`，声明 `schedule: { timezone:'Asia/Shanghai', reset_at:'00:00', run_at:'00:05', catch_up:true, driver:'hub', jitter_seconds:30, account_gap_seconds:5 }`；`DCD_WORKBUDDY_SCHEDULER=0|false|off` 可单独关闭该提供方自动调度。
+3. `runScheduled({ dayKey })` 逐账号执行启用账号，聚合结果：任意 `failed` → `failed`，否则任意 `needs_login` → `needs_login`，否则 `claimed` > `already_claimed` > `no_activity`；无启用账号 → `needs_login`；执行中返回 `outcome:'busy'` 交给退避。调度、防重复、退避与 `checkin-scheduler.json` 落盘全部复用 `createHubScheduler`，未改网关/HTTP/CLI 分发器/签到中心页。
+4. 当前自动化测试、接口测试、UI 单测与真实 Chromium 冒烟均以 mock 上游完成，**尚未用真实 WorkBuddy 账号验证线上领取**；真实账号首次接入后先 `dry-run` 或手动签到确认 `today_checked_in` 字段语义后再依赖自动调度，详见 [workbuddy-checkin.md](workbuddy-checkin.md)。

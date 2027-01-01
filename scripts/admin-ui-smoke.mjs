@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createAdminStore } from '../src/admin/store.mjs';
 import { createGatewayServer } from '../src/gateway/server.mjs';
+import { createCheckinHub } from '../src/checkin/hub.mjs';
 
 const args = new Set(process.argv.slice(2));
 const skipRender = args.has('--no-render');
@@ -158,11 +159,39 @@ async function main() {
   const store = createAdminStore({ configDir: dataDir });
   store.setAdminToken(TOKEN);
   const logger = { log() {}, info() {}, warn() {}, error() {} };
+  // WorkBuddy 外部接口在冒烟里用进程内 mock，避免依赖外网与真实账号；登录二维码/轮询/签到流程仍走真实前后端代码。
+  let smokeWbChecked = false;
+  const smokeJson = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
+  const smokeFetch = async (url) => {
+    const pathname = new URL(String(url)).pathname;
+    if (pathname === '/v2/plugin/auth/state') {
+      return smokeJson({ code: 0, data: { state: `smoke-${Date.now()}`, authUrl: 'https://copilot.tencent.com/login?state=smoke' } });
+    }
+    if (pathname === '/v2/plugin/auth/token') return smokeJson({ code: 11217 });
+    if (pathname === '/v2/billing/meter/get-user-resource') return smokeJson({ code: 0, data: { packages: [{ CycleCapacityRemain: 50 }] } });
+    if (pathname === '/v2/billing/meter/checkin-activity-status') {
+      return smokeJson({
+        code: 0,
+        data: {
+          active: true, today_checked_in: smokeWbChecked, streak_days: smokeWbChecked ? 1 : 0,
+          daily_credit: 10, today_credit: smokeWbChecked ? 10 : 0, total_credits: smokeWbChecked ? 10 : 0,
+          activity_name: '每日签到',
+        },
+      });
+    }
+    if (pathname === '/v2/billing/meter/daily-checkin') {
+      smokeWbChecked = true;
+      return smokeJson({ code: 0, data: { credit: 10, streak_days: 1 } });
+    }
+    return smokeJson({ code: 404, msg: `smoke mock 未覆盖：${pathname}` }, 404);
+  };
+  const smokeHub = createCheckinHub({ configDir: dataDir, logger, fetchImpl: smokeFetch, context: { store } });
   const { server } = createGatewayServer({
     cfg: { host: '127.0.0.1', port: 0, defaultModel: 'smoke-model', profile: 'desktop' },
     logger,
     adminStore: store,
     chat: async () => { throw new Error('smoke stub'); },
+    checkinHub: smokeHub,
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -185,6 +214,7 @@ async function main() {
     const jsBody = await jsRes.text();
     check('GET /api/admin/ui.js 返回 200', jsRes.status === 200, `status=${jsRes.status}`);
     check('ui.js 含组件化入口与版本中心页面', jsBody.includes('版本中心') && jsBody.includes('dcd_admin_theme'));
+    check('ui.js 含 WorkBuddy 签到页与弹窗组件', jsBody.includes('WorkBuddy 签到') && jsBody.includes('workbuddyAccountDialogTitle') && jsBody.includes('workbuddyLoginDialogTitle'));
     check('ui.js 含命令面板、哈希路由与骨架屏', jsBody.includes('commandDialog') && jsBody.includes('skeleton-page') && jsBody.includes('command-index'));
 
     const cssRes = await fetch(`${base}/api/admin/ui.css`);
@@ -290,7 +320,7 @@ async function main() {
           tabs: [...document.querySelectorAll('[data-checkin-provider]')].map((b) => ({ id: b.dataset.checkinProvider, selected: b.getAttribute('aria-selected') })),
           page: Boolean(document.querySelector('[data-qoder-page]')),
         })`);
-        check('签到中心提供方页签与 Qoder 提供方挂载', Boolean(checkinHub.hub) && Boolean(checkinHub.page) && checkinHub.tabs.some((t) => t.id === 'qoder' && t.selected === 'true'), JSON.stringify(checkinHub));
+        check('签到中心提供方页签与 Qoder 提供方挂载', Boolean(checkinHub.hub) && Boolean(checkinHub.page) && checkinHub.tabs.some((t) => t.id === 'qoder' && t.selected === 'true') && checkinHub.tabs.some((t) => t.id === 'workbuddy'), JSON.stringify(checkinHub));
         const qoderEmpty = await page.eval(`({
           page: Boolean(document.querySelector('[data-qoder-page]')),
           empty: (document.querySelector('#content')?.innerText || '').includes('还没有 Qoder 账号'),
@@ -376,6 +406,91 @@ async function main() {
         await settle(800);
         const qoderDeleted = await page.eval(`!document.querySelector('[data-qoder-account]') && (document.querySelector('#content')?.innerText || '').includes('还没有 Qoder 账号')`);
         check('Qoder 账号可删除并回到空态', qoderDeleted);
+
+        // 签到中心：WorkBuddy 提供方页签、空态、统计卡、调度提示、添加令牌/网页登录/签到/启停/改名/删除
+        await page.eval(`document.querySelector('[data-checkin-provider="workbuddy"]').click()`);
+        await settle(1000);
+        const wbEmpty = await page.eval(`({
+          page: Boolean(document.querySelector('[data-workbuddy-page]')),
+          empty: (document.querySelector('#content')?.innerText || '').includes('还没有 WorkBuddy 账号'),
+          cards: document.querySelectorAll('.workbuddy-stats .stat-card').length,
+          hasLogs: Boolean(document.querySelector('[data-workbuddy-logs]')),
+          tabs: [...document.querySelectorAll('[data-checkin-provider]')].map((b) => ({ id: b.dataset.checkinProvider, selected: b.getAttribute('aria-selected') })),
+          text: document.querySelector('[data-workbuddy-page]')?.innerText || '',
+        })`);
+        check('签到中心可切换到 WorkBuddy 提供方并展示调度计划', wbEmpty.page && wbEmpty.empty && wbEmpty.cards === 4 && wbEmpty.hasLogs && wbEmpty.tabs.some((t) => t.id === 'workbuddy' && t.selected === 'true') && wbEmpty.text.includes('每日 00:05') && wbEmpty.text.includes('00:00 换日') && wbEmpty.text.includes('Asia/Shanghai') && wbEmpty.text.includes('通用调度器'), JSON.stringify({ page: wbEmpty.page, empty: wbEmpty.empty, cards: wbEmpty.cards, tabs: wbEmpty.tabs }));
+
+        await page.eval(`document.querySelector('[data-workbuddy-action="add"]').click()`);
+        await settle(250);
+        const wbDialogOpen = await page.eval(`Boolean(document.querySelector('dialog.workbuddy-dialog[open]'))`);
+        await page.eval(`document.querySelector('#workbuddyAccountSubmit')?.click()`);
+        await settle(180);
+        const wbValidation = await page.eval(`({
+          open: Boolean(document.querySelector('dialog.workbuddy-dialog[open]')),
+          error: document.querySelector('#workbuddyAccountError')?.textContent || '',
+        })`);
+        check('WorkBuddy 添加令牌弹窗校验必填项', wbDialogOpen && wbValidation.open && wbValidation.error.includes('请填写账号名称'), JSON.stringify(wbValidation));
+
+        await page.eval(`(() => {
+          document.querySelector('#workbuddyAccName').value = 'smoke-workbuddy';
+          document.querySelector('#workbuddyAccToken').value = 'tok-smoketest1234567890';
+          document.querySelector('#workbuddyAccountSubmit').click();
+        })()`);
+        await settle(900);
+        const wbAdded = await page.eval(`({
+          openDialogs: document.querySelectorAll('dialog[open]').length,
+          row: Boolean(document.querySelector('[data-workbuddy-account="smoke-workbuddy"]')),
+          text: document.querySelector('#content')?.innerText || '',
+          html: document.querySelector('#content')?.innerHTML || '',
+        })`);
+        check('WorkBuddy 添加令牌后列表渲染且凭证脱敏', wbAdded.openDialogs === 0 && wbAdded.row && wbAdded.text.includes('手动令牌') && wbAdded.text.includes('tok-sm***7890') && !wbAdded.html.includes('tok-smoketest1234567890'), JSON.stringify({ openDialogs: wbAdded.openDialogs, row: wbAdded.row, masked: wbAdded.text.includes('tok-sm***7890') }));
+
+        await page.eval(`document.querySelector('[data-workbuddy-account="smoke-workbuddy"] [data-workbuddy-action="run"]').click()`);
+        await settle(1900);
+        const wbRun = await page.eval(`({
+          page: Boolean(document.querySelector('[data-workbuddy-page]')),
+          text: document.querySelector('#content')?.innerText || '',
+          resultsHasClaim: [...document.querySelectorAll('.workbuddy-results-table tbody tr')].some((tr) => tr.textContent.includes('签到成功 +10 积分')),
+        })`);
+        check('WorkBuddy 立即签到后展示领取结果与今日已完成', wbRun.page && wbRun.resultsHasClaim && wbRun.text.includes('今日已完成') && wbRun.text.includes('+10 积分'), JSON.stringify({ page: wbRun.page, resultsHasClaim: wbRun.resultsHasClaim }));
+
+        await page.eval(`document.querySelector('[data-workbuddy-action="login"]').click()`);
+        await settle(250);
+        const wbLoginOpen = await page.eval(`Boolean(document.querySelector('dialog.workbuddy-dialog[open] #workbuddyLoginStart'))`);
+        await page.eval(`document.querySelector('#workbuddyLoginStart').click()`);
+        await settle(1000);
+        const wbLoginReady = await page.eval(`({
+          panel: !document.querySelector('[data-login-panel]')?.classList.contains('hidden'),
+          src: document.querySelector('#workbuddyLoginQr')?.getAttribute('src') || '',
+          url: document.querySelector('[data-login-url]')?.textContent || '',
+          badge: document.querySelector('[data-login-badge]')?.textContent || '',
+          expire: document.querySelector('[data-login-expire]')?.textContent || '',
+        })`);
+        check('WorkBuddy 网页登录弹窗可生成二维码与授权链接', wbLoginOpen && wbLoginReady.panel && wbLoginReady.src.startsWith('data:image/png;base64,') && wbLoginReady.url.startsWith('https://copilot.tencent.com/login?state=smoke&') && wbLoginReady.url.includes('version=1.106.1') && wbLoginReady.badge === '等待授权' && wbLoginReady.expire.includes('有效期至'), JSON.stringify({ open: wbLoginOpen, panel: wbLoginReady.panel, qr: wbLoginReady.src.slice(0, 22), badge: wbLoginReady.badge }));
+        await page.eval(`document.querySelector('dialog.workbuddy-dialog[open] [data-wb-dialog-close]')?.click()`);
+        await settle(300);
+        check('WorkBuddy 网页登录弹窗可关闭', await page.eval(`document.querySelectorAll('dialog[open]').length === 0`));
+
+        await page.eval(`document.querySelector('[data-workbuddy-account="smoke-workbuddy"] [data-workbuddy-action="toggle"]').click()`);
+        await settle(800);
+        const wbDisabled = await page.eval(`Boolean(document.querySelector('[data-workbuddy-account="smoke-workbuddy"].workbuddy-row-off'))`);
+        check('WorkBuddy 账号可停用并刷新列表', wbDisabled);
+
+        await page.eval(`document.querySelector('[data-workbuddy-account="smoke-workbuddy"] [data-workbuddy-action="rename"]').click()`);
+        await settle(250);
+        await page.eval(`(() => { const dlg = document.querySelector('dialog[open]'); const input = dlg?.querySelector('input'); if (input) input.value = 'smoke-workbuddy-renamed'; dlg?.querySelector('form')?.requestSubmit(); })()`);
+        await settle(800);
+        const wbRenamed = await page.eval(`Boolean(document.querySelector('[data-workbuddy-account="smoke-workbuddy-renamed"]')) && !document.querySelector('[data-workbuddy-account="smoke-workbuddy"]')`);
+        check('WorkBuddy 账号可重命名并刷新列表', wbRenamed);
+
+        await page.eval(`document.querySelector('[data-workbuddy-account="smoke-workbuddy-renamed"] [data-workbuddy-action="delete"]').click()`);
+        await settle(250);
+        await page.eval(`document.querySelector('dialog[open] [data-dialog-ok]')?.click()`);
+        await settle(800);
+        const wbDeleted = await page.eval(`!document.querySelector('[data-workbuddy-account]') && (document.querySelector('#content')?.innerText || '').includes('还没有 WorkBuddy 账号')`);
+        check('WorkBuddy 账号可删除并回到空态', wbDeleted);
+        // 为移动端溢出检查预置一个国际版账号（直接走真实管理 API，页面刷新后渲染表格）
+        await page.eval(`fetch('/api/admin/checkin/workbuddy/accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'smoke-mobile-wb', region: 'intl', access_token: 'tok-mobile-1234567890' }) }).then((r) => r.status)`);
 
         // 哈希深链：直接改 hash、刷新保持与浏览器后退
         await page.eval(`location.hash = '#/keys'`);
@@ -624,6 +739,11 @@ async function main() {
         await settle(1000);
         const mobileQoder = await pageDiag();
         check('移动端 Qoder 签到页无横向溢出', mobileQoder.tab === 'checkin' && mobileQoder.scrollW <= mobileQoder.clientW + 2, `${mobileQoder.scrollW} > ${mobileQoder.clientW}`);
+        await page.eval(`document.querySelector('[data-checkin-provider="workbuddy"]').click()`);
+        await settle(1100);
+        const mobileWb = await pageDiag();
+        const mobileWbPage = await page.eval(`({ page: Boolean(document.querySelector('[data-workbuddy-page]')), rows: document.querySelectorAll('[data-workbuddy-account]').length, hasIntl: (document.querySelector('#content')?.innerText || '').includes('WorkBuddy 国际版') })`);
+        check('移动端 WorkBuddy 签到页渲染账号表格且无横向溢出', mobileWb.tab === 'checkin' && mobileWb.scrollW <= mobileWb.clientW + 2 && mobileWbPage.page && mobileWbPage.rows === 1 && mobileWbPage.hasIntl, `${mobileWb.scrollW} > ${mobileWb.clientW} ${JSON.stringify(mobileWbPage)}`);
 
         check('渲染过程中无控制台错误或未捕获异常', page.errors.length === 0, page.errors.slice(0, 5).join(' | '));
       }

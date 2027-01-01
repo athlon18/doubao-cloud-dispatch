@@ -3,9 +3,10 @@
 import { normalizeCheckinProvider } from './contract.mjs';
 import { qoderCheckinProvider } from './providers/qoder.mjs';
 import { doubaoCheckinProvider } from './providers/doubao.mjs';
+import { workbuddyCheckinProvider } from './providers/workbuddy.mjs';
 import { createHubScheduler } from './scheduler.mjs';
 
-export const BUILTIN_CHECKIN_PROVIDERS = Object.freeze([qoderCheckinProvider, doubaoCheckinProvider]);
+export const BUILTIN_CHECKIN_PROVIDERS = Object.freeze([qoderCheckinProvider, doubaoCheckinProvider, workbuddyCheckinProvider]);
 
 export function createCheckinHub({
   configDir = null, logger = console, fetchImpl = globalThis.fetch,
