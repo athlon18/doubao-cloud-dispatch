@@ -11,6 +11,7 @@
 .checkin-provider-page .checkin-accounts-table td{vertical-align:top}
 .checkin-provider-page .checkin-accounts-table td:first-child{min-width:170px}
 .checkin-provider-page .checkin-accounts-table td:nth-child(5){min-width:220px}
+.checkin-provider-page .checkin-results-table .nowrap{white-space:nowrap}
 .checkin-provider-page .checkin-log{margin:0;padding:12px 14px;border-radius:10px;background:#18181b;color:#e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.65;max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .checkin-provider-page .checkin-running-alert{display:flex;align-items:center;gap:8px}
 .checkin-provider-page .checkin-running-alert .spinner{width:14px;height:14px;border-width:2px;margin:0}
