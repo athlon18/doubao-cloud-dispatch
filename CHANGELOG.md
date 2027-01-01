@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.20.2] - 2027-01-01
+
+### 修复
+- 活动中心邀请码 chip 支持换行（`white-space:normal + word-break:break-all + overflow-wrap:anywhere`），修复 390px 移动端长邀请码被裁剪的问题；桌面端超长邀请码同样自动换行不挤压其他列。
+- 移动端账号卡片内邀请码与复制/打开按钮顶部对齐，长码换行后操作按钮保持整齐。
+
+### 版本
+- **版本**：`0.20.1` → `0.20.2`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.20.1] - 2027-01-01
 
 ### 修复
