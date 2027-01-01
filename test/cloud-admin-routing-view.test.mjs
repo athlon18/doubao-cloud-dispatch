@@ -123,3 +123,61 @@ test('admin 后台：账号池真实分流展示 + 线路冷却状态（balanced
     await new Promise((r) => server.close(r));
   }
 });
+
+test('admin 后台：账号线路可启停且保留停用线路展示，不覆盖身份与 Cookie', async () => {
+  const dir = tempDir();
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const account = store.addAccount({ label: '双线号', cookie: 'sessionid=secret-line; a=1', profile: 'mac' });
+  store.updateAccount(account.id, { routes: accountRoutes() });
+  const token = store.setAdminToken('test-admin-token-routes-toggle-123456');
+  const cfg = { host: '127.0.0.1', port: 0, defaultModel: 'model-a', apiKey: '', profile: 'desktop' };
+  const { server } = createGatewayServer({
+    cfg, logger, chat: async () => { throw new Error('upstream'); }, catalogClient: catalog, adminStore: store,
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const login = await fetch(base + '/api/admin/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = String(login.headers.get('set-cookie') || '').split(';')[0];
+    const api = async (url, init = {}) => fetch(base + url, {
+      ...init, headers: { cookie, ...(init.body ? { 'content-type': 'application/json' } : {}) },
+    });
+
+    const disabled = await api(`/api/admin/accounts/${account.id}`, {
+      method: 'PATCH', body: JSON.stringify({ routeEnabled: { profile: 'ios', enabled: false } }),
+    });
+    assert.equal(disabled.status, 200);
+    const disabledBody = await disabled.json();
+    const iosDisabled = disabledBody.account.routes.find((r) => r.profile === 'ios');
+    assert.equal(iosDisabled.enabled, false);
+    assert.equal(iosDisabled.offlineConfigured, true);
+    assert.ok(!JSON.stringify(disabledBody).includes('secret-line'));
+
+    const listed = await (await api('/api/admin/accounts')).json();
+    const row = listed.accounts.find((a) => a.id === account.id);
+    assert.deepEqual(row.routes.map((r) => [r.profile, r.enabled]), [['ios', false], ['mac', true]]);
+    assert.equal(listed.routeSummary.totalRoutes, 1);
+
+    // 至少保留一条启用线路：停用最后的 mac 线路应被拒绝。
+    const last = await api(`/api/admin/accounts/${account.id}`, {
+      method: 'PATCH', body: JSON.stringify({ routeEnabled: { profile: 'mac', enabled: false } }),
+    });
+    assert.equal(last.status, 400);
+    assert.match((await last.json()).error.message, /至少保留一条启用线路/);
+
+    // 重新启用 ios，且原 Cookie / 离线配置没有被脱敏对象覆盖。
+    const reenabled = await api(`/api/admin/accounts/${account.id}`, {
+      method: 'PATCH', body: JSON.stringify({ routeEnabled: { profile: 'ios', enabled: true } }),
+    });
+    assert.equal(reenabled.status, 200);
+    const raw = store.getAccount(account.id);
+    assert.equal(raw.cookieHeader.includes('secret-line'), true);
+    assert.equal(raw.routes.find((r) => r.profile === 'ios').enabled, true);
+    assert.equal(raw.routes.find((r) => r.profile === 'mac').enabled, true);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});

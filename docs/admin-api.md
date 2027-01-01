@@ -122,3 +122,10 @@ dcd cooldown clear <key|all>
 ```
 
 `dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。
+
+
+## 账号线路启停
+
+`GET /api/admin/accounts` 的 `accounts[].routes[]` 返回全部已配置线路（含 `enabled: false` 的停用线路），字段含 `profile/label/enabled/surface/channel/identity/identityBound/hasCookie/offlineConfigured/blocked/block`；`routeSummary` 只统计启用线路的可用情况。
+
+`PATCH /api/admin/accounts/:id` 支持 `{ "routeEnabled": { "profile": "ios", "enabled": false } }`：只切换该账号对应线路的启用状态，沿用已持久化的身份、Cookie 与离线包；至少保留一条启用线路，否则返回 400。

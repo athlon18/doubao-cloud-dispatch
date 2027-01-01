@@ -79,13 +79,13 @@ const FIELDS = {
     key: 'profile', id: 'cfgProfile', type: 'segmented', label: '默认通道 profile', cliFlag: '--profile',
     segmentedId: 'profileSeg', default: 'auto',
     options: GATEWAY_PROFILES.map((value) => ({ value, label: value })),
-    help: '仅作用于未绑定登录端 / 账号线路的账号；已绑定客户端身份或账号线路的账号按各自线路派发。auto 按下方故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道，勾选的后备通道按顺序兜底。',
+    help: '账号线路优先：账号池里已绑定登录端或配置了线路的账号只按自己的线路派发，不受这里影响。本项仅用于未绑定身份/线路的旧账号：auto 按下方故障切换通道依次尝试；显式 desktop / mac / ios / android 只走指定通道，再从后备通道按顺序兜底。',
   },
   fallbackProfiles: {
     key: 'fallbackProfiles', id: 'fallbackGroup', type: 'checkboxGroup', label: '故障切换通道（后备通道）', cliFlag: '--fallback-profiles',
     inputClass: 'cfgFallback',
     options: GATEWAY_FALLBACK_PROFILES.map((value) => ({ value, label: value })),
-    help: '仅作用于未绑定账号线路的账号：auto 下未勾选时沿用默认通道链路（desktop → mac → ios → android）；显式 profile 下勾选后按列表顺序作为后备通道。已绑定客户端身份的账号仍只走自己的身份通道，不会跨端串用。',
+    help: '仅作用于未绑定身份/线路的旧账号：auto 下未勾选沿用默认链路 desktop → mac → ios → android；显式 profile 下按勾选顺序作为后备。已绑定身份或账号线路的账号（如当前豆包账号）只按账号池里自己的线路走，不受这里的默认通道/故障切换影响，也不会跨端串用身份。',
   },
   timeoutSec: {
     key: 'timeoutSec', id: 'cfgTimeout', type: 'number', label: '上游超时', cliFlag: '--timeout',

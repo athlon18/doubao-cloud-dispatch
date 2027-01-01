@@ -91,7 +91,7 @@ export function createReleaseVersionChecker({
   fetchImpl = globalThis.fetch,
   ttlMs = 60 * 60 * 1000,
   failureTtlMs = 5 * 60 * 1000,
-  timeoutMs = 2500,
+  timeoutMs = 5000,
   now = () => Date.now(),
   logger = null,
 } = {}) {
@@ -157,6 +157,7 @@ export function createReleaseVersionChecker({
       stale: !isFresh(snapshot),
       ...(extra.error ? { error: extra.error } : {}),
       ...(extra.fetched ? { fetched: true } : {}),
+      ...(extra.refreshing ? { refreshing: true } : {}),
     };
   }
 
@@ -201,14 +202,7 @@ export function createReleaseVersionChecker({
     };
   }
 
-  async function refresh({ force = false } = {}) {
-    const cached = loadSnapshot();
-    if (!force) {
-      if (isFresh(cached)) return { snapshot: cached, fetched: false };
-      if (lastFailure && (now() - lastFailure.at) < failureTtlMs) {
-        return { snapshot: cached, fetched: false, error: lastFailure.message };
-      }
-    }
+  function startRefresh() {
     if (inflight) return inflight;
     inflight = (async () => {
       try {
@@ -226,19 +220,42 @@ export function createReleaseVersionChecker({
     return inflight;
   }
 
+  async function refresh({ force = false } = {}) {
+    const cached = loadSnapshot();
+    if (!force) {
+      if (isFresh(cached)) return { snapshot: cached, fetched: false };
+      if (lastFailure && (now() - lastFailure.at) < failureTtlMs) {
+        return { snapshot: cached, fetched: false, error: lastFailure.message };
+      }
+    }
+    return startRefresh();
+  }
+
   function snapshot(currentVersion) {
     return buildResult(loadSnapshot(), currentVersion);
   }
 
   async function check(currentVersion, { force = false } = {}) {
-    // 当前运行版本高于缓存里的最新 Release 时，说明本地已发布新版本但旧缓存尚未过期：
-    // 自动绕过缓存刷新一次，避免管理后台继续显示“当前高于公开版”的过期提示；请求失败仍保留旧快照。
     const cached = loadSnapshot();
     const aheadOfCache = Boolean(cached && compareVersions(currentVersion, cached.latestVersion) === 1);
     const failureCooling = Boolean(lastFailure && (now() - lastFailure.at) < failureTtlMs);
-    const result = await refresh({ force: force || (aheadOfCache && !failureCooling) });
+    // 有缓存且非显式 force 时走 stale-while-revalidate：立即返回缓存，过期或当前版本高于缓存时后台刷新，
+    // 不再让概览页每次加载都同步等 GitHub API（境外访问经常 1~3 秒，超时还会拖到 5 秒）。
+    if (cached && !force) {
+      const needRefresh = !isFresh(cached) || aheadOfCache;
+      let refreshing = Boolean(inflight);
+      if (needRefresh && !failureCooling) {
+        startRefresh();
+        refreshing = true;
+      }
+      return buildResult(cached, currentVersion, {
+        error: !isFresh(cached) && failureCooling ? lastFailure?.message : undefined,
+        refreshing,
+      });
+    }
+    const result = await refresh({ force });
     return buildResult(result.snapshot, currentVersion, { error: result.error, fetched: result.fetched });
   }
 
-  return { repo: repoName, snapshot, check };
+  return { repo: repoName, snapshot, check, waitForRefresh: () => inflight || Promise.resolve() };
 }

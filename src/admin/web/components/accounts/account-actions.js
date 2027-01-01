@@ -60,6 +60,13 @@ export function bindAccountEvents(c, repaint, updateSelectionUI) {
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id) + '/clear-cooldowns', { method: 'POST' }); toast(manual ? '已恢复账号，网关将重新放行' : '已清除该账号冷却'); await loadTab('accounts'); }
         catch (err) { showToastError(err); btn.disabled = false; }
+      } else if (action === 'toggle-route') {
+        btn.disabled = true;
+        try {
+          await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { routeEnabled: { profile: btn.dataset.profile, enabled: btn.dataset.enabled === '1' } } });
+          toast(btn.dataset.enabled === '1' ? '已启用该线路' : '已停用该线路');
+          await loadTab('accounts');
+        } catch (err) { showToastError(err); btn.disabled = false; }
       } else if (action === 'toggle') {
         btn.disabled = true;
         try { await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { enabled: btn.dataset.enabled === '1' } }); toast('已更新账号状态'); await loadTab('accounts'); }

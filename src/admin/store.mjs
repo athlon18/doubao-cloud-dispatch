@@ -6,7 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { normalizeCookieInput } from '../cloud/cookies.mjs';
 import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
-import { normalizeAccountRouteList, resolveAccountRoutes } from '../cloud/account-routes.mjs';
+import { normalizeAccountRouteList, normalizeRouteProfile, resolveAccountRoutes } from '../cloud/account-routes.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 import { APP_CONFIG_DIR_NAME, resolveConfigDir } from '../cloud/paths.mjs';
 import {
@@ -382,6 +382,39 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     return sortedEnabledAccounts();
   }
 
+  const ROUTE_DEFAULT_LABELS = { mac: 'Mac 官方通道', ios: 'iOS 离线通道', android: 'Android 离线通道', desktop: '桌面官方通道' };
+
+  function publicRouteSummary(account, route) {
+    const profile = route.profile || route.identity?.profile || '';
+    const baseProfile = account.profile || account.identity?.profile || '';
+    const sameProfile = baseProfile === profile;
+    const identity = route.identity || (sameProfile ? account.identity : null);
+    const cookieHeader = route.cookieHeader || (sameProfile ? account.cookieHeader : '');
+    const offlineFile = route.offlineFile || identity?.offlineFile || (sameProfile ? account.offlineFile : '');
+    const rawLabel = route.label || '';
+    const label = (!rawLabel || rawLabel === account.label || rawLabel === profile)
+      ? (ROUTE_DEFAULT_LABELS[profile] || profile)
+      : rawLabel;
+    return {
+      profile,
+      label,
+      enabled: route.enabled !== false,
+      surface: identity?.surface || profile,
+      identity: publicIdentity(identity),
+      identityBound: Boolean(identity && (identity.deviceId || identity.fp)),
+      hasCookie: Boolean(cookieHeader),
+      offlineConfigured: Boolean(offlineFile),
+      clientPack: route.clientPack || '',
+    };
+  }
+
+  function safeRoutes(account) {
+    // 管理端要展示全部已配置线路（含已停用的），便于说明与恢复；实际派发仍由 resolveAccountRoutes 过滤停用线路。
+    const explicit = Array.isArray(account.routes) ? account.routes : [];
+    if (explicit.length) return explicit.map((route) => publicRouteSummary(account, route));
+    return resolveAccountRoutes(account).map((route) => publicRouteSummary(account, route));
+  }
+
   function safeAccount(account) {
     let cookieCount = 0;
     let hasSession = false;
@@ -402,17 +435,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
       identity: publicIdentity(account.identity),
       identityBound: Boolean(account.identity && (account.identity.deviceId || account.identity.fp)),
       // 一个账号可挂多条平台线路（账号+通道独立隔离）；只返回脱敏摘要，绝不带 Cookie / 设备码明文。
-      routes: resolveAccountRoutes(account).map((route) => ({
-        profile: route.profile,
-        label: route.label,
-        enabled: route.enabled !== false,
-        surface: route.identity?.surface || route.profile,
-        identity: publicIdentity(route.identity),
-        identityBound: Boolean(route.identity && (route.identity.deviceId || route.identity.fp)),
-        hasCookie: Boolean(route.cookieHeader),
-        offlineConfigured: Boolean(route.offlineFile),
-        clientPack: route.clientPack || '',
-      })),
+      routes: safeRoutes(account),
       autoCheckin: false,
       cookieCount,
       hasSession,
@@ -499,6 +522,30 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     entry.profile = nextProfile;
     if (patch.offlineFile !== undefined) entry.offlineFile = cleanString(patch.offlineFile, 512);
     if (patch.routes !== undefined) entry.routes = normalizeAccountRouteList(patch.routes);
+    // 线路启停只改 enabled，沿用已持久化的身份/Cookie/离线包，避免前端回传脱敏对象把真实身份覆盖掉。
+    if (patch.routeEnabled && typeof patch.routeEnabled === 'object') {
+      const targetProfile = normalizeRouteProfile(patch.routeEnabled.profile);
+      if (!targetProfile) throw Object.assign(new Error('routeEnabled.profile 不能为空'), { statusCode: 400 });
+      const wantEnabled = patch.routeEnabled.enabled !== false;
+      let list = Array.isArray(entry.routes) ? entry.routes.map((r) => ({ ...r })) : [];
+      if (!list.length && (entry.profile || entry.identity?.profile) === targetProfile) {
+        // 旧版单线路账号首次操作线路时，显式固化为一条 routes，保留原身份/离线包/同 profile Cookie 关系。
+        list = [{
+          profile: targetProfile,
+          label: ROUTE_DEFAULT_LABELS[targetProfile] || targetProfile,
+          enabled: true,
+          ...(entry.identity ? { identity: entry.identity } : {}),
+          ...(entry.offlineFile ? { offlineFile: entry.offlineFile } : {}),
+        }];
+      }
+      const idx = list.findIndex((r) => r.profile === targetProfile);
+      if (idx < 0) throw Object.assign(new Error(`账号未配置 ${targetProfile} 线路`), { statusCode: 404 });
+      list[idx].enabled = wantEnabled;
+      if (!list.some((r) => r.enabled !== false)) {
+        throw Object.assign(new Error('至少保留一条启用线路；如需停止该账号派发，请使用“停用账号”'), { statusCode: 400 });
+      }
+      entry.routes = normalizeAccountRouteList(list);
+    }
     if (patch.autoCheckin !== undefined) entry.autoCheckin = false;
     if (patch.nickname !== undefined) entry.nickname = cleanString(patch.nickname, 80);
     if (patch.primary === true) {

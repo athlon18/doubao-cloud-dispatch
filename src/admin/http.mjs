@@ -11,6 +11,7 @@ import {
   summarizeAccountAvailability, isAccountCooling, summarizeRouteAvailability, accountRouteStates,
 } from '../gateway/account-health.mjs';
 import { describeAccountRouting } from '../gateway/account-pool.mjs';
+import { channelForRequest } from '../cloud/channels.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createQrLoginManager } from '../cloud/qr-login.mjs';
 import { normalizeAccountIdentity, defaultSurfaceForProfile, CLIENT_SURFACES } from '../cloud/identity.mjs';
@@ -1279,9 +1280,10 @@ export function createAdminHandler({
           const routeStates = new Map(states.routes.map((r) => [r.profile, r]));
           const routes = (cur.routes || []).map((r) => {
             const st = routeStates.get(r.profile) || {};
+            const effectiveIdentity = st.channel ? null : r.identity;
             return {
               ...r,
-              channel: st.channel || '',
+              channel: st.channel || channelForRequest(r.profile, { accountIdentity: effectiveIdentity }),
               blocked: Boolean(st.blocked),
               block: st.block ? sanitizeBlock(st.block, nowTs) : null,
             };
