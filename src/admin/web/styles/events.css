@@ -46,7 +46,7 @@
 .event-account-tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted);font-size:10.5px;font-weight:600;white-space:nowrap}
 .event-account-meta{margin-top:3px;font-size:11px;color:var(--muted);line-height:1.5;word-break:break-word}
 .event-code-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.event-code{display:inline-flex;align-items:center;padding:3px 8px;border-radius:7px;background:var(--brand-soft);border:1px solid rgba(37,99,235,.14);color:var(--brand);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-weight:700;letter-spacing:.4px;white-space:nowrap;word-break:break-all}
+.event-code{display:inline-block;max-width:100%;padding:3px 8px;border-radius:7px;background:var(--brand-soft);border:1px solid rgba(37,99,235,.14);color:var(--brand);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-weight:700;letter-spacing:.4px;line-height:1.5;white-space:normal;word-break:break-all;overflow-wrap:anywhere}
 .event-code-line .btn.sm{height:26px;padding:0 7px;font-size:11px;border-radius:7px;gap:4px}
 .event-code-expiry{margin-top:5px;font-size:10.5px;color:var(--muted);line-height:1.5}
 .event-account-note{margin-top:5px;font-size:11px;color:var(--muted);line-height:1.55;word-break:break-word}
@@ -90,7 +90,8 @@
   .event-account-table td > *{grid-column:2;min-width:0}
   .event-account-table td > .badge{justify-self:start}
   .event-account-row.event-account-off td{background:transparent}
-  .event-code-line{gap:5px}
+  .event-code-line{gap:5px;align-items:flex-start}
+  .event-code{max-width:100%}
   .event-code-line .btn.sm{height:28px}
   .event-foot{margin-top:10px}
 }
