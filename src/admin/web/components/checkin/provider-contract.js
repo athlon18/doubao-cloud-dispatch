@@ -97,6 +97,7 @@ export function normalizeCheckinStatus(status = {}) {
   const done = enabled.filter((a) => a.today_done === true).length;
   const needsLogin = enabled.filter((a) => ['NEEDS_LOGIN', 'auth_invalid'].includes(a.status_code)).length;
   const failed = enabled.filter((a) => ['FAILED', 'failed', 'claim_rejected'].includes(a.status_code)).length;
+  const gatewayDisabled = accounts.filter((a) => a.gateway_disabled === true).length;
   const lastAttempt = accounts.map((a) => a.last_attempt || a.state?.last_attempt || '').filter(Boolean).sort().pop() || '';
   return {
     provider: status.provider || '',
@@ -109,7 +110,7 @@ export function normalizeCheckinStatus(status = {}) {
     accounts,
     results: Array.isArray(status.results) ? status.results : [],
     summary: {
-      accounts, total: accounts.length, enabled: enabled.length, disabled: accounts.length - enabled.length,
+      accounts, total: accounts.length, enabled: enabled.length, disabled: accounts.length - enabled.length, gatewayDisabled,
       done, needsLogin, failed, pending: Math.max(0, enabled.length - done), lastAttempt,
     },
   };

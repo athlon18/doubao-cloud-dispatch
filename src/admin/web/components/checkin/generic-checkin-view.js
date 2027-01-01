@@ -194,7 +194,7 @@ export function renderCheckinProviderPage({ status = {}, logs = [], prefix = 'ch
     <div class="grid stats ${prefix}-stats checkin-provider-stats">
       <div class="card stat-card">
         <div class="stat-top"><span class="label">${esc(label)}</span><span class="stat-icon green">${icon(ui.icon || model.icon || 'check')}</span></div>
-        <div><div class="value ${s.enabled > 0 ? 'ok' : ''}">${s.enabled}<span class="muted" style="font-size:14px;font-weight:500"> / ${s.total}</span></div><div class="hint">启用 ${s.enabled} · 停用 ${s.disabled}</div></div>
+        <div><div class="value ${s.enabled > 0 ? 'ok' : ''}">${s.enabled}<span class="muted" style="font-size:14px;font-weight:500"> / ${s.total}</span></div><div class="hint">参与签到 ${s.enabled} · 停用 ${s.disabled}${s.gatewayDisabled ? ` · 网关停用 ${s.gatewayDisabled}（签到照常）` : ''}</div></div>
       </div>
       <div class="card stat-card">
         <div class="stat-top"><span class="label">今日已完成</span><span class="stat-icon ${allDone ? 'green' : 'amber'}">${icon('check')}</span></div>
@@ -213,7 +213,7 @@ export function renderCheckinProviderPage({ status = {}, logs = [], prefix = 'ch
     ${Card({
       title: label,
       desc: ui.account_description || `每日自动签到；凭证仅保存在服务端，页面只展示脱敏值。`,
-      badge: `<span class="badge">${s.enabled} 启用 / ${s.total}</span>`,
+      badge: `<span class="badge">${s.enabled} 参与签到 / ${s.total}</span>`,
       actions: actions.join(''),
       body: accountsBody,
     })}
