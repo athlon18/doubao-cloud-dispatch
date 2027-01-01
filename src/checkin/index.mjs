@@ -4,3 +4,5 @@ export { createCheckinHub, BUILTIN_CHECKIN_PROVIDERS } from './hub.mjs';
 export { createHubScheduler, businessDayKey, isScheduleDue, backoffDelayMs } from './scheduler.mjs';
 export { qoderCheckinProvider } from './providers/qoder.mjs';
 export { doubaoCheckinProvider, DOUBAO_CHECKIN_SCHEDULE } from './providers/doubao.mjs';
+export { workbuddyCheckinProvider } from './providers/workbuddy.mjs';
+export { WORKBUDDY_SCHEDULE, WORKBUDDY_STATUS } from '../workbuddy/constants.mjs';

@@ -20,6 +20,9 @@
 | `gateway-sessions.json` | `/v1` 网关会话映射（仅保存账号 ID、云端 `conversationId/sectionId/lastMessageIndex` 与历史块数量/摘要，不保存提示词正文；TTL 30 分钟、LRU 512 条） |
 | `version-monitor.json` | 版本巡检状态：`lastCheckAt`、版本快照、`drifts`、`changes`、告警状态与公开客户端上报；不含 Cookie/Token/device_id/fp |
 | `client-packs/` | 客户端画像包目录（热加载）：`<surface>/<版本>.json` 多版本 pack 与 `active.json`（active 指针/回滚栈/灰度）；仅公开版本元数据与指纹，不含账号凭据，详见 [client-profile-packs.md](client-profile-packs.md) |
+| `qoder/` | Qoder 签到独立数据目录：`config.json`、`accounts.json`、`state.json`、`checkin.log`、`machine_id_<realm>` 等（凭据文件 `0600`），不写入豆包账号池 |
+| `workbuddy/` | WorkBuddy 签到独立数据目录（`0700`）：`config.json`（时区/超时/账号间隔）、`accounts.json`（国内版/国际版令牌与账号，`0600`）、`state.json`（每账号最近结果/成功日期/余额/连续失败，`0600`）、`checkin.log`（最近 240 行脱敏日志，`0600`） |
+| `checkin-scheduler.json` | 通用签到调度器状态（`0600`）：各 `driver=hub` 提供方的业务日、尝试次数、退避时间与结果摘要，不含凭据；重启后同日防重复 |
 
 `gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：
 
@@ -68,6 +71,7 @@
 | `DCD_WORKSPACE` / `DCD_AGENT_WORKSPACE` / `DCD_HOME_DIR` / `DCD_SKILL_PATHS` | 通用占位路径 | 云派单/云对话中本机工作区、主目录与技能路径（技能路径用逗号分隔） |
 | `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` | `~/.config/doubao-cloud-dispatch/mobile-<profile>.json` | 全局移动端离线会话包默认路径；多账号池在 `accounts.json` 的 `routes[].offlineFile` 为每个账号指定独立包，不要用全局环境变量覆盖多账号线路 |
 | `DCD_CHECKIN_SCHEDULER` | 开启 | 自动签到调度器开关（`false` / `0` / `off` 关闭；也可用 `gateway.checkinScheduler.enabled`） |
+| `DCD_WORKBUDDY_SCHEDULER` | 开启 | 仅关闭 WorkBuddy 提供方的自动调度（`0` / `false` / `off`）；不影响 Qoder/豆包，手动签到仍可用 |
 | `DCD_CHECKIN_INITIAL_DELAY_MS` / `DCD_CHECKIN_TICK_MS` / `DCD_CHECKIN_JITTER_MS` / `DCD_CHECKIN_ACCOUNT_GAP_MS` | `5000` / `60000` / `20000` / `3000` | 自动签到启动延迟、检查间隔、随机抖动、账号间隔（毫秒） |
 | `DCD_CHECKIN_COOLING_RETRY_MS` / `DCD_CHECKIN_ERROR_RETRY_MS` / `DCD_CHECKIN_NO_TASK_RETRY_MS` / `DCD_CHECKIN_AUTH_RETRY_MS` | `120000` / `300000` / `21600000` / `21600000` | 账号冷却、临时失败、无活动、登录失效后的下轮重试等待（毫秒）；每日领取提交上限 2 次 |
 | `DCD_SELFCHECK` | 开启 | 后台离线会话包自检开关（`false` / `0` / `off` 关闭） |

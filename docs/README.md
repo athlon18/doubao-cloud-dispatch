@@ -21,6 +21,9 @@
 | [SAMANTHA-REQUEST-ALIGNMENT-20261221.md](SAMANTHA-REQUEST-ALIGNMENT-20261221.md) | Mac Samantha 通道请求对齐记录 | 对照官方 Mac 客户端请求形态 |
 | [admin-api.md](admin-api.md) | 管理后台页签、扫码登录与账号管理接口 | 使用网页后台或调用 `/api/admin/*` |
 | [admin-ui-architecture.md](admin-ui-architecture.md) | 管理后台前端组件分层、页面编排与扩展约定 |
+| [workbuddy-checkin.md](workbuddy-checkin.md) | **WorkBuddy 签到（0.17.0）**：国内版/国际版协议、网页授权二维码登录、数据/脱敏/0600、通用调度器 00:05 执行、管理接口/CLI/后台页签、测试与真实账号验证边界 | 接入或排查 WorkBuddy 签到、调用 `/api/admin/checkin/workbuddy/*` 或 `dcd checkin workbuddy` |
+| [checkin-providers.md](checkin-providers.md) | 自动签到提供方契约（Qoder / 豆包 / WorkBuddy）、Hub/路由/CLI、前端注册表与新提供方接入清单 | 新增签到平台或排查签到中心鉴权/路由/页签扩展 |
+| [checkin-scheduling.md](checkin-scheduling.md) | 多平台签到调度（Qoder 10:00 / 豆包与 WorkBuddy 00:00）、通用调度器与签到池/账号池边界 | 调整换日/执行时刻、退避策略或确认各平台调度归属 |
 | [configuration.md](configuration.md) | 配置目录、数据文件、网关配置、环境变量与 systemd 部署 | 部署、迁移或调整网关参数 |
 | [container.md](container.md) | 单镜像容器部署：`/data` 与 `/cache` 布局、`/healthz` `/readyz`、扫码/设备身份、配置迁移、systemd 切换与回滚 | 用 Docker/Compose 部署、迁移旧配置或做容器验收 |
 | [gateway-protocol.md](gateway-protocol.md) | 三协议网关端点、SSE 事件、工具调用桥、模型目录与客户端接入 | 接入 OpenAI / Anthropic SDK、Codex 或排查协议差异 |

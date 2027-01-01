@@ -39,6 +39,18 @@ dcd config set [--host <host>] [--port <port>] [--default-model <id>]
 # 限流冷却
 dcd cooldown list
 dcd cooldown clear <key|all>
+
+# 自动签到（多提供方分发）
+dcd checkin list                 # 列出提供方及 reset_at / run_at / driver / timezone
+dcd checkin qoder status         # Qoder 签到状态（扫码/PAT/立即签到/日志等见 qoder-checkin.md）
+dcd checkin doubao status        # 豆包账号池签到快照（run 需在网关进程内触发）
+dcd checkin workbuddy status [--json]
+dcd checkin workbuddy add <name> --token <access_token> [--region cn|intl] [--refresh-token <t>] [--user-id <id>]
+dcd checkin workbuddy remove|delete|enable|disable <name>
+dcd checkin workbuddy rename <name> <new-name>
+dcd checkin workbuddy run [--account <name>] [--force] [--dry-run] [--json]
+dcd checkin workbuddy logs
+dcd checkin workbuddy login [--region cn|intl] [--name <name>] [--no-wait]   # 打印授权链接并默认等待最多 5 分钟
 ```
 
 `dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。

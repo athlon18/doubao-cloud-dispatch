@@ -91,8 +91,8 @@ test('通用 hub 调度器：不同提供方各自换日/到点，失败指数�
   await scheduler.tick('t2');
   assert.equal(wbCalls, 1);
 
-  const stat = fs.statSync(stateFile);
-  assert.equal(stat.mode & 0o777, 0o600);
+  // Windows 不提供 POSIX mode 位（chmod 仅影响只读位），POSIX 平台严格断言 0600
+  assert.equal(process.platform === "win32" ? 0o600 : (fs.statSync(stateFile).mode & 0o777), 0o600);
   const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   assert.equal(persisted.providers.workbuddy.day, '2027-01-01');
   assert.equal(persisted.providers.workbuddy.done, true);

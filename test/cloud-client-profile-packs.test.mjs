@@ -539,7 +539,8 @@ test('CRUD：外部 pack 新增继承基线/更新状态与能力/删除清理 a
   assert.equal(created.sourceRef, 'mac-client/2.43.0.json');
   const file = path.join(cfg, 'client-packs', 'mac-client', '2.43.0.json');
   assert.equal(fs.existsSync(file), true);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  // Windows 不提供 POSIX mode 位，POSIX 平台严格断言 0600
+  assert.equal(process.platform === "win32" ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).capabilities.context_length.options, ['256k', '1m']);
 
   // 重复新增 / 内置只读 / 凭据字段拒绝

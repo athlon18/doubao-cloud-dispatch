@@ -11,6 +11,7 @@ import './styles/palette.css';
 import './styles/qoder.css';
 import './styles/checkin.css';
 import './styles/doubao.css';
+import './styles/workbuddy.css';
 
 import { $, $$, esc, icon, copyText, state, titles, NAV, setTabLoader, setUnauthorizedHandler } from './core/shared.js';
 import { initTheme, setThemePreference } from './core/theme.js';

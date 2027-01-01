@@ -2,6 +2,7 @@
 // 新增平台时只新增一个 provider 描述 + 对应视图组件，不改签到中心页面与主导航。
 import { renderQoder } from '../../pages/qoder.js';
 import { renderDoubao } from '../../pages/doubao-checkin.js';
+import { renderWorkBuddy } from '../../pages/workbuddy.js';
 
 export const CHECKIN_PROVIDER_VIEWS = Object.freeze([
   Object.freeze({
@@ -19,6 +20,14 @@ export const CHECKIN_PROVIDER_VIEWS = Object.freeze([
     description: '豆包账号池每日签到状态总览与手动触发',
     icon: 'checkin',
     render: renderDoubao,
+  }),
+  Object.freeze({
+    id: 'workbuddy',
+    title: 'WorkBuddy 签到',
+    short_title: 'WorkBuddy',
+    description: '腾讯 WorkBuddy 每日签到（国内版 / 国际版）：网页授权登录、令牌管理与自动领取',
+    icon: 'workbuddy',
+    render: renderWorkBuddy,
   }),
 ]);
 
