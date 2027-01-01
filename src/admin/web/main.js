@@ -113,8 +113,13 @@ function initShell() {
   $('#qrCloseBtn').innerHTML = icon('close', 'sm');
   $('#cookieCloseBtn').innerHTML = icon('close', 'sm');
   $('#accountEditCloseBtn').innerHTML = icon('close', 'sm');
-  $('#refreshBtn').innerHTML = icon('refresh', 'sm') + '刷新';
-  $('#logoutBtn').innerHTML = icon('logout', 'sm') + '退出登录';
+  // 顶栏按钮文案包在 .btn-label 中：移动端收成图标按钮，保留 title/aria-label 供识别。
+  $('#refreshBtn').innerHTML = icon('refresh', 'sm') + '<span class="btn-label">刷新</span>';
+  $('#refreshBtn').title = '刷新当前页面';
+  $('#refreshBtn').setAttribute('aria-label', '刷新当前页面');
+  $('#logoutBtn').innerHTML = icon('logout', 'sm') + '<span class="btn-label">退出登录</span>';
+  $('#logoutBtn').title = '退出登录';
+  $('#logoutBtn').setAttribute('aria-label', '退出登录');
   $('#commandBtnIcon').innerHTML = icon('search', 'sm');
   $('#commandSearchIcon').innerHTML = icon('search', 'sm');
   $$('[data-theme-icon]').forEach((el) => { el.innerHTML = icon(el.dataset.themeIcon, 'sm'); });

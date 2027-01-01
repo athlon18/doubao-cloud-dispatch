@@ -203,6 +203,13 @@ dialog::backdrop{background:rgba(9,9,11,.45)}
   .mode-tabs{max-width:none}
 }
 @media (max-width:560px){
+  /* 移动端顶栏保持单行：隐藏刷新/退出文案收成图标按钮，避免标题被挤成两行 */
+  .topbar{gap:8px}
+  .topbar-left{gap:8px}
+  .topbar h1{font-size:17px}
+  .top-actions{flex-wrap:nowrap;gap:6px}
+  .topbar .btn-label{display:none}
+  .topbar #refreshBtn,.topbar #logoutBtn{width:32px;padding:0}
   .stats{grid-template-columns:1fr}
   .card{padding:16px}
   .acc-meta{grid-template-columns:repeat(2,minmax(0,1fr))}
