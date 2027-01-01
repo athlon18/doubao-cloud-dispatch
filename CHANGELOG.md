@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [0.21.0] - 2027-01-01
+
+### 新增
+- **活动中心 CLI 通用层**：新增 `src/checkin/events/cli.mjs`，只依赖 `hub.events()` / `hub.eventAction()` 与活动契约，提供 `dcd checkin events [--provider <id>] [--event <id>] [--refresh] [--json]` 列表/筛选/刷新与 `dcd checkin events action <provider> <event-id> <action-id> [--account <id>] --yes` 动作执行；带副作用的动作必须显式 `--yes`，未知平台/活动直接报错，文本输出展示账号邀请码、有效期、进度与可执行动作。
+- **活动中心搜索与 CSV 导出**：新增 `components/events/export.js` 通用纯函数；页面工具栏增加账号/邀请码搜索、导出 CSV 按钮，搜索与平台筛选可叠加并同步隐藏无匹配卡片、展示统一空态；CSV 按当前筛选/搜索条件导出（BOM + 标准转义），移动端搜索独占一行、按钮等宽排布。
+- **活动账号指标样式修复**：账号行指标改用契约中的 `event-account-metric` 紧凑样式，修复此前误用活动级大指标样式导致的列宽浪费。
+
+### 修复
+- **发布版本提示自愈**：`release-version` 检查在当前运行版本高于缓存中的最新 Release 时自动绕过缓存重新拉取一次（遵守失败冷却），修复发布新版本后管理后台仍显示“最新 v0.20.0 / 当前高于公开版”的过期提示。
+
+### 测试与文档
+- 新增 `test/cloud-checkin-events-cli.test.mjs`（4 项）：CLI 列表/筛选/JSON/刷新、动作 `--yes` 确认与 hub 分发、`dcd checkin events` 管理 CLI 接入、筛选与 CSV 转义。
+- `test/cloud-release-version.test.mjs` 补充 ahead 缓存自动刷新回归断言。
+- `scripts/admin-ui-smoke.mjs` 增加活动中心搜索过滤、无结果空态与导出按钮检查（98 项），移动端补搜索/导出布局校验。
+- 更新 `docs/checkin-events.md`、`docs/cli.md`、`README.md`。
+
+### 版本
+- **版本**：`0.20.2` → `0.21.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.20.2] - 2027-01-01
 
 ### 修复

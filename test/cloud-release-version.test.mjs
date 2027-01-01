@@ -120,6 +120,18 @@ test('release-version：最新 Release 检查、缓存复用与旧缓存降级',
   assert.equal(ahead.status, 'up_to_date');
   assert.equal(ahead.ahead, true);
   assert.equal(ahead.updateAvailable, false);
+
+  // 缓存内版本低于当前运行版本时自动重新拉取一次，发布新版本后不再停在“高于公开版”的旧提示。
+  next = async () => { calls += 1; return releaseResponse('v0.8.0'); };
+  const healed = await checker.check('0.8.0');
+  assert.equal(calls, 5);
+  assert.equal(healed.latestVersion, '0.8.0');
+  assert.equal(healed.status, 'up_to_date');
+  assert.equal(healed.ahead, false);
+  assert.equal(healed.fetched, true);
+  const settled = await checker.check('0.8.0');
+  assert.equal(calls, 5);
+  assert.equal(settled.ahead, false);
 });
 
 test('release-version：无缓存且接口失败返回 unknown，不伪造最新版本', async () => {

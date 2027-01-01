@@ -7,6 +7,7 @@ import { fetchModelCatalog } from '../cloud/model-catalog.mjs';
 import { loadRateLimitState, clearProfileCooldowns, clearCooldownEntry, getRiskOverview, saveRiskPolicy, clearRiskBlocks } from '../cloud/failover.mjs';
 import { redactSensitiveText, safeErrorSnippet } from '../cloud/redact.mjs';
 import { createCheckinHub } from '../checkin/hub.mjs';
+import { runEventsCli } from '../checkin/events/cli.mjs';
 
 const PACKAGE = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
 
@@ -46,6 +47,10 @@ Usage:
   dcd qoder logs
   dcd checkin list                  list registered checkin providers
   dcd checkin <provider> <action>   run a provider action (e.g. dcd checkin qoder status)
+  dcd checkin events [--provider <id>] [--event <id>] [--refresh] [--json]
+                                    list activity-center events, invite codes and progress
+  dcd checkin events action <provider> <event-id> <action-id> [--account <id>] --yes
+                                    run an activity action (requires --yes)
 
 Existing commands:
   dcd ask <prompt> | devices | sessions
@@ -616,6 +621,9 @@ export async function runAdminCli(argv, { env = process.env, stdout = console.lo
           stdout(`${p.id}\t${p.title}\t${p.description}\treset_at=${sch.reset_at || '-'} run_at=${sch.run_at || '-'} driver=${sch.driver || '-'} tz=${sch.timezone || '-'}`);
         }
         return 0;
+      }
+      if (cmd === 'checkin' && sub === 'events') {
+        return await runEventsCli({ hub, flags, positional: positional.slice(2), stdout, ArgError });
       }
       const providerId = cmd === 'qoder' ? 'qoder' : sub;
       const entry = hub.get(providerId);

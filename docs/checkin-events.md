@@ -8,6 +8,7 @@
 src/checkin/events/
 ├── contract.mjs              # 活动契约 schema v1：活动 / 账号 / 指标 / 规则 / 链接 / 动作校验
 ├── format.mjs                # 千分位整数、长期有效时间戳归一化
+├── cli.mjs                   # `dcd checkin events` 通用 CLI：筛选/JSON/刷新/动作确认
 └── providers/
     ├── doubao.mjs            # 豆包「小豆邀请」活动适配器
     ├── qoder.mjs             # Qoder 邀请计划适配器
@@ -21,6 +22,7 @@ src/checkin/providers/*.mjs   # 提供方声明 createEvents({ ..., service })�
 src/admin/checkin-api.mjs     # /api/admin/checkin/events* 路由
 src/admin/web/pages/events.js # 活动中心页面（通用控制器）
 src/admin/web/components/events/event-card.js  # 活动卡片纯渲染组件
+src/admin/web/components/events/export.js     # 活动账号筛选与 CSV 导出纯函数
 src/admin/web/styles/events.css # 通用活动中心样式（桌面 + ≤760px 卡片化）
 ```
 
@@ -98,16 +100,38 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
 - `POST /api/admin/checkin/events/action`：body `{ provider, event_id, action_id, account_id? }`，由对应提供方插件执行并返回 `{ ok: true, provider, ...result }`。
 - 所有路由都需要管理员会话；平台动作错误统一映射为 400/404，未知提供方 404。
 
+## CLI 命令
+
+活动中心 CLI 与后台页面共用同一份 hub 聚合与活动契约，不按平台写分支：
+
+```bash
+# 列出全部活动（默认命中 60 秒内存缓存）
+dcd checkin events
+
+# 仅看指定平台 / 活动，或强制刷新；--json 输出完整契约数据供脚本消费
+dcd checkin events --provider qoder
+dcd checkin events --event xiaodou-invite --refresh --json
+
+# 执行账号级动作：带副作用的操作必须显式加 --yes
+dcd checkin events action doubao xiaodou-invite generate --account <account-id> --yes
+```
+
+- 文本输出按活动列出状态、指标、奖励、时间、入口与逐账号邀请码/有效期/进度/备注/可执行动作。
+- 未知 `--provider` / `--event` 会直接报错，避免拼写错误被静默当成空结果。
+- 动作确认语义与后台的二次确认对齐：CLI 未传 `--yes` 时拒绝执行，传了才调用 `hub.eventAction()`。
+
 ## 前端页面
 
-- 主导航「活动中心」（`#/events`），页面 `pages/events.js` 只做取数、筛选、刷新、复制与动作提交；卡片结构全部由 `components/events/event-card.js` 按契约渲染。
-- 顶部 4 张统计卡：进行中活动、已连接账号、可用邀请码、最近刷新；下方为平台筛选 chips 与「刷新全部」。
+- 主导航「活动中心」（`#/events`），页面 `pages/events.js` 只做取数、筛选、搜索、导出、刷新、复制与动作提交；卡片结构全部由 `components/events/event-card.js` 按契约渲染，CSV 导出由 `components/events/export.js` 纯函数生成。
+- 顶部 4 张统计卡：进行中活动、已连接账号、可用邀请码、最近刷新；下方为平台筛选 chips、账号/邀请码搜索框、「导出 CSV」与「刷新全部」。
+- 搜索与平台筛选可叠加：搜索只隐藏不匹配的账号行，没有匹配账号的活动卡片隐藏并展示统一空态；导出 CSV 按当前筛选/搜索条件导出（带 BOM、标准引号/换行转义）。
 - 活动卡片统一包含：平台图标、标题、状态/平台/类型徽标、说明、指标、奖励条、账号表格（账号 / 邀请码 / 状态 / 活动进度 / 操作）、规则折叠区、数据来源与更新时间。
 - 邀请码支持一键复制；链接按钮新窗口打开；账号动作按钮读取契约 `actions[]` 并在 `confirm` 存在时先弹确认框，提交后自动强制刷新列表。
-- ≤760px 时账号表折叠为逐账号卡片；长邀请码允许换行，不横向溢出。
+- ≤760px 时账号表折叠为逐账号卡片；搜索框独占一行、导出/刷新按钮等宽排布；长邀请码允许换行，不横向溢出。
 
 ## 测试与验收
 
 - `test/cloud-checkin-events.test.mjs`：契约校验/拒绝、格式化、小豆响应归一化与待生成动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
-- `scripts/admin-ui-smoke.mjs`：mock 三方活动接口，逐页渲染活动中心、校验三平台卡片/统计卡/筛选/刷新、WorkBuddy 邀请码复制按钮、390px 移动端无横向溢出。
+- `test/cloud-checkin-events-cli.test.mjs`：CLI 列表/筛选/JSON/刷新、动作 `--yes` 确认与分发、`dcd checkin events` 管理 CLI 接入、筛选与 CSV 转义。
+- `scripts/admin-ui-smoke.mjs`：mock 三方活动接口，逐页渲染活动中心、校验三平台卡片/统计卡/筛选/搜索过滤/无结果空态/导出按钮/刷新、WorkBuddy 邀请码复制按钮、390px 移动端无横向溢出。
 - 每个新轮次仍需 `npm test`、`npm run build:admin`、`npm run check:legacy`、`npm run smoke:admin`、`npm run secret:scan`。
