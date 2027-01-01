@@ -4,6 +4,23 @@
 
 ## [Unreleased]
 
+## [0.21.4] - 2027-01-01
+
+### 新增
+- **账号池「+ 添加线路」**：账号卡片新增添加线路入口与弹窗，可为账号追加 iOS 离线通道 / Android 离线通道（从 config 目录已导入的 `mobile-ios*.json` / `mobile-android*.json` 脱机会话包选择，校验有效、未过期且未被其它账号占用，自动生成对应端身份并绑定 `offlineFile`）或账号已绑定端的 Mac / 桌面官方通道。后端新增 `GET /api/admin/accounts/offline-bundles`（仅返回脱敏摘要）与 `PATCH /api/admin/accounts/:id` 的 `routeAdd: { profile, offlineFile?, label? }`。
+- **签到与网关通道解耦**：移除后台签到链路中的账号冷却/线路状态门禁（`isAccountCooling` 不再阻止签到查询与领取），停用账号、停用线路或线路冷却都只影响网关转发，后台自动签到照常执行。
+
+### 修复
+- **豆包签到页停用账号展示**：停用账号不再被标成「已停用」并隐藏今日状态，仍展示今日签到状态并计入统计，另显示「网关停用 · 签到照常」标识与说明。
+- **账号池路线说明**：补充添加线路方式与停用语义（停用仅停止网关转发，不影响签到）。
+
+### 测试与文档
+- 更新 `test/cloud-checkin-scheduler.test.mjs`（冷却/停用仍照常签到）、`test/cloud-checkin-schedule.test.mjs`（停用账号计入统计并带网关停用字段）；`test/cloud-admin-routing-view.test.mjs` 新增离线包列表脱敏、添加 iOS/Android 线路、重复/过期/跨账号占用/路径穿越/无效 profile 拦截测试。
+- 更新 `docs/account-routing-and-checkin.md`、`docs/admin-api.md`、`README.md`。
+
+### 版本
+- **版本**：`0.21.3` → `0.21.4`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.21.3] - 2027-01-01
 
 ### 修复

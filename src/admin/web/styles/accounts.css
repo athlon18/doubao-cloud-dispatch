@@ -174,3 +174,7 @@
 .route-row.is-disabled{opacity:.68;background:#f8fafc}
 .route-row .route-toggle{height:24px;padding:0 7px;font-size:10.5px;border-radius:7px}
 @media (max-width:760px){.route-guide-grid{grid-template-columns:1fr}.route-guide-hint{margin-left:0}}
+
+.route-add-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-2px 0 8px}
+.route-add-row .route-add-btn{height:26px;padding:0 9px;font-size:11px;border-radius:7px}
+.route-add-row .small{font-size:10.5px;line-height:1.4}

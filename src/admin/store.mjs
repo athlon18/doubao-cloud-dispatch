@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { normalizeCookieInput } from '../cloud/cookies.mjs';
 import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
 import { normalizeAccountRouteList, normalizeRouteProfile, resolveAccountRoutes } from '../cloud/account-routes.mjs';
+import { parseBundleDateMs } from '../cloud/mobile-offline.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 import { APP_CONFIG_DIR_NAME, resolveConfigDir } from '../cloud/paths.mjs';
 import {
@@ -384,6 +385,59 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
 
   const ROUTE_DEFAULT_LABELS = { mac: 'Mac 官方通道', ios: 'iOS 离线通道', android: 'Android 离线通道', desktop: '桌面官方通道' };
 
+  function baseExplicitRoute(entry) {
+    const profile = entry.profile || entry.identity?.profile || '';
+    if (!profile) return null;
+    return {
+      profile,
+      label: ROUTE_DEFAULT_LABELS[profile] || profile,
+      enabled: true,
+      ...(entry.identity ? { identity: entry.identity } : {}),
+      ...(entry.offlineFile ? { offlineFile: entry.offlineFile } : {}),
+    };
+  }
+
+  /** 列出 config 目录下已导入的 iOS / Android 脱机会话包（只返回脱敏摘要与占用账号，绝不返回 Cookie/设备码/签名材料）。 */
+  function listMobileOfflineBundles() {
+    let files = [];
+    try { files = fs.readdirSync(paths.dir); } catch { files = []; }
+    const accounts = loadAccountsFile();
+    const usedBy = new Map();
+    for (const a of accounts) {
+      for (const r of Array.isArray(a.routes) ? a.routes : []) {
+        const file = cleanString(r?.offlineFile, 512);
+        if (!file) continue;
+        if (!usedBy.has(file)) usedBy.set(file, []);
+        usedBy.get(file).push({ id: a.id, label: a.label || a.id });
+      }
+    }
+    const nowMs = Date.now();
+    const out = [];
+    for (const file of files) {
+      if (!/^mobile-(ios|android)[A-Za-z0-9._-]*\.json$/.test(file)) continue;
+      let bundle = null;
+      let error = '';
+      try { bundle = JSON.parse(fs.readFileSync(path.join(paths.dir, file), 'utf8')); } catch { error = '文件不是合法 JSON'; }
+      const declared = String(bundle?.profile || '').toLowerCase();
+      const fallback = file.startsWith('mobile-ios') ? 'ios' : 'android';
+      const profile = declared === 'ios' || declared === 'android' ? declared : fallback;
+      const expiresMs = parseBundleDateMs(bundle?.expiresAt);
+      out.push({
+        file,
+        profile,
+        valid: Boolean(bundle && (declared === 'ios' || declared === 'android' || !declared)),
+        error,
+        capturedAt: cleanString(bundle?.capturedAt, 80),
+        expiresAt: cleanString(bundle?.expiresAt, 80),
+        expired: expiresMs !== null && expiresMs <= nowMs,
+        hasExpiry: expiresMs !== null,
+        usedBy: usedBy.get(file) || [],
+      });
+    }
+    out.sort((a, b) => b.file.localeCompare(a.file));
+    return out;
+  }
+
   function publicRouteSummary(account, route) {
     const profile = route.profile || route.identity?.profile || '';
     const baseProfile = account.profile || account.identity?.profile || '';
@@ -530,19 +584,65 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
       let list = Array.isArray(entry.routes) ? entry.routes.map((r) => ({ ...r })) : [];
       if (!list.length && (entry.profile || entry.identity?.profile) === targetProfile) {
         // 旧版单线路账号首次操作线路时，显式固化为一条 routes，保留原身份/离线包/同 profile Cookie 关系。
-        list = [{
-          profile: targetProfile,
-          label: ROUTE_DEFAULT_LABELS[targetProfile] || targetProfile,
-          enabled: true,
-          ...(entry.identity ? { identity: entry.identity } : {}),
-          ...(entry.offlineFile ? { offlineFile: entry.offlineFile } : {}),
-        }];
+        const base = baseExplicitRoute(entry);
+        if (base) list = [base];
       }
       const idx = list.findIndex((r) => r.profile === targetProfile);
       if (idx < 0) throw Object.assign(new Error(`账号未配置 ${targetProfile} 线路`), { statusCode: 404 });
       list[idx].enabled = wantEnabled;
       if (!list.some((r) => r.enabled !== false)) {
         throw Object.assign(new Error('至少保留一条启用线路；如需停止该账号派发，请使用“停用账号”'), { statusCode: 400 });
+      }
+      entry.routes = normalizeAccountRouteList(list);
+    }
+    // 为账号添加一条新线路：iOS/Android 必须选择该账号已导入且未过期的离线会话包；不把脱敏结果回传覆盖身份。
+    if (patch.routeAdd && typeof patch.routeAdd === 'object') {
+      const profile = normalizeRouteProfile(patch.routeAdd.profile);
+      if (!profile) throw Object.assign(new Error('routeAdd.profile 不能为空'), { statusCode: 400 });
+      let list = Array.isArray(entry.routes) ? entry.routes.map((r) => ({ ...r })) : [];
+      if (!list.length) {
+        const base = baseExplicitRoute(entry);
+        if (base) list = [base];
+      }
+      const defaultLabel = ROUTE_DEFAULT_LABELS[profile] || profile;
+      if (list.some((r) => r.profile === profile)) {
+        throw Object.assign(new Error(`该账号已配置 ${defaultLabel}，无需重复添加`), { statusCode: 409 });
+      }
+      const label = cleanString(patch.routeAdd.label, 60) || defaultLabel;
+      if (profile === 'ios' || profile === 'android') {
+        const file = cleanString(patch.routeAdd.offlineFile, 256);
+        if (!file || path.basename(file) !== file) throw Object.assign(new Error('offlineFile 必须是 config 目录下的离线包文件名'), { statusCode: 400 });
+        const meta = listMobileOfflineBundles().find((b) => b.file === file && b.profile === profile);
+        if (!meta || !meta.valid) throw Object.assign(new Error('脱机会话包不存在或格式无效'), { statusCode: 400 });
+        if (meta.expired) throw Object.assign(new Error('脱机会话包已过期，请先用 scripts/import-mobile-offline.mjs 重新导入'), { statusCode: 400 });
+        const other = (meta.usedBy || []).find((u) => u.id !== entry.id);
+        if (other) throw Object.assign(new Error(`该脱机会话包已用于账号「${other.label}」，不能重复添加到其他账号，避免身份串台`), { statusCode: 409 });
+        let rawBundle = null;
+        try { rawBundle = JSON.parse(fs.readFileSync(path.join(paths.dir, file), 'utf8')); } catch { rawBundle = null; }
+        const bi = rawBundle?.identity && typeof rawBundle.identity === 'object' ? rawBundle.identity : {};
+        const headers = rawBundle?.headers && typeof rawBundle.headers === 'object' ? rawBundle.headers : {};
+        const uaEntry = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent');
+        let routeIdentity = null;
+        try {
+          routeIdentity = normalizeAccountIdentity({
+            profile, surface: profile, platform: profile,
+            deviceId: cleanString(bi.deviceId, 160),
+            iid: cleanString(bi.iid, 160),
+            offlineFile: file,
+            ...(rawBundle?.capturedAt ? { capturedAt: String(rawBundle.capturedAt) } : {}),
+            ...(uaEntry ? { userAgent: String(uaEntry[1]).slice(0, 500) } : {}),
+          });
+        } catch { routeIdentity = null; }
+        list.push({
+          profile, label, enabled: true, offlineFile: file,
+          ...(routeIdentity ? { identity: routeIdentity } : {}),
+        });
+      } else {
+        const baseProfile = entry.profile || entry.identity?.profile || '';
+        if (baseProfile !== profile) {
+          throw Object.assign(new Error(`账号当前绑定 ${baseProfile || '未知'} 身份，不能直接添加 ${defaultLabel}；请先绑定该端身份，或使用 iOS/Android 离线包`), { statusCode: 400 });
+        }
+        list.push({ profile, label, enabled: true });
       }
       entry.routes = normalizeAccountRouteList(list);
     }
@@ -957,6 +1057,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
 
   return {
     configDir: paths.dir,
+    listMobileOfflineBundles,
     paths,
     hasStoredConfig,
     getConfig,

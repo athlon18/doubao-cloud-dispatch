@@ -648,15 +648,8 @@ export function createQuotaOverviewCache({
         };
       }
     }
-    const isCoolingNow = () => {
-      try { return typeof isAccountCooling === 'function' ? isAccountCooling(account) === true : false; } catch { return false; }
-    };
-    if (isCoolingNow()) {
-      const nextAttemptAt = iso(at + coolingRetryMs);
-      const value = deferCheckin(account, { reason: 'account_cooling', nextAttemptAt, at });
-      logger?.info?.(`[admin] account=${id} auto-checkin paused: account cooling next=${nextAttemptAt}`);
-      return { ok: false, skipped: true, deferred: true, state: 'paused', reason: 'account_cooling', pending: value?.checkinPending === true, nextAttemptAt };
-    }
+    // 签到走账号自身 Cookie/身份的纯 HTTP 脱机签名，与网关通道启停、线路冷却完全解耦：
+    // 账号停用或所有线路停用/冷却时，后台仍照常签到，不因通道状态跳过。
     let checkin = null;
     try {
       checkin = await withTimeout(Promise.resolve().then(() => getAccountCheckin({ account })).catch(safeReject));
@@ -692,13 +685,6 @@ export function createQuotaOverviewCache({
       const auto = { attempted: false, state: 'unavailable', ok: false, checkedInToday: false, error: '今日没有可领取的签到按钮（未开放或暂不可领）', at: iso(at), nextAttemptAt: iso(nextChinaDayStartMs(at)) };
       const value = saveState(id, { prevHit, checkin, auto, pending: false, pausedReason: '', at, includeCheckin: true });
       return { ok: false, state: 'unavailable', pending: false, error: auto.error, nextAttemptAt: auto.nextAttemptAt };
-    }
-    if (isCoolingNow()) {
-      const nextAttemptAt = iso(at + coolingRetryMs);
-      const auto = { attempted: false, state: 'paused', ok: false, reason: 'account_cooling', checkedInToday: false, at: iso(at), nextAttemptAt };
-      const value = saveState(id, { prevHit, checkin, auto, pending: true, pausedReason: 'account_cooling', at, includeCheckin: true });
-      logger?.info?.(`[admin] account=${id} auto-checkin paused before claim: account cooling`);
-      return { ok: false, deferred: true, state: 'paused', reason: 'account_cooling', pending: value.checkinPending, nextAttemptAt };
     }
     if (!allowClaim || typeof runAccountCheckin !== 'function') {
       const nextAttemptAt = iso(at + errorRetryMs);
@@ -753,16 +739,7 @@ export function createQuotaOverviewCache({
       value.checkinAuto = { attempted: false, state: 'unavailable', ok: false, checkedInToday: false, error: '今日没有可领取的签到按钮（未开放或暂不可领）', at: iso(at), nextAttemptAt };
       value.checkinNextAttemptAt = nextAttemptAt;
     } else if (force && checkinEligible) {
-      let cooling = false;
-      try { cooling = typeof isAccountCooling === 'function' ? isAccountCooling(account) === true : false; } catch { cooling = false; }
-      if (cooling) {
-        const nextAttemptAt = iso(at + coolingRetryMs);
-        value.checkinPending = true;
-        value.checkinPausedReason = 'account_cooling';
-        value.checkinAuto = { attempted: false, state: 'paused', ok: false, reason: 'account_cooling', at: iso(at), nextAttemptAt };
-        value.checkinNextAttemptAt = nextAttemptAt;
-        logger?.info?.(`[admin] account=${account.id} auto-checkin paused: account cooling`);
-      } else if (typeof runAccountCheckin !== 'function') {
+      if (typeof runAccountCheckin !== 'function') {
         value.checkinPending = true;
         value.checkinPausedReason = 'checkin_driver_unavailable';
         value.checkinAuto = { attempted: false, state: 'paused', ok: false, reason: 'checkin_driver_unavailable', at: iso(at), nextAttemptAt: iso(at + errorRetryMs) };
@@ -1256,6 +1233,10 @@ export function createAdminHandler({
         }
       }
 
+      if (sub === '/accounts/offline-bundles' && req.method === 'GET') {
+        try { return sendJson(res, 200, { ok: true, bundles: store.listMobileOfflineBundles() }), true; }
+        catch (err) { return sendJson(res, 500, { error: { message: String(err?.message || err) } }), true; }
+      }
       if (sub === '/accounts' && req.method === 'GET') {
         const stats = getStats ? getStats().snapshot() : {};
         const limits = rateLimitEntries(store);

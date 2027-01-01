@@ -129,3 +129,7 @@ dcd cooldown clear <key|all>
 `GET /api/admin/accounts` 的 `accounts[].routes[]` 返回全部已配置线路（含 `enabled: false` 的停用线路），字段含 `profile/label/enabled/surface/channel/identity/identityBound/hasCookie/offlineConfigured/blocked/block`；`routeSummary` 只统计启用线路的可用情况。
 
 `PATCH /api/admin/accounts/:id` 支持 `{ "routeEnabled": { "profile": "ios", "enabled": false } }`：只切换该账号对应线路的启用状态，沿用已持久化的身份、Cookie 与离线包；至少保留一条启用线路，否则返回 400。
+
+`GET /api/admin/accounts/offline-bundles` 列出 config 目录中可绑定的移动端脱机会话包摘要（仅返回文件名、平台、有效期、是否过期、占用账号；不返回 Cookie/设备码/签名材料）。
+
+`PATCH /api/admin/accounts/:id` 支持 `{ "routeAdd": { "profile": "ios", "offlineFile": "mobile-ios-<account>.json", "label": "iOS 离线通道" } }` 为账号追加线路：`ios` / `android` 必须传已导入且有效、未过期、未被其它账号占用的纯文件名，从离线包生成对应端身份并写入 `offlineFile`；`mac` / `desktop` 仅在账号基础身份匹配该端时可追加；重复 profile 返回 409。
