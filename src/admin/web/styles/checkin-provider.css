@@ -9,9 +9,16 @@
 .checkin-provider-page .checkin-actions .btn.sm{height:28px;padding:0 8px;font-size:11px;border-radius:7px}
 .checkin-provider-page .checkin-region{font-size:12px;color:var(--text)}
 .checkin-provider-page .checkin-accounts-table td{vertical-align:top}
+.checkin-provider-page .checkin-result-time span{display:block;white-space:nowrap;line-height:1.5}
+@media (min-width:761px){
+  .checkin-provider-page .checkin-results-table{table-layout:fixed;width:100%}
+  .checkin-provider-page .checkin-results-table th:nth-child(1),.checkin-provider-page .checkin-results-table td:nth-child(1){width:24%}
+  .checkin-provider-page .checkin-results-table th:nth-child(2),.checkin-provider-page .checkin-results-table td:nth-child(2){width:32%}
+  .checkin-provider-page .checkin-results-table th:nth-child(4),.checkin-provider-page .checkin-results-table td:nth-child(4){width:92px}
+  .checkin-provider-page .checkin-results-table .badge{white-space:normal;line-height:1.45;text-align:left}
+}
 .checkin-provider-page .checkin-accounts-table td:first-child{min-width:170px}
 .checkin-provider-page .checkin-accounts-table td:nth-child(5){min-width:220px}
-.checkin-provider-page .checkin-results-table .nowrap{white-space:nowrap}
 .checkin-provider-page .checkin-log{margin:0;padding:12px 14px;border-radius:10px;background:#18181b;color:#e4e4e7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.65;max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .checkin-provider-page .checkin-running-alert{display:flex;align-items:center;gap:8px}
 .checkin-provider-page .checkin-running-alert .spinner{width:14px;height:14px;border-width:2px;margin:0}

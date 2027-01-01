@@ -148,7 +148,7 @@ export function renderProviderResultRows(results = []) {
     <td data-label="账号"><b>${esc(r.account || r.label || '-')}</b><div class="checkin-detail">${esc(r.region_name || r.region || '')}</div></td>
     <td data-label="状态">${badgeFor(r)}</td>
     <td data-label="详情"><span>${esc(r.message || r.error || '-')}${Number(r.reward ?? r.credit ?? r.reward_amount ?? 0) > 0 ? ` <strong class="checkin-reward">+${esc(r.reward ?? r.credit ?? r.reward_amount)} ${esc(r.reward_unit || '积分')}</strong>` : ''}${r.balance != null ? `<div class="checkin-detail">余额 ${esc(r.balance)}</div>` : ''}${r.refreshed ? '<div class="checkin-detail">已自动续期令牌</div>' : ''}</span></td>
-    <td class="mono muted nowrap" data-label="时间">${esc(r.at || '-')}</td>
+    <td class="mono muted checkin-result-time" data-label="时间">${String(r.at || '-').trim().split(/\s+/).slice(0, 2).map((part) => `<span>${esc(part)}</span>`).join('')}</td>
   </tr>`).join('');
 }
 
