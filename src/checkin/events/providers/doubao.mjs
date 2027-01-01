@@ -4,6 +4,10 @@ import { fetchXiaodouInvite, redeemXiaodouInvite } from '../../../cloud/account-
 import { formatInt } from '../format.mjs';
 
 export const XIAODOU_EVENT_ID = 'xiaodou-invite';
+// 2027-01-02 通过官方 invite_code/info 接口校验多个有效邀请码，expire_at 均为 1830182399；
+// 换算为北京时间 2027-12-30 23:59:59。create 接口本身不返回活动结束时间，因此按“邀请码有效期”展示。
+export const XIAODOU_INVITE_EXPIRE_TEXT = '2027-12-30 23:59（北京时间）';
+export const XIAODOU_OFFICIAL_PAGE_URL = 'https://www.doubao.com/xiaodou/';
 
 export const XIAODOU_EVENT_RULES = Object.freeze([
   Object.freeze({ label: '新用户额度', value: '新用户通过小豆邀请码登录，可获得 7,200 小豆体验额度' }),
@@ -11,6 +15,7 @@ export const XIAODOU_EVENT_RULES = Object.freeze([
   Object.freeze({ label: '奖励机会', value: '每位用户最多 3 次邀请奖励机会' }),
   Object.freeze({ label: '邀请码', value: '由小豆活动接口按账号读取/生成，有效期以接口返回为准' }),
   Object.freeze({ label: '邀请码兑换', value: '未参与活动的账号可粘贴 6 位邀请码或分享链接完成兑换，兑换后刷新资格与邀请码状态' }),
+  Object.freeze({ label: '邀请码有效期', value: '官方 invite_code/info 接口对有效邀请码返回 expire_at=2027-12-30 23:59:59（北京时间）' }),
 ]);
 
 function buildRedeemAction() {
@@ -185,7 +190,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
         status: 'active',
         status_label: '限时活动',
         status_tone: 'warn',
-        window_text: '限时活动 · 以活动接口返回状态为准',
+        window_text: `限时活动 · 邀请码有效期至 ${XIAODOU_INVITE_EXPIRE_TEXT}`,
         reward_text: '新用户 7,200 小豆 · 每成功邀请 1 人 2,400 小豆 · 最多 3 次机会',
         metrics: [
           { label: '新用户额度', value: '7,200 小豆' },
@@ -194,7 +199,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
         ],
         rules: XIAODOU_EVENT_RULES.map((rule) => ({ ...rule })),
         notice: '默认只读查询官方接口；未参与账号可点击“填写邀请码”粘贴邀请码兑换后刷新；仅显示“生成邀请码”的账号会调用生成接口。',
-        link: { label: '打开豆包活动页', url: 'https://activity.doubao.com/' },
+        link: { label: '了解小豆', url: XIAODOU_OFFICIAL_PAGE_URL },
         accounts: rows,
         actions: [],
         empty_text: '还没有豆包账号。请先在「账号池」添加或扫码登录豆包账号，小豆邀请码会自动汇总到这里。',

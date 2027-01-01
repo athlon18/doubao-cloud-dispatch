@@ -178,6 +178,10 @@ test('豆包小豆邀请：主 App 身份参数、占位码归一化与账号状
   const list = await events.list();
   const view = validateEventList(list)[0];
   assert.equal(view.id, XIAODOU_EVENT_ID);
+  assert.match(view.window_text, /2027-12-30 23:59/);
+  assert.equal(view.link.url, 'https://www.doubao.com/xiaodou/');
+  assert.equal(view.link.label, '了解小豆');
+  assert.match(view.rules.map((r) => `${r.label}=${r.value}`).join('\n'), /邀请码有效期=.*2027-12-30 23:59:59/);
   assert.equal(view.accounts.length, 4);
   assert.equal(view.accounts[0].status, 'no_code');
   assert.equal(view.accounts[0].status_label, '暂无资格');

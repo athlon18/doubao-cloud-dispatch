@@ -81,6 +81,7 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
   - 业务码 `710010101`（暂时无法生成邀请码）：`status=no_code`，显示“暂无邀请码”，提供 `redeem`「填写邀请码」与 `generate`「生成邀请码」动作（`generate` 带二次确认）。
   - redeem 接口响应归一化：根 `code=0` 且 `data.success=true` 视为兑换成功，返回 `{ ok, code, result_code, reward_offer_visible, message }`；业务失败或 `success=false` 抛出接口 `msg`；实测未参与账号用随机无效码请求会返回业务提示“邀测名额已满，暂无法使用邀请码”，请求路径与请求体已被服务端正确处理。
 - 活动规则文案：新用户通过邀请码可获得 7,200 小豆体验额度；每成功邀请 1 人获得 2,400 小豆；每位用户最多 3 次邀请奖励机会。
+- 活动有效期与入口：`create` 接口不返回结束时间；官方 `invite_code/info/` 校验接口对多个有效邀请码统一返回 `expire_at=1830182399`（北京时间 `2027-12-30 23:59:59`），活动卡片按“邀请码有效期至 2027-12-30 23:59（北京时间）”展示。卡片外链改为官方产品页 `https://www.doubao.com/xiaodou/`（`https://activity.doubao.com/` 根路径实测 404，不再作为入口）；账号接口返回 `share_url` 时仍展示该账号的分享页按钮。
 - 默认刷新**只读**（`get_only:true`），不会自动生成邀请码；只有显示“生成邀请码”按钮的账号才会在点击并确认后调用 `get_only:false`，禁止后台批量触发；`填写邀请码` 仅在用户输入并确认后调用 redeem 接口，成功后 hub 自动清缓存并刷新列表。
 - 账号池中 `enabled=false` 的豆包账号不发起网络请求，直接显示“已停用”。
 
