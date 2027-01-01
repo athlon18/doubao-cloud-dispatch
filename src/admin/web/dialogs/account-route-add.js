@@ -21,12 +21,18 @@ function bundleOptions(bundles, profile, accountId) {
     const disabled = !b.valid || b.expired || Boolean(other);
     return `<option value="${esc(b.file)}" ${disabled ? 'disabled' : ''}>${esc(b.file)}${notes ? ' · ' + esc(notes) : ''}</option>`;
   }).join('');
-  return { html, empty: false };
+  const usableCount = list.filter((b) => b.valid && !b.expired && !(b.usedBy || []).some((u) => u.id !== accountId)).length;
+  return { html, empty: false, usableCount };
 }
 
 export async function openAddRouteDialog(account) {
   const existing = new Set((account.routes || []).map((r) => r.profile));
-  const candidates = PROFILE_META.filter((p) => !existing.has(p.value));
+  const officialBound = new Set([
+    account.profile,
+    String(account.identity?.profile || '').replace(/-client$/, ''),
+    String(account.identity?.surface || '').replace(/-client$/, ''),
+  ].filter(Boolean));
+  const candidates = PROFILE_META.filter((p) => !existing.has(p.value) && (p.value === 'ios' || p.value === 'android' || officialBound.has(p.value)));
   if (!candidates.length) { toast('该账号已配置全部通道线路'); return; }
   let bundles = [];
   try {
@@ -80,12 +86,14 @@ export async function openAddRouteDialog(account) {
     const needBundle = meta.value === 'ios' || meta.value === 'android';
     bundleField.classList.toggle('hidden', !needBundle);
     if (needBundle) {
-      const { html, empty } = bundleOptions(bundles, meta.value, account.id);
-      if (empty) {
-        bundleEl.innerHTML = '<option value="">没有可用的脱机会话包</option>';
+      const { html, empty, usableCount } = bundleOptions(bundles, meta.value, account.id);
+      if (empty || usableCount === 0) {
+        bundleEl.innerHTML = `<option value="">${empty ? '没有可用的脱机会话包' : '已有脱机会话包均已绑定其他账号或已过期'}</option>`;
         bundleEl.disabled = true;
         saveBtn.disabled = true;
-        bundleHelpEl.innerHTML = `${originalBundleHelp}<br><b>当前 config 目录还没有 ${esc(meta.label)} 的脱机会话包</b>，请先导入抓包文件后再回来添加。`;
+        bundleHelpEl.innerHTML = empty
+          ? `${originalBundleHelp}<br><b>当前 config 目录还没有 ${esc(meta.label)} 的脱机会话包</b>，请先导入该账号真机抓到的抓包文件后再回来添加。`
+          : `${originalBundleHelp}<br><b>没有可绑定的 ${esc(meta.label)} 会话包</b>：已有包均已绑定其他账号或已过期，请先导入该账号自己的新脱机会话包，不能复用其他账号的包。`;
         hintEl.textContent = 'iOS / Android 离线通道不是凭空生成的，必须先导入该账号真机抓到的脱机会话包。';
       } else {
         bundleEl.innerHTML = html;
