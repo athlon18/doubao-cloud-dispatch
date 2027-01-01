@@ -18,9 +18,9 @@ export function formatEventTime(value) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function renderMetrics(metrics = [], className = '') {
+function renderMetrics(metrics = [], className = '', itemClass = 'event-metric') {
   if (!Array.isArray(metrics) || !metrics.length) return '';
-  return `<div class="${className}">${metrics.map((m) => `<span class="event-metric${m.tone ? ` ${esc(m.tone)}` : ''}"><span>${esc(m.label)}</span><b>${esc(m.value)}</b></span>`).join('')}</div>`;
+  return `<div class="${className}">${metrics.map((m) => `<span class="${itemClass}${m.tone ? ` ${esc(m.tone)}` : ''}"><span>${esc(m.label)}</span><b>${esc(m.value)}</b></span>`).join('')}</div>`;
 }
 
 function renderAccountActions(event, account) {
@@ -49,7 +49,7 @@ function renderAccountRow(event, account) {
     <td data-label="账号"><div class="event-account-name"><b>${esc(account.name)}</b>${account.label ? `<span class="event-account-tag">${esc(account.label)}</span>` : ''}</div>${account.meta ? `<div class="event-account-meta">${esc(account.meta)}</div>` : ''}</td>
     <td data-label="邀请码">${renderCodeCell(account)}</td>
     <td data-label="状态">${badge}${note}</td>
-    <td data-label="活动进度">${renderMetrics(account.metrics, 'event-account-metrics')}</td>
+    <td data-label="活动进度">${renderMetrics(account.metrics, 'event-account-metrics', 'event-account-metric')}</td>
     <td data-label="操作">${renderAccountActions(event, account)}</td>
   </tr>`;
 }

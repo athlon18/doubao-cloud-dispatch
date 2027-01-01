@@ -231,7 +231,12 @@ export function createReleaseVersionChecker({
   }
 
   async function check(currentVersion, { force = false } = {}) {
-    const result = await refresh({ force });
+    // 当前运行版本高于缓存里的最新 Release 时，说明本地已发布新版本但旧缓存尚未过期：
+    // 自动绕过缓存刷新一次，避免管理后台继续显示“当前高于公开版”的过期提示；请求失败仍保留旧快照。
+    const cached = loadSnapshot();
+    const aheadOfCache = Boolean(cached && compareVersions(currentVersion, cached.latestVersion) === 1);
+    const failureCooling = Boolean(lastFailure && (now() - lastFailure.at) < failureTtlMs);
+    const result = await refresh({ force: force || (aheadOfCache && !failureCooling) });
     return buildResult(result.snapshot, currentVersion, { error: result.error, fetched: result.fetched });
   }
 

@@ -343,9 +343,11 @@ async function main() {
               stats: document.querySelectorAll('[data-events-stats] .stat-card').length,
               chips: document.querySelectorAll('[data-events-filter]').length,
               refresh: Boolean(document.querySelector('[data-events-refresh]')),
+              search: Boolean(document.querySelector('[data-events-search]')),
+              exportBtn: Boolean(document.querySelector('[data-events-export]')),
               text: document.querySelector('[data-events-page]')?.innerText || '',
             })`);
-            check('活动中心三平台活动卡片与统计卡渲染完整', ev.cards === 3 && ev.stats === 4 && ev.chips === 4 && ev.refresh && ev.text.includes('小豆邀请') && ev.text.includes('邀请好友计划'), JSON.stringify({ cards: ev.cards, stats: ev.stats, chips: ev.chips, refresh: ev.refresh }));
+            check('活动中心三平台活动卡片与统计卡渲染完整', ev.cards === 3 && ev.stats === 4 && ev.chips === 4 && ev.refresh && ev.search && ev.exportBtn && ev.text.includes('小豆邀请') && ev.text.includes('邀请好友计划'), JSON.stringify({ cards: ev.cards, stats: ev.stats, chips: ev.chips, refresh: ev.refresh, search: ev.search, exportBtn: ev.exportBtn }));
           }
         }
 
@@ -566,6 +568,27 @@ async function main() {
           doubaoHidden: document.querySelector('[data-event-card][data-event-provider="doubao"]')?.classList.contains('hidden'),
         })`);
         check('活动中心平台筛选只保留所选平台卡片', evFiltered.wbVisible && evFiltered.qoderHidden && evFiltered.doubaoHidden, JSON.stringify(evFiltered));
+
+        // 活动中心搜索：统一按账号/邀请码过滤卡片与账号行，无结果显示统一空态。
+        await page.eval(`(() => { document.querySelector('[data-events-filter="all"]')?.click(); const s = document.querySelector('[data-events-search]'); s.value = 'WB-SMOKE'; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await settle(200);
+        const evSearch = await page.eval(`({
+          wbVisible: !document.querySelector('[data-event-card][data-event-provider="workbuddy"]')?.classList.contains('hidden'),
+          wbRows: [...document.querySelectorAll('[data-event-card][data-event-provider="workbuddy"] [data-event-account]')].filter((r) => !r.classList.contains('hidden')).length,
+          qoderHidden: document.querySelector('[data-event-card][data-event-provider="qoder"]')?.classList.contains('hidden'),
+          doubaoHidden: document.querySelector('[data-event-card][data-event-provider="doubao"]')?.classList.contains('hidden'),
+          noMatchHidden: document.querySelector('[data-events-no-match]')?.classList.contains('hidden'),
+        })`);
+        check('活动中心搜索按账号或邀请码过滤活动卡片与账号行', evSearch.wbVisible && evSearch.wbRows === 1 && evSearch.qoderHidden && evSearch.doubaoHidden && evSearch.noMatchHidden, JSON.stringify(evSearch));
+        await page.eval(`(() => { const s = document.querySelector('[data-events-search]'); s.value = '不存在的邀请码'; s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await settle(200);
+        const evNoMatch = await page.eval(`({
+          cardsHidden: [...document.querySelectorAll('[data-event-card]')].every((c) => c.classList.contains('hidden')),
+          noMatchVisible: !document.querySelector('[data-events-no-match]')?.classList.contains('hidden'),
+        })`);
+        check('活动中心搜索无结果时展示统一空态', evNoMatch.cardsHidden && evNoMatch.noMatchVisible, JSON.stringify(evNoMatch));
+        await page.eval(`(() => { const s = document.querySelector('[data-events-search]'); s.value = ''; s.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-events-filter="all"]')?.click(); })()`);
+        await settle(200);
 
         // 哈希深链：直接改 hash、刷新保持与浏览器后退
         await page.eval(`location.hash = '#/keys'`);
@@ -827,8 +850,10 @@ async function main() {
           cards: document.querySelectorAll('[data-event-card]').length,
           wbRows: document.querySelectorAll('[data-event-card][data-event-provider="workbuddy"] [data-event-account]').length,
           wbCode: document.querySelector('[data-event-card][data-event-provider="workbuddy"] .event-code')?.textContent?.trim() || '',
+          search: Boolean(document.querySelector('[data-events-search]')),
+          exportBtn: Boolean(document.querySelector('[data-events-export]')),
         })`);
-        check('移动端活动中心卡片渲染且无横向溢出', mobileEvents.tab === 'events' && mobileEvents.scrollW <= mobileEvents.clientW + 2 && mobileEventsPage.cards === 3 && mobileEventsPage.wbRows === 1 && mobileEventsPage.wbCode === 'WB-SMOKE', `${mobileEvents.scrollW} > ${mobileEvents.clientW} ${JSON.stringify(mobileEventsPage)}`);
+        check('移动端活动中心卡片渲染且无横向溢出', mobileEvents.tab === 'events' && mobileEvents.scrollW <= mobileEvents.clientW + 2 && mobileEventsPage.cards === 3 && mobileEventsPage.wbRows === 1 && mobileEventsPage.wbCode === 'WB-SMOKE' && mobileEventsPage.search && mobileEventsPage.exportBtn, `${mobileEvents.scrollW} > ${mobileEvents.clientW} ${JSON.stringify(mobileEventsPage)}`);
 
         check('渲染过程中无控制台错误或未捕获异常', page.errors.length === 0, page.errors.slice(0, 5).join(' | '));
       }

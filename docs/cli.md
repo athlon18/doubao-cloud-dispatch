@@ -51,6 +51,8 @@ dcd checkin workbuddy rename <name> <new-name>
 dcd checkin workbuddy run [--account <name>] [--force] [--dry-run] [--json]
 dcd checkin workbuddy logs
 dcd checkin workbuddy login [--region cn|intl] [--name <name>] [--no-wait]   # 打印授权链接并默认等待最多 5 分钟
+dcd checkin events [--provider <id>] [--event <id>] [--refresh] [--json]   # 活动中心：邀请码/奖励进度/活动状态
+dcd checkin events action <provider> <event-id> <action-id> [--account <id>] --yes   # 执行活动动作（如生成邀请码）
 ```
 
 `dcd keys list --show` 会显示密钥明文，适合脚本读取；日常查看建议保持默认脱敏输出。
