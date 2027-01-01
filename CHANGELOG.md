@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [0.19.2] - 2027-01-01
+
+### 修复
+- **签到最近执行结果表格时间列**：通用结果表格的时间列使用 `nowrap`，修复桌面端半宽卡片中 `YYYY-MM-DD HH:mm:ss` 被拆成多行的问题；移动端仍按卡片布局自动换行。
+
+### 版本
+- **版本**：`0.19.1` → `0.19.2`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.19.1] - 2027-01-01
 
 - **签到标准状态视图时间显示统一**：`src/checkin/status-view.mjs` 新增本地时间归一，账号 `last_attempt/next_attempt_at`、结果 `at` 以及 `last_manual/last_scheduled.at` 中的 ISO UTC 时间统一按调度时区（默认 `Asia/Shanghai`）转换为 `YYYY-MM-DD HH:mm:ss`，豆包账号池快照不再在页面显示原始 `2026-12-31T16:00:52.703Z`，与 Qoder / WorkBuddy 的本地时间展示一致；新增单测覆盖。
