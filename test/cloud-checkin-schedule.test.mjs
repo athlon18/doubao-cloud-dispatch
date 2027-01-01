@@ -184,13 +184,16 @@ test('豆包签到提供方适配器：汇总账号池签到快照/脱敏，手�
   assert.equal(view0.accounts[0].today_done, true);
   assert.equal(view0.accounts[0].reward_amount, 200);
   assert.equal(view0.accounts[0].continuous_days, 3);
-  assert.equal(view0.accounts[1].state, 'failed');
+  assert.equal(view0.accounts[1].status_code, 'failed');
+  assert.equal(view0.accounts[1].state.status, 'failed');
   assert.equal(view0.accounts[1].failed, true);
   assert.equal(view0.accounts[2].enabled, false);
-  assert.equal(view0.accounts[2].state, 'pending');
+  assert.equal(view0.accounts[2].status_code, 'pending');
   for (const a of view0.accounts) {
     const keys = Object.keys(a);
-    assert.ok(!keys.some((k) => /cookie|token|secret/i.test(k)), `不应暴露凭据字段：${keys.join(',')}`);
+    assert.ok(!keys.some((k) => /cookie|secret/i.test(k)), `不应暴露凭据原值：${keys.join(',')}`);
+    assert.equal(a.token, null);
+    assert.ok(!JSON.stringify(a).includes('sessionid=secret'));
   }
 
   // bind 后状态可用；runNow 走既有 checkinScheduler.runCycle，不新建调度器

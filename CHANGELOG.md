@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2027-01-01
+
+- **签到中心统一架构：Qoder / 豆包 / WorkBuddy 共用同一套 UI 描述契约（schema v1）**：`src/checkin/contract.mjs` 新增 `normalizeCheckinUi()` 并在 `normalizeCheckinProvider()` 强制执行；UI 描述固定包含 `schema_version / brand / icon / account_label / account_description / account_empty_text / login_title / login_help / manual_title / logs_description / regions / form_fields / detail_sections / reward_unit / status_meta / capabilities`，且 `ui.capabilities` 必须与服务能力声明一致。`/api/admin/checkin` 元数据带出 `ui`，前端签到页签与页面不再按平台名写死品牌/文案/能力。
+- **新增共享标准状态视图构建器**：新增 `src/checkin/status-view.mjs`（`buildCheckinStatusView / standardizeCheckinAccount / standardizeCheckinResult / computeCheckinStats`），三提供方统一产出 `schema_version=1` 状态视图：顶层 `title/short_title/brand/description/icon/now/schedule/capabilities/ui/stats/accounts/results/last_manual/last_scheduled`，账号统一 `region/region_name/channel/source_name/credential/status_code/status_label/status_tone/status_message/last_attempt/next_attempt_at/last_reward/streak_days/balance/quota_text/total_success/consecutive_failures/facts/activity/balance_detail/token/actions/state`，结果统一 `account/status_code/status_label/status_tone/message/reward/reward_unit/balance/at/refreshed`，统计口径由账号自动计算。`validateCheckinStatusView()` 校验上述字段与 `stats` 一致性，hub 返回前仍强校验。
+- **三提供方后端对齐**：Qoder 新增 `QODER_CHECKIN_UI/CAPABILITIES/STATUS_META`，状态视图由 10:00 调度/令牌/账号详情统一构建，补齐 `last_manual`/`last_scheduled`（通过 `onScheduled` 回调记录自动轮次）与 `last_reward`；WorkBuddy 新增 `WORKBUDDY_CHECKIN_UI/CAPABILITIES/STATUS_META`，`statusView()` 收敛到共享构建器并保留活动/余额资源包/令牌详情及扩展字段；豆包新增 `DOUBAO_CHECKIN_UI/CAPABILITIES/STATUS_META`，账号池签到快照改为标准账号/结果字段（保留脱敏摘要、冷却/失败/停用语义），修复 `runNow` 全量结果重复 push 的旧 bug，并把网关调度器 `lastCycle` 暴露为 `last_scheduled`。
+- **前端完全收敛为通用视图 + 通用控制器**：`pages/qoder.js`、`pages/doubao-checkin.js` 与 `pages/workbuddy.js` 一样改为 `createCheckinProviderController()` 薄配置；`components/qoder/qoder-view.js`、`components/checkin/doubao-view.js`、`components/workbuddy/workbuddy-view.js` 均只调用 `renderCheckinProviderPage()`；删除 Qoder/豆包两套自定义统计卡/表格/结果渲染。通用视图补齐 quota/连败/累计展示、结果奖励单位、`running` 提示、账号 `data-run-id`（兼容豆包 `acc_*` 账号 id 与名称不同）以及按 `ui.detail_sections` 渲染的通用令牌详情块；`provider-contract.js` 新增 `normalizeCheckinUi()` 与能力声明必填校验；`pages/checkin.js` 将后端元数据的 `title/short_title/description/icon/capabilities/schedule/ui` 合并到页签提供方，Qoder 账号/登录弹窗统一提交 `region` 并支持 `initialRegion/initialName`。
+- **测试/文档**：新增 `test/cloud-checkin-unified.test.mjs`（三提供方 UI schema 字段集合/能力/调度一致、通用页面结构与能力驱动按钮、薄适配层检查、前后端 UI 契约一致性）；更新 `cloud-qoder-ui`、`cloud-checkin-hub`、`cloud-checkin-schedule` 到统一 schema；`npm test` 437/437、`npm run build:admin`、`npm run check:legacy`、`npm run smoke:admin`（88/88）全通过。更新 `docs/checkin-providers.md`、`docs/admin-api.md`、`docs/admin-ui-architecture.md`、`README.md`。
+- **版本**：`0.18.2` → `0.19.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.18.2] - 2027-01-01
 
 - **移动端签到卡片徽标收口**：`styles/checkin-provider.css` 让 ≤760px 卡片表格里的状态徽标按内容宽度展示，不再被 grid 拉成整行绿条（桌面布局不变）。

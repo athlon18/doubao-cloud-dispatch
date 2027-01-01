@@ -27,12 +27,13 @@ export function createCheckinProviderController({
       if (!btn || btn.disabled) return;
       const action = btn.getAttribute(actionAttr);
       const name = btn.getAttribute('data-name') || '';
+      const runId = btn.getAttribute('data-run-id') || name;
       if (action === 'run-all' || action === 'run') {
         const oldHtml = btn.innerHTML;
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner"></span> 提交中';
         try {
-          const body = action === 'run-all' ? {} : { account: name };
+          const body = action === 'run-all' ? {} : { account: runId };
           const res = await api(`${base}/run`, { method: 'POST', body });
           toast(res.message || '已触发签到');
           await reload();

@@ -33,6 +33,7 @@ export function createCheckinScheduler({
   let startupTimer = null;
   let intervalTimer = null;
   let running = false;
+  let lastCycle = null;
   const lastLogKey = new Map();
 
   function maybeLogTransition(accountId, result) {
@@ -71,6 +72,9 @@ export function createCheckinScheduler({
           const gap = accountGapMs + Math.floor(Math.max(0, jitterMs) * 0.1 * random());
           await sleepFn(gap);
         }
+      }
+      if (trigger !== 'manual') {
+        lastCycle = { at: new Date(now()).toISOString(), trigger, count: results.length, results: results.map((r) => ({ ...r })) };
       }
       return { trigger, results };
     } finally {
@@ -112,6 +116,7 @@ export function createCheckinScheduler({
     runCycle,
     get started() { return started; },
     get running() { return running; },
+    get lastCycle() { return lastCycle; },
   };
 }
 

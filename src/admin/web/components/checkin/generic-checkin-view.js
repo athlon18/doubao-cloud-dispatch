@@ -60,23 +60,44 @@ function renderBalanceDetails(balance) {
   return `<div class="checkin-detail-block"><h4>余额与资源包${balance.count != null ? `（${esc(balance.count)}）` : ''}</h4>${head}${list}</div>`;
 }
 
-function accountDetails(a) {
-  const activity = renderActivityDetails(a.activity);
-  const balance = renderBalanceDetails(a.balance_detail);
-  const facts = renderFactChips(a.facts || []);
-  if (!activity && !balance && !facts) return '';
+function renderTokenDetails(token) {
+  if (!token || typeof token !== 'object') return '';
+  const rows = [
+    token.domain ? ['域名', token.domain] : null,
+    token.token_type ? ['令牌类型', token.token_type] : null,
+    token.access_expires_at ? ['访问令牌到期', token.access_expires_at] : null,
+    token.refresh_expires_at ? ['刷新令牌到期', token.refresh_expires_at] : null,
+    token.last_refresh_at ? ['最近刷新', token.last_refresh_at] : null,
+    token.expires_at ? ['有效期至', token.expires_at] : null,
+    token.token_expired === true ? ['访问令牌', '已过期'] : (token.token_expired === false ? ['访问令牌', '有效'] : null),
+    token.refreshable === true ? ['令牌续期', '支持刷新'] : (token.refreshable === false ? ['令牌续期', '不可刷新'] : null),
+  ].filter(Boolean);
+  if (!rows.length) return '';
+  return `<div class="checkin-detail-block"><h4>令牌信息</h4><div class="checkin-fact-grid">${rows.map(([k, v]) => `<div class="checkin-fact"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}</div></div>`;
+}
+
+function accountDetails(a, ui = {}) {
+  const sections = Array.isArray(ui.detail_sections) && ui.detail_sections.length
+    ? ui.detail_sections
+    : ['facts', 'activity', 'balance', 'token'];
+  const facts = sections.includes('facts') ? renderFactChips(a.facts || []) : '';
+  const activity = sections.includes('activity') ? renderActivityDetails(a.activity) : '';
+  const balance = sections.includes('balance') ? renderBalanceDetails(a.balance_detail) : '';
+  const token = sections.includes('token') ? renderTokenDetails(a.token) : '';
+  if (!activity && !balance && !facts && !token) return '';
   const summaryBits = [
     a.activity?.activity_name ? `活动：${a.activity.activity_name}` : '',
     a.balance_detail ? `余额 ${a.balance_detail.remaining ?? 0}${a.balance_detail.total ? `/${a.balance_detail.total}` : ''}` : '',
-    a.facts?.length ? `${a.facts.length} 项账号信息` : '',
+    token ? '令牌信息' : '',
+    (a.facts?.length && sections.includes('facts')) ? `${a.facts.length} 项账号信息` : '',
   ].filter(Boolean).join(' · ');
   return `<details class="checkin-account-details" data-checkin-details="${esc(a.id)}">
     <summary>展开详情：${esc(summaryBits || '账号信息')}</summary>
-    <div class="checkin-detail-body">${facts}${activity}${balance}</div>
+    <div class="checkin-detail-body">${facts}${activity}${balance}${token}</div>
   </details>`;
 }
 
-export function renderProviderAccountRows(accounts = [], prefix = 'checkin', capabilities = {}) {
+export function renderProviderAccountRows(accounts = [], prefix = 'checkin', capabilities = {}, ui = {}) {
   return accounts.map((a) => {
     const st = a.state || {};
     const today = a.disabled
@@ -96,13 +117,14 @@ export function renderProviderAccountRows(accounts = [], prefix = 'checkin', cap
       ? `<div class="checkin-reward">${rewardNum > 0 ? `+${esc(rewardNum)}` : '0'}${a.reward_unit ? ` ${esc(a.reward_unit)}` : ''}</div>`
       : '<span class="muted">—</span>';
     const meta = [
+      a.quota_text ? esc(a.quota_text) : '',
       a.streak_days != null && Number(a.streak_days) > 0 ? `连续 ${esc(a.streak_days)} 天` : '',
       a.balance != null ? `余额 ${esc(a.balance)}` : '',
     ].filter(Boolean).join(' · ');
     const success = Number(a.total_success || st.total_success || 0);
     const failures = Number(a.consecutive_failures || st.consecutive_failures || 0);
     const actions = [];
-    if (capabilities.run_account !== false) actions.push(`<button class="btn sm" type="button" data-${prefix}-action="run" data-name="${esc(a.name)}">签到</button>`);
+    if (capabilities.run_account !== false) actions.push(`<button class="btn sm" type="button" data-${prefix}-action="run" data-name="${esc(a.name)}" data-run-id="${esc(a.id || a.name)}">签到</button>`);
     if (capabilities.oauth_login && a.status_code === 'NEEDS_LOGIN') actions.push(`<button class="btn sm" type="button" data-${prefix}-action="login" data-region="${esc(a.region || '')}" data-name="${esc(a.name)}">重新登录</button>`);
     if (capabilities.toggle) actions.push(`<button class="btn sm" type="button" data-${prefix}-action="toggle" data-name="${esc(a.name)}" data-disabled="${a.disabled ? '0' : '1'}">${a.disabled ? '启用' : '停用'}</button>`);
     if (capabilities.rename) actions.push(`<button class="btn sm" type="button" data-${prefix}-action="rename" data-name="${esc(a.name)}">改名</button>`);
@@ -117,7 +139,7 @@ export function renderProviderAccountRows(accounts = [], prefix = 'checkin', cap
       <td class="nowrap" data-label="积分 / 余额">${reward}<div class="checkin-detail muted">${esc(meta || '—')}</div><div class="checkin-detail muted">累计 ${success} 次${failures > 0 ? ` · 连败 ${failures}` : ''}</div></td>
       <td data-label="操作"><div class="checkin-actions">${actions.join('')}</div></td>
     </tr>
-    ${accountDetails(a) ? `<tr class="checkin-detail-row" data-${prefix}-details-row="${esc(a.name)}"><td colspan="${colspan}">${accountDetails(a)}</td></tr>` : ''}`;
+    ${accountDetails(a, ui) ? `<tr class="checkin-detail-row" data-${prefix}-details-row="${esc(a.name)}"><td colspan="${colspan}">${accountDetails(a, ui)}</td></tr>` : ''}`;
   }).join('');
 }
 
@@ -125,7 +147,7 @@ export function renderProviderResultRows(results = []) {
   return results.map((r) => `<tr>
     <td data-label="账号"><b>${esc(r.account || r.label || '-')}</b><div class="checkin-detail">${esc(r.region_name || r.region || '')}</div></td>
     <td data-label="状态">${badgeFor(r)}</td>
-    <td data-label="详情"><span>${esc(r.message || r.error || '-')}${Number(r.credit || r.reward_amount || 0) > 0 ? ` <strong class="checkin-reward">+${esc(r.credit || r.reward_amount)} 积分</strong>` : ''}${r.balance != null ? `<div class="checkin-detail">余额 ${esc(r.balance)}</div>` : ''}${r.refreshed ? '<div class="checkin-detail">已自动续期令牌</div>' : ''}</span></td>
+    <td data-label="详情"><span>${esc(r.message || r.error || '-')}${Number(r.reward ?? r.credit ?? r.reward_amount ?? 0) > 0 ? ` <strong class="checkin-reward">+${esc(r.reward ?? r.credit ?? r.reward_amount)} ${esc(r.reward_unit || '积分')}</strong>` : ''}${r.balance != null ? `<div class="checkin-detail">余额 ${esc(r.balance)}</div>` : ''}${r.refreshed ? '<div class="checkin-detail">已自动续期令牌</div>' : ''}</span></td>
     <td class="mono muted nowrap" data-label="时间">${esc(r.at || '-')}</td>
   </tr>`).join('');
 }
@@ -142,7 +164,7 @@ export function renderCheckinProviderPage({ status = {}, logs = [], prefix = 'ch
   const accountsBody = s.accounts.length
     ? Table({
       columns: ['账号', '区域', '凭证', '今日状态', '最近结果', '积分 / 余额', '操作'],
-      rows: renderProviderAccountRows(s.accounts, prefix, caps),
+      rows: renderProviderAccountRows(s.accounts, prefix, caps, ui),
       className: `${prefix}-accounts-table checkin-accounts-table`,
     })
     : EmptyState({ text: ui.account_empty_text || `还没有 ${pageLabel || model.brand || '可用'} 账号。` });
@@ -180,7 +202,7 @@ export function renderCheckinProviderPage({ status = {}, logs = [], prefix = 'ch
       </div>
       <div class="card stat-card">
         <div class="stat-top"><span class="label">调度计划</span><span class="stat-icon slate">${icon('clock')}</span></div>
-        <div><div class="value text mono">${esc(runAt)}</div><div class="hint">每日 ${esc(runAt)} · ${esc(resetAt)} 换日 · ${esc(status.timezone || schedule.timezone || 'Asia/Shanghai')} · ${esc(driverText)} · ${running ? '正在执行' : '空闲'}${status.now ? ` · 现在 ${esc(status.now)}` : ''}</div></div>
+        <div><div class="value text mono">${esc(runAt)}</div><div class="hint">每日 ${esc(runAt)} · ${esc(resetAt)} 换日 · ${esc(status.timezone || schedule.timezone || 'Asia/Shanghai')} · ${esc(driverText)} · ${running ? '正在执行' : '空闲'}${status.now ? ` · 现在 ${esc(status.now)}` : ''}${schedule.cron ? ` · cron ${esc(schedule.cron)}` : ''}${schedule.note ? `<br>${esc(schedule.note)}` : ''}</div></div>
       </div>
       <div class="card stat-card">
         <div class="stat-top"><span class="label">最近执行</span><span class="stat-icon slate">${icon('status')}</span></div>

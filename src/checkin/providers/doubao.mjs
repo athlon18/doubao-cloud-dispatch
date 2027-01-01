@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { localDayKey } from '../scheduler.mjs';
+import { buildCheckinStatusView, formatCheckinLocalDateTime } from '../status-view.mjs';
 
 export const DOUBAO_CHECKIN_SCHEDULE = Object.freeze({
   timezone: 'Asia/Shanghai',
@@ -14,6 +15,44 @@ export const DOUBAO_CHECKIN_SCHEDULE = Object.freeze({
   jitter_seconds: 20,
   account_gap_seconds: 3,
   note: '北京时间 00:00 换日，00:05 后后台调度检查；已签/无活动当天不重复请求',
+});
+
+export const DOUBAO_CHECKIN_CAPABILITIES = Object.freeze({
+  accounts: true, manual_token: false, oauth_login: false, run: true, run_account: true,
+  dry_run: false, logs: true, toggle: false, rename: false, delete: false, copy_logs: false,
+});
+
+export const DOUBAO_CHECKIN_STATUS_META = Object.freeze({
+  signed: Object.freeze({ label: '今日已签', tone: 'ok' }),
+  already: Object.freeze({ label: '今日已签', tone: 'ok' }),
+  claim_capped: Object.freeze({ label: '今日已签', tone: 'ok' }),
+  no_activity: Object.freeze({ label: '无活动', tone: '' }),
+  unavailable: Object.freeze({ label: '暂不可领', tone: '' }),
+  pending: Object.freeze({ label: '待签到', tone: 'warn' }),
+  unknown: Object.freeze({ label: '待确认', tone: 'warn' }),
+  failed: Object.freeze({ label: '失败', tone: 'danger' }),
+  claim_rejected: Object.freeze({ label: '领取被拒', tone: 'danger' }),
+  paused: Object.freeze({ label: '已暂停', tone: 'warn' }),
+  auth_invalid: Object.freeze({ label: '登录失效', tone: 'danger' }),
+});
+
+// 通用签到中心界面描述：与 Qoder / WorkBuddy 使用同一套 schema，前端只按本描述渲染。
+export const DOUBAO_CHECKIN_UI = Object.freeze({
+  schema_version: 1,
+  brand: '豆包',
+  icon: 'doubao',
+  account_label: '豆包账号',
+  account_description: '豆包账号池每日签到状态总览与手动触发（复用账号池既有签到调度；停用账号仍参与后台签到，此页只展示脱敏摘要）。',
+  account_empty_text: '还没有豆包账号。请先在「账号池」添加或扫码登录豆包账号，签到状态会自动汇总到这里。',
+  login_title: '豆包签到仅支持账号池账号',
+  login_help: '豆包签到直接复用账号池账号，不支持在本页单独登录或添加令牌；请先到账号池维护账号。',
+  manual_title: '豆包签到仅支持账号池账号',
+  logs_description: '最近 150 行豆包后台签到日志。',
+  regions: Object.freeze([Object.freeze({ id: 'doubao', name: '豆包账号池' })]),
+  form_fields: Object.freeze([]),
+  detail_sections: Object.freeze(['facts']),
+  reward_unit: '积分',
+  status_meta: DOUBAO_CHECKIN_STATUS_META,
 });
 
 function asObject(value) {
@@ -35,33 +74,39 @@ function summarizeAccount(account, snapshot) {
   }
   const todayDone = ['signed', 'already', 'claim_capped'].includes(state) || checkin?.checkedInToday === true;
   const failed = ['failed', 'claim_rejected', 'paused'].includes(state) || (state === 'unknown' && !todayDone);
-  const LABEL = {
-    signed: ['今日已签', 'ok'], already: ['今日已签', 'ok'], claim_capped: ['今日已签', 'ok'],
-    no_activity: ['无活动', ''], unavailable: ['暂不可领', ''], pending: ['待签到', 'warn'],
-    unknown: ['待确认', 'warn'], failed: ['失败', 'danger'], claim_rejected: ['领取被拒', 'danger'],
-    paused: ['已暂停', 'warn'], auth_invalid: ['登录失效', 'danger'],
-  };
   const id = String(account.id || '');
   const label = String(account.label || account.nickname || account.id || '');
   const nickname = String(account.nickname || '');
   const message = String(auto?.error || value.checkinPausedReason || auto?.reason || '').replace(/\s+/g, ' ').slice(0, 160);
   const lastAttempt = auto?.at || value.checkinFetchedAt || snap.savedAt || '';
-  const [statusLabel, statusTone] = LABEL[state] || [state || '待签到', ''];
+  const profile = String(account.profile || '');
+  const surface = String(account.surface || account.identity?.surface || '');
+  const nextAttempt = String(auto?.nextAttemptAt || value.checkinNextAttemptAt || '');
+  const credentials = [profile, surface].filter(Boolean).join(' · ');
   return {
     id,
     name: label,
     label,
     nickname,
+    region: 'doubao',
+    region_name: '豆包账号池',
+    channel: '账号池',
+    source: 'doubao_pool',
+    source_name: '豆包账号池',
+    credential: credentials || '池内账号',
     enabled: account.enabled !== false,
     disabled: account.enabled === false,
     primary: account.primary === true,
-    profile: String(account.profile || ''),
-    surface: String(account.surface || account.identity?.surface || ''),
+    profile,
+    surface,
     today_done: todayDone,
-    state: state || 'pending',
     status_code: state || 'pending',
-    status_label: todayDone ? '今日已签' : statusLabel,
-    status_tone: todayDone ? 'ok' : statusTone,
+    state: {
+      status: state || 'pending',
+      auto_state: state || 'pending',
+      error: message,
+      next_attempt_at: nextAttempt,
+    },
     status_message: message,
     message,
     reward_amount: checkin?.rewardAmount ?? auto?.rewardAmount ?? null,
@@ -69,43 +114,42 @@ function summarizeAccount(account, snapshot) {
     continuous_days: checkin?.continuousDays ?? null,
     streak_days: checkin?.continuousDays ?? null,
     balance: null,
-    total_success: 0,
-    consecutive_failures: 0,
+    quota_text: '',
+    total_success: Number(account.totalSuccess || value.checkinTotalSuccess || 0) || 0,
+    consecutive_failures: Number(account.consecutiveFailures || auto?.consecutiveFailures || 0) || 0,
     facts: [
       nickname && nickname !== label ? { label: '昵称', value: nickname } : null,
-      account.profile ? { label: '档案', value: account.profile } : null,
-      account.surface || account.identity?.surface ? { label: '端', value: account.surface || account.identity?.surface } : null,
+      profile ? { label: '档案', value: profile } : null,
+      surface ? { label: '端', value: surface } : null,
+      nextAttempt ? { label: '下次检查', value: nextAttempt } : null,
     ].filter(Boolean),
     activity: null,
     balance_detail: null,
+    token: null,
     actions: ['run'],
     last_attempt: lastAttempt,
-    next_attempt_at: auto?.nextAttemptAt || value.checkinNextAttemptAt || '',
+    next_attempt_at: nextAttempt,
     failed,
   };
 }
 
-function summarizeStats(accounts) {
-  return {
-    total: accounts.length,
-    enabled: accounts.filter((a) => a.enabled).length,
-    signed: accounts.filter((a) => a.today_done).length,
-    pending: accounts.filter((a) => !a.today_done && ['pending', 'unknown'].includes(a.state)).length,
-    failed: accounts.filter((a) => a.failed).length,
-    no_activity: accounts.filter((a) => a.state === 'no_activity').length,
-    unavailable: accounts.filter((a) => a.state === 'unavailable').length,
-    auth_invalid: accounts.filter((a) => a.state === 'auth_invalid').length,
-  };
-}
-
-function sanitizeRunResult(result) {
+function sanitizeRunResult(result, nowMs = Date.now()) {
   const r = asObject(result) || {};
+  const state = String(r.state || r.status || (r.ok === true ? 'signed' : 'failed')).slice(0, 40);
+  const reward = Number(r.rewardAmount ?? r.reward_amount ?? r.reward ?? r.credit ?? r.credits ?? r.checkin?.rewardAmount ?? 0);
   return {
+    account: String(r.label || r.accountName || r.account || r.accountId || r.account_id || r.id || ''),
     account_id: String(r.accountId || r.account_id || r.id || ''),
-    ok: r.ok === true,
-    state: String(r.state || '').slice(0, 40),
+    ok: r.ok === true || ['signed', 'already', 'claim_capped'].includes(state),
+    state,
+    status: state,
+    message: String(r.message || r.error || r.reason || '').replace(/\s+/g, ' ').slice(0, 160),
     error: String(r.error || r.reason || '').replace(/\s+/g, ' ').slice(0, 160),
-    next_attempt_at: String(r.nextAttemptAt || ''),
+    reward: Number.isFinite(reward) ? reward : 0,
+    reward_amount: Number.isFinite(reward) ? reward : 0,
+    balance: r.balance ?? null,
+    next_attempt_at: String(r.nextAttemptAt || r.next_attempt_at || ''),
+    at: String(r.at || new Date(nowMs).toISOString()),
   };
 }
 
@@ -133,25 +177,41 @@ export function createDoubaoCheckinService({ configDir = '', logger = console, s
       try { snapshots = bound.store?.getAllAccountOverviewSnapshots?.() || {}; } catch (err) { logger?.warn?.(`[checkin:doubao] load overview failed: ${err?.message || err}`); }
       const ms = now();
       const items = accounts.map((account) => summarizeAccount(account, snapshots[account.id]));
-      return {
+      const lastScheduled = bound.checkinScheduler?.lastCycle && bound.checkinScheduler.lastCycle.trigger !== 'manual'
+        ? bound.checkinScheduler.lastCycle
+        : null;
+      const lastManualResults = Array.isArray(lastManual?.results) ? lastManual.results : [];
+      return buildCheckinStatusView({
         provider: 'doubao',
         title: '豆包签到',
-        ok: true,
+        short_title: '豆包',
+        brand: '豆包',
+        description: '豆包账号池每日签到状态总览与手动触发（复用既有账号池签到调度）',
+        icon: 'doubao',
+        capabilities: DOUBAO_CHECKIN_CAPABILITIES,
+        ui: DOUBAO_CHECKIN_UI,
         today: localDayKey(ms, DOUBAO_CHECKIN_SCHEDULE.timezone),
+        now: formatCheckinLocalDateTime(ms, DOUBAO_CHECKIN_SCHEDULE.timezone),
         timezone: DOUBAO_CHECKIN_SCHEDULE.timezone,
         schedule: DOUBAO_CHECKIN_SCHEDULE,
         running: service.isRunning(),
+        accounts: items,
+        results: lastManualResults,
+        last_manual: lastManual,
+        last_scheduled: lastScheduled,
+        stats: {
+          signed: items.filter((a) => a.today_done).length,
+          no_activity: items.filter((a) => a.state === 'no_activity').length,
+          unavailable: items.filter((a) => a.state === 'unavailable').length,
+          auth_invalid: items.filter((a) => a.state === 'auth_invalid').length,
+        },
         scheduler: {
           driver: 'gateway',
           started: bound.checkinScheduler?.started === true,
           available: Boolean(bound.checkinScheduler && bound.quotaOverview),
         },
-        stats: summarizeStats(items),
-        accounts: items,
-        last_manual: lastManual,
-        results: Array.isArray(lastManual?.results) ? lastManual.results : [],
         updated_at: new Date(ms).toISOString(),
-      };
+      });
     },
     accounts() {
       return service.statusView().accounts;
@@ -179,7 +239,7 @@ export function createDoubaoCheckinService({ configDir = '', logger = console, s
           throw err;
         }
         const raw = await bound.quotaOverview.syncCheckin(account, { force: force !== false, allowClaim: true, nowMs: now() });
-        const item = sanitizeRunResult({ ...raw, accountId: account.id });
+        const item = sanitizeRunResult({ ...raw, accountId: account.id }, now());
         lastManual = { at: new Date(now()).toISOString(), count: 1, results: [{ ...item, label: account.label || account.id }] };
         return { ok: item.ok, running: false, account_id: account.id, result: item, results: lastManual.results };
       }
@@ -205,8 +265,9 @@ export function createDoubaoCheckinService({ configDir = '', logger = console, s
           }
           const labelById = new Map((bound.store.listAccounts?.() || []).map((a) => [a.id, a.label || a.id]));
           const results = rawResults.map((r) => {
-            const item = sanitizeRunResult(r);
-            return { ...item, label: labelById.get(item.account_id) || item.account_id };
+            const item = sanitizeRunResult(r, now());
+            const label = labelById.get(item.account_id) || item.account_id;
+            return { ...item, account: label, label };
           });
           lastManual = { at: new Date(now()).toISOString(), count: results.length, results };
           return lastManual;
@@ -286,11 +347,9 @@ export const doubaoCheckinProvider = {
   title: '豆包签到',
   short_title: '豆包',
   description: '豆包账号池每日签到状态总览与手动触发（复用既有账号池签到调度）',
-  icon: 'checkin',
-  capabilities: {
-    accounts: true, manual_token: false, oauth_login: false, run: true, run_account: true,
-    dry_run: false, logs: true, toggle: false, rename: false, delete: false, copy_logs: false,
-  },
+  icon: 'doubao',
+  capabilities: DOUBAO_CHECKIN_CAPABILITIES,
+  ui: DOUBAO_CHECKIN_UI,
   schedule: DOUBAO_CHECKIN_SCHEDULE,
   createService(ctx = {}) {
     return createDoubaoCheckinService({

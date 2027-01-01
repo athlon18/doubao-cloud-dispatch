@@ -132,3 +132,45 @@ export function regionInfo(value) {
 export function productForRegion(value) {
   return WORKBUDDY_PRODUCTS[normalizeRegion(value)];
 }
+
+export const WORKBUDDY_CHECKIN_CAPABILITIES = Object.freeze({
+  accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
+  dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
+});
+
+export const WORKBUDDY_CHECKIN_STATUS_META = Object.freeze({
+  CLAIMED: Object.freeze({ label: '已领取', tone: 'ok' }),
+  ALREADY_CLAIMED: Object.freeze({ label: '今日已签', tone: 'ok' }),
+  NO_ACTIVITY: Object.freeze({ label: '无活动', tone: 'warn' }),
+  NEEDS_LOGIN: Object.freeze({ label: '需重新登录', tone: 'danger' }),
+  FAILED: Object.freeze({ label: '失败', tone: 'danger' }),
+  DRY_RUN: Object.freeze({ label: '预演', tone: '' }),
+});
+
+const WORKBUDDY_CHECKIN_REGIONS = Object.freeze(Object.values(WORKBUDDY_PRODUCTS).map((p) => Object.freeze({
+  id: p.region,
+  name: `${p.name}（${p.apiDomain}）`,
+  endpoint: p.endpoint,
+  platform: p.platform,
+  app_version: p.appVersion,
+  cli_version: p.cliVersion,
+})));
+
+// 通用签到中心界面描述：与 Qoder / 豆包使用同一套 schema，前端只按本描述渲染。
+export const WORKBUDDY_CHECKIN_UI = Object.freeze({
+  schema_version: 1,
+  brand: 'WorkBuddy',
+  icon: 'workbuddy',
+  account_label: 'WorkBuddy 账号',
+  account_description: '腾讯 WorkBuddy 每日签到（国内版 www.workbuddy.cn / 国际版 www.workbuddy.ai）：每日 00:05 自动领取；凭证只保存在服务端 workbuddy/accounts.json（0600），页面仅显示脱敏值。',
+  account_empty_text: '还没有 WorkBuddy 账号。点击右上角「网页登录添加」授权，或「手动添加令牌」粘贴访问令牌开始。',
+  login_title: '网页登录添加 WorkBuddy 账号',
+  login_help: '用浏览器打开授权链接或用 WorkBuddy App 扫码；登录页显示 WorkBuddy 官方品牌。授权完成后会自动读取账号信息、企业与令牌有效期并保存。',
+  manual_title: '手动添加 WorkBuddy 令牌',
+  logs_description: '最近 150 行 WorkBuddy 签到日志，访问令牌与刷新令牌已自动脱敏。',
+  regions: WORKBUDDY_CHECKIN_REGIONS,
+  form_fields: Object.freeze(['name', 'region', 'access_token', 'refresh_token', 'user_id', 'enterprise_id']),
+  detail_sections: Object.freeze(['activity', 'balance', 'token', 'facts']),
+  reward_unit: '积分',
+  status_meta: WORKBUDDY_CHECKIN_STATUS_META,
+});
