@@ -10,6 +10,7 @@ import {
 import { WorkBuddyLoginManager } from './login.mjs';
 import { executeWorkBuddyAccount } from './runner.mjs';
 import { localDateKey, localDateTimeString } from './time.mjs';
+import { WORKBUDDY_APP_VERSION, WORKBUDDY_CLI_VERSION, WORKBUDDY_ENDPOINTS } from './constants.mjs';
 
 export function createWorkBuddyService({
   configDir, fetchImpl = globalThis.fetch, logger = console, now = Date.now,
@@ -50,8 +51,109 @@ export function createWorkBuddyService({
       credit: Number(res.credit || 0),
       streak_days: res.streak_days ?? null,
       balance: res.balance ?? null,
+      balance_detail: res.balance_detail || null,
+      activity: res.activity || null,
+      refreshed: res.refreshed === true,
       today_checked_in: res.today_checked_in === true,
       at: res.at || '',
+    };
+  }
+
+  function tokenSummary(view, nowMs) {
+    const expiresAt = view.access_expires_at || '';
+    const exp = Date.parse(expiresAt);
+    if (!expiresAt) return view.refreshable ? '未标注有效期 · 可自动续期' : '未标注有效期';
+    if (Number.isFinite(exp) && exp <= nowMs) {
+      return view.refreshable ? '访问令牌已过期 · 可自动续期' : '访问令牌已过期 · 需重新登录';
+    }
+    return `有效至 ${expiresAt.replace('T', ' ').replace(/\.\d+Z$|Z$/, ' UTC')}`;
+  }
+
+  function canonicalAccount(view, st, nowMs) {
+    const pub = publicAccountState(st);
+    const activity = pub.last_activity || null;
+    const balanceDetail = pub.last_balance_detail || null;
+    const statusCode = pub.last_status || '';
+    const todayDone = st.last_success_date === todayKeyOf(nowMs);
+    let statusLabel = statusCode || '未执行';
+    let statusTone = '';
+    if (todayDone) { statusLabel = statusCode === 'CLAIMED' ? '已领取' : '今日已签'; statusTone = 'ok'; }
+    else if (statusCode === 'CLAIMED' || statusCode === 'ALREADY_CLAIMED') { statusLabel = '今日已签'; statusTone = 'ok'; }
+    else if (statusCode === 'NEEDS_LOGIN') { statusLabel = '需重新登录'; statusTone = 'danger'; }
+    else if (statusCode === 'FAILED') { statusLabel = '失败'; statusTone = 'danger'; }
+    else if (statusCode === 'NO_ACTIVITY') { statusLabel = '无活动'; statusTone = 'warn'; }
+    else if (statusCode === 'DRY_RUN') { statusLabel = '预演'; statusTone = ''; }
+    else if (!statusCode) { statusLabel = view.disabled ? '已停用' : '待签到'; statusTone = view.disabled ? '' : 'warn'; }
+    const facts = [
+      { label: '账号类型', value: view.account_type_name || '未标注' },
+      view.user_id ? { label: 'UID', value: view.user_id } : null,
+      view.enterprise_name || view.enterprise_id ? { label: '企业', value: view.enterprise_name || view.enterprise_id } : null,
+      view.phone_masked ? { label: '手机号', value: view.phone_masked } : null,
+      { label: '域名', value: view.domain || '-' },
+      { label: '令牌', value: tokenSummary(view, nowMs) },
+      { label: '刷新令牌', value: view.refreshable ? `可续期${view.refresh_expires_at ? `（至 ${view.refresh_expires_at.slice(0, 10)}）` : ''}` : '不可用' },
+    ].filter(Boolean);
+    return {
+      id: view.name,
+      name: view.name,
+      nickname: view.nickname,
+      region: view.region,
+      region_name: view.region_name,
+      channel: view.source_name,
+      credential: view.credential,
+      disabled: view.disabled,
+      enabled: !view.disabled,
+      today_done: todayDone,
+      status_code: statusCode,
+      status_label: statusLabel,
+      status_tone: statusTone,
+      status_message: pub.last_message || '',
+      last_attempt: pub.last_attempt || '',
+      last_reward: pub.last_reward ?? null,
+      streak_days: pub.streak_days ?? null,
+      balance: pub.last_balance ?? null,
+      total_success: pub.total_success,
+      consecutive_failures: pub.consecutive_failures,
+      facts,
+      activity,
+      balance_detail: balanceDetail,
+      token: {
+        domain: view.domain,
+        token_type: view.token_type,
+        access_expires_at: view.access_expires_at,
+        refresh_expires_at: view.refresh_expires_at,
+        last_refresh_at: view.last_refresh_at,
+        token_expired: view.token_expired,
+        refreshable: view.refreshable,
+      },
+      actions: ['run', ...(statusCode === 'NEEDS_LOGIN' ? ['login'] : []), 'toggle', 'rename', 'delete'],
+      ...view,
+      state: pub,
+    };
+  }
+
+  function todayKeyOf(nowMs) {
+    return localDateKey(nowMs, cfg.timezone || 'Asia/Shanghai');
+  }
+
+  function uiDescriptor() {
+    return {
+      schema_version: 1,
+      brand: 'WorkBuddy',
+      icon: 'workbuddy',
+      account_label: 'WorkBuddy 账号',
+      account_description: '腾讯 WorkBuddy 每日签到（国内版 www.workbuddy.cn / 国际版 www.workbuddy.ai）：每日 00:05 自动领取；凭证只保存在服务端 workbuddy/accounts.json（0600），页面仅显示脱敏值。',
+      account_empty_text: '还没有 WorkBuddy 账号。点击右上角「网页登录添加」授权，或「手动添加令牌」粘贴访问令牌开始。',
+      login_title: '网页登录添加 WorkBuddy 账号',
+      login_help: '用浏览器打开授权链接或用 WorkBuddy App 扫码；登录页显示 WorkBuddy 官方品牌。授权完成后会自动读取账号信息、企业与令牌有效期并保存。',
+      manual_title: '手动添加 WorkBuddy 令牌',
+      regions: loginSites(),
+      capabilities: {
+        accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
+        dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
+      },
+      form_fields: ['name', 'region', 'access_token', 'refresh_token', 'user_id', 'enterprise_id'],
+      detail_sections: ['activity', 'balance', 'token', 'facts'],
     };
   }
 
@@ -60,13 +162,15 @@ export function createWorkBuddyService({
     const timezone = cfg.timezone || 'Asia/Shanghai';
     const today = localDateKey(nowMs, timezone);
     const snap = stateStore.snapshot();
-    const accounts = registry.views().map((view) => {
+    const accounts = registry.views(nowMs).map((view) => {
       const st = snap.accounts?.[view.name] || {};
       const pub = publicAccountState(st);
+      const canonical = canonicalAccount(view, st, nowMs);
       return {
         ...view,
+        ...canonical,
         state: pub,
-        today_done: st.last_success_date === today,
+        today_done: st.last_success_date === today || canonical.today_done,
       };
     });
     const enabled = accounts.filter((a) => !a.disabled);
@@ -81,6 +185,10 @@ export function createWorkBuddyService({
       provider: 'workbuddy',
       provider_id: productForRegion('cn').providerId,
       title: 'WorkBuddy 签到',
+      brand: 'WorkBuddy',
+      client: { app_version: WORKBUDDY_APP_VERSION, cli_version: WORKBUDDY_CLI_VERSION },
+      capabilities: uiDescriptor().capabilities,
+      ui: uiDescriptor(),
       today,
       now: localDateTimeString(nowMs, timezone),
       timezone,
@@ -104,9 +212,18 @@ export function createWorkBuddyService({
       region,
       access_token: String(body.access_token || body.token || '').trim(),
       refresh_token: String(body.refresh_token || '').trim(),
+      access_expires_at: String(body.access_expires_at || body.expires_at || '').trim(),
+      refresh_expires_at: String(body.refresh_expires_at || '').trim(),
+      domain: String(body.domain || '').trim(),
+      token_type: String(body.token_type || '').trim(),
       user_id: String(body.user_id || '').trim(),
       enterprise_id: String(body.enterprise_id || '').trim(),
+      enterprise_name: String(body.enterprise_name || '').trim(),
       nickname: String(body.nickname || '').trim(),
+      account_type: String(body.account_type || '').trim(),
+      phone_masked: String(body.phone_masked || body.phone_number || '').trim(),
+      avatar_url: String(body.avatar_url || '').trim(),
+      uin: String(body.uin || '').trim(),
       source: String(body.source || 'manual') === 'import' ? 'import' : 'manual',
     };
     if (!raw.name) throw new Error('请填写账号名称');
@@ -144,10 +261,17 @@ export function createWorkBuddyService({
   }
 
   function loginSites() {
-    return [
-      { id: 'cn', name: 'WorkBuddy 国内版（copilot.tencent.com）' },
-      { id: 'intl', name: 'WorkBuddy 国际版（www.workbuddy.ai）' },
-    ];
+    return ['cn', 'intl'].map((id) => {
+      const product = productForRegion(id);
+      return {
+        id,
+        name: `${product.name}（${product.apiDomain}）`,
+        endpoint: product.endpoint,
+        platform: product.platform,
+        app_version: product.appVersion,
+        cli_version: product.cliVersion,
+      };
+    });
   }
 
   async function loginStart(body = {}) {
@@ -186,6 +310,15 @@ export function createWorkBuddyService({
         const res = await executeWorkBuddyAccount({
           account, stateStore, log: logSink, fetchImpl, nowMs,
           timezone: cfg.timezone, timeoutMs: cfg.timeout_seconds * 1000, dryRun,
+          onCredentialUpdated: (updated) => registry.updateTokens(updated.name, {
+            accessToken: updated.access_token,
+            refreshToken: updated.refresh_token,
+            expiresAt: updated.access_expires_at,
+            refreshExpiresAt: updated.refresh_expires_at,
+            domain: updated.domain,
+            tokenType: updated.token_type,
+          }, new Date(nowMs).toISOString()),
+          onAccountUpdated: (updated) => registry.updateProfile(updated.name, updated),
         });
         out.push(publicResult(res));
         if (i < targets.length - 1 && cfg.account_gap_seconds > 0) {

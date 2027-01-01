@@ -9,6 +9,10 @@ export const qoderCheckinProvider = {
   short_title: 'Qoder',
   description: '每日 Credits / QBot 活动自动领取与多账号令牌管理',
   icon: 'qoder',
+  capabilities: {
+    accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
+    dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
+  },
   env_disable: 'DCD_QODER_SCHEDULER',
   schedule: {
     timezone: 'Asia/Shanghai',

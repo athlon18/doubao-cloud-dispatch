@@ -87,21 +87,21 @@ dcd qoder status                 # 旧命令保留为 qoder 提供方别名
 
 ## 前端契约
 
-- `CHECKIN_PROVIDER_VIEWS`（`components/checkin/provider-registry.js`）：`[{ id, title, short_title, description, icon, render }]`，当前含 `qoder`、`doubao`、`workbuddy`。`render(host, { reload, isActive })` 负责把提供方页面渲染进 `host`（`[data-checkin-provider-body]`），并在需要时用 `reload()` 重绘当前提供方、用 `isActive()` 判断是否仍处于当前页签与当前提供方（定时刷新前必须判断）。
+- `CHECKIN_PROVIDER_VIEWS`（`components/checkin/provider-registry.js`）：由 `defineCheckinProvider()` 校验的 `[{ id, title, short_title, description, icon, capabilities, render }]`，当前含 `qoder`、`doubao`、`workbuddy`。`render(host, { reload, isActive, providerMeta })` 负责把提供方页面渲染进 `host`（`[data-checkin-provider-body]`），新提供方应复用通用控制器与通用视图，由标准状态视图/能力声明驱动。
 - `pages/checkin.js`：通用签到中心页面，先读 `GET /api/admin/checkin` 元数据把各提供方的 `schedule.run_at` 合并到页签，再渲染 `renderCheckinTabs()` 与内容容器；点击页签只写 `state.checkinProvider` 并 `loadTab('checkin', true)`，不感知具体平台。
 - `pages/doubao-checkin.js` + `components/checkin/doubao-view.js`：豆包签到提供方控制器与纯视图，展示账号池签到快照、调度计划（每日 `00:05`、`00:00` 换日）与手动检查按钮，不读写凭据。
-- `pages/workbuddy.js` + `components/workbuddy/`：WorkBuddy 提供方控制器、模型、纯视图与令牌/网页授权弹窗，展示 4 统计卡、账号表、最近结果与日志，支持立即/批量签到、添加令牌、网页扫码授权、启停、改名、删除与复制日志；定时刷新基于 `isActive()`。
+- `pages/workbuddy.js` + `components/workbuddy/` + `pages/workbuddy.js`：WorkBuddy 页面已是薄适配，复用通用 `renderCheckinProviderPage`/`createCheckinProviderController`（标准状态视图 + 能力声明驱动，4 统计卡、账号表、facts/活动/余额详情、最近结果与日志）；仅保留令牌/网页授权弹窗；文件内的 `workbuddy-model.js` 保留兼容摘要辅助。
 - 主导航固定为「自动签到」(`checkin`，哈希 `#/checkin`)，状态字段 `state.checkinProvider`（默认 `'qoder'`）；旧深链 `#/qoder` 自动归一到 `#/checkin`。
 - 提供方自己的样式放 `styles/<provider>.css`；共享页签样式在 `styles/checkin.css`。
 
 ## 接入新提供方清单（以 WorkBuddy 为例，已落地）
 
-WorkBuddy（0.17.0）按下面顺序接入，**核心文件零改动**（仅需在 `BUILTIN_CHECKIN_PROVIDERS` 注册一行）：
+WorkBuddy（0.18.0）按下面顺序接入，**核心文件零改动**（仅需在 `BUILTIN_CHECKIN_PROVIDERS` 注册一行）：
 
 1. **领域模块**：新建 `src/workbuddy/`，自带数据目录 `<DCD configDir>/workbuddy/`（`config.json`、`accounts.json`、`state.json`、`checkin.log` 均 `0600`），不读写 `qoder/` 与豆包账号池。
-2. **提供方描述**：`src/checkin/providers/workbuddy.mjs` 声明 `id: 'workbuddy'`、`title: 'WorkBuddy 签到'`、`icon: 'workbuddy'`、`env_disable: 'DCD_WORKBUDDY_SCHEDULER'` 与 `schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', catch_up: true, driver: 'hub', jitter_seconds: 30, account_gap_seconds: 5 }`；`createService` 返回带 `start/stop/close`、`runScheduled`、`runNow` 等服务；`admin.handle` 实现自己的 `status/results/logs/accounts/run/login/*`；`cli.run` 实现 `dcd checkin workbuddy <action>`。
+2. **提供方描述**：`src/checkin/providers/workbuddy.mjs` 声明 `id: 'workbuddy'`、`title: 'WorkBuddy 签到'`、`description`、`icon: 'workbuddy'`、`capabilities`（`accounts/manual_token/oauth_login/run/run_account/dry_run/logs/toggle/rename/delete/copy_logs`）、`env_disable: 'DCD_WORKBUDDY_SCHEDULER'` 与 `schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', catch_up: true, driver: 'hub', jitter_seconds: 30, account_gap_seconds: 5 }`；`createService` 返回带 `start/stop/close/statusView/logs/runNow` 等标准服务；`admin.handle` 实现自己的 `status/results/logs/accounts/run/login/*`；`cli.run` 实现 `dcd checkin workbuddy <action>`。
 3. **注册**：`src/checkin/hub.mjs` 的 `BUILTIN_CHECKIN_PROVIDERS` 追加 `workbuddyCheckinProvider`，`src/checkin/index.mjs` 导出 `workbuddyCheckinProvider` / `WORKBUDDY_SCHEDULE` / `WORKBUDDY_STATUS`。
-4. **前端**：`components/workbuddy/`（模型/视图/弹窗）+ `pages/workbuddy.js` + `styles/workbuddy.css`，在 `provider-registry.js` 追加条目、`core/icons.js` 添加 `workbuddy` 图标、`main.js` 引入样式；未修改 `pages/checkin.js`、`checkin-tabs.js`、`core/state.js` 导航项或 `nav-router.js`。
-5. **测试**：`test/cloud-workbuddy.test.mjs`（8 项）、`test/cloud-workbuddy-ui.test.mjs`（6 项）、`test/cloud-checkin-hub.test.mjs`（3 提供方与 WorkBuddy `/status`），`scripts/admin-ui-smoke.mjs` 补 WorkBuddy 桌面全流程与 390px 移动端检查。
+4. **前端**：`components/workbuddy/`（薄视图适配/弹窗）+ `pages/workbuddy.js`（通用控制器配置）+ `styles/workbuddy.css`，在 `provider-registry.js` 用 `defineCheckinProvider` 追加条目、`core/icons.js` 添加 `workbuddy` 图标、`main.js` 引入样式；新平台页面复用 `components/checkin/generic-checkin-view.js` 与 `pages/checkin-provider-controller.js`，未修改 `pages/checkin.js` 通用壳。
+5. **测试**：`test/cloud-workbuddy.test.mjs`（11 项）、`test/cloud-workbuddy-ui.test.mjs`（8 项）、`test/cloud-checkin-hub.test.mjs`（强契约/生命周期/通用路由）、`test/cloud-checkin-conformance.test.mjs`（内置三提供方契约符合性），`scripts/admin-ui-smoke.mjs` 补 WorkBuddy 桌面全流程（含活动/余额详情）与 390px 移动端检查。
 6. **文档与发布**：新增 [workbuddy-checkin.md](workbuddy-checkin.md)，更新本节、`checkin-scheduling.md`、`admin-api.md`、`cli.md`、`configuration.md`、README 与 `CHANGELOG.md`，同步升级 `package.json` / `package-lock.json` / `compose.yaml`，开 PR、发 Release 并部署后用真实管理员会话验证 `/api/admin/checkin` 列出三个提供方且各自 `/status` 正常。
-7. **真实协议验证**：当前 WorkBuddy 仅完成 mock 上游的自动化验收，真实账号首次接入后先 `run --dry-run` 或后台手动签到确认字段与 `today_checked_in` 语义，再开启自动调度。
+7. **真实协议验证**：协议基线已对照官方 WorkBuddy 5.14.2 与真实匿名 auth state 核对；真实账号可在部署后通过 `/status` 与 `POST /run { wait:true }` 做只读核对，确认字段与 `today_checked_in` 语义。

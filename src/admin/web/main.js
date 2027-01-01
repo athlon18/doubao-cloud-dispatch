@@ -10,6 +10,7 @@ import './styles/theme.css';
 import './styles/palette.css';
 import './styles/qoder.css';
 import './styles/checkin.css';
+import './styles/checkin-provider.css';
 import './styles/doubao.css';
 import './styles/workbuddy.css';
 

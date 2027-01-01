@@ -11,6 +11,7 @@ import {
   WorkBuddyError, workbuddyHeaders, anonWorkbuddyHeaders, fetchWorkBuddyStatus,
   fetchWorkBuddyBalance, claimWorkBuddyCheckin, decorateWorkBuddyAuthUrl,
   requestWorkBuddyAuthState, pollWorkBuddyToken, fetchWorkBuddyLoginAccount,
+  refreshWorkBuddyToken, fetchWorkBuddyAccounts,
 } from '../src/workbuddy/client.mjs';
 import {
   WorkBuddyRegistry, WorkBuddyStateStore, WorkBuddyLogSink, workbuddyPaths,
@@ -69,15 +70,22 @@ async function waitFor(fn, timeoutMs = 2000, label = 'condition') {
 
 const FIXED_NOW = Date.parse('2027-01-01T04:00:00.000Z'); // 北京时间 2027-01-01 12:00:00
 
-test('WorkBuddy 协议客户端：国内/国际版请求头隔离，状态/余额/领取错误码映射完整', async () => {
+test('WorkBuddy 协议客户端：WorkBuddy 品牌画像、国内/国际版头隔离、完整活动/余额/领取映射', async () => {
   const cn = productForRegion('cn');
   const intl = productForRegion('intl');
-  assert.equal(cn.endpoint, 'https://copilot.tencent.com');
-  assert.equal(cn.productCode, 'codebuddy');
-  assert.equal(cn.userAgent, 'CodeBuddyIDE/1.106.1');
+  assert.equal(cn.endpoint, 'https://www.workbuddy.cn');
+  assert.equal(cn.apiDomain, 'www.workbuddy.cn');
+  assert.equal(cn.platform, 'workbuddy');
+  assert.equal(cn.authId, 'workbuddy-desktop');
+  assert.equal(cn.productCode, 'workbuddy');
+  assert.equal(cn.appVersion, '5.14.2');
+  assert.equal(cn.cliVersion, '2.191.1');
+  assert.equal(cn.userAgent, 'WorkBuddy/5.14.2 WorkBuddy/5.14.2 CLI/2.191.1');
   assert.equal(intl.endpoint, 'https://www.workbuddy.ai');
+  assert.equal(intl.platform, 'workbuddy-ai');
+  assert.equal(intl.authId, 'workbuddy-desktop-ai');
   assert.equal(intl.productCode, 'workbuddy');
-  assert.equal(intl.userAgent, 'WorkBuddy/5.5.2 WorkBuddy AI/5.5.2 CLI/5.5.2');
+  assert.equal(intl.userAgent, 'WorkBuddy/5.14.2 WorkBuddy/5.14.2 CLI/2.191.1');
   assert.equal(normalizeRegion('global'), 'intl');
   assert.equal(regionInfo('unknown').id, 'cn');
 
@@ -85,40 +93,66 @@ test('WorkBuddy 协议客户端：国内/国际版请求头隔离，状态/余�
   assert.equal(h.Authorization, 'Bearer tok-abc');
   assert.equal(h.Accept, 'application/json');
   assert.equal(h['Content-Type'], 'application/json');
-  assert.equal(h['X-Domain'], 'copilot.tencent.com');
+  assert.equal(h['X-Domain'], 'www.workbuddy.cn');
   assert.equal(h['X-Product'], 'SaaS');
-  assert.equal(h['X-Product-Code'], 'codebuddy');
+  assert.equal(h['X-Product-Code'], 'workbuddy');
+  assert.equal(h['X-IDE-Type'], 'WorkBuddy');
+  assert.equal(h['X-IDE-Name'], 'WorkBuddy');
+  assert.equal(h['X-IDE-Version'], '5.14.2');
+  assert.equal(h['X-Private-Data'], 'true');
   assert.equal(h['X-User-Id'], 'u-1');
   assert.equal(h['X-Enterprise-Id'], 'e-1');
   assert.equal(h['X-Tenant-Id'], 'e-1');
-  assert.equal(h['User-Agent'], 'CodeBuddyIDE/1.106.1');
-  const h2 = workbuddyHeaders({ access_token: 'tok-xyz' }, intl);
-  assert.equal(h2['X-Domain'], 'www.workbuddy.ai');
-  assert.equal(h2['X-Product-Code'], 'workbuddy');
-  assert.equal(h2['X-User-Id'], undefined);
-  assert.equal(h2['X-Enterprise-Id'], undefined);
+  assert.equal(h['User-Agent'], 'WorkBuddy/5.14.2 WorkBuddy/5.14.2 CLI/2.191.1');
+  const hDomain = workbuddyHeaders({ access_token: 'tok-xyz', domain: 'team.workbuddy.cn' }, intl);
+  assert.equal(hDomain['X-Domain'], 'team.workbuddy.cn');
+  assert.equal(hDomain['X-Product-Code'], 'workbuddy');
+  assert.equal(hDomain['X-User-Id'], undefined);
+  assert.equal(hDomain['X-Enterprise-Id'], undefined);
   const ah = anonWorkbuddyHeaders(cn);
   assert.equal(ah['X-No-Authorization'], 'true');
   assert.equal(ah['X-No-User-Id'], 'true');
   assert.equal(ah['X-No-Enterprise-Id'], 'true');
   assert.equal(ah['X-No-Department-Info'], 'true');
+  assert.equal(ah['X-IDE-Type'], 'WorkBuddy');
 
   const cred = { access_token: 'tok-abc' };
   const statusFetch = makeFetch({
     '/v2/billing/meter/checkin-activity-status': () => jsonResponse({
       code: 0,
       data: {
-        active: true, today_checked_in: true, streak_days: 4, daily_credit: 10,
-        today_credit: 15, total_credits: 66, activity_name: '每日签到',
+        active: true, today_checked_in: true, streak_days: 4, cumulative_days: 12,
+        daily_credit: 10, today_credit: 15, total_credits: 66, activity_name: 'Buddy应用',
+        theme_name: 'Buddy加油站', season: 10, start_time: '2026-09-30 00:00:00',
+        end_time: '2027-12-31 23:59:59', bonus_credit: 2, tomorrow_credit: 100,
+        is_streak_day: true, next_streak_day: 7, streak_bonus_days: 3,
+        streak_bonus_credit: 30, week_checkin_days: 2, week_progress: [true, true, false, false, false, false, false],
+        checkin_dates: ['2026-12-31', '2027-01-01'], claim_button_text: '立即领取',
+        action_button: { show: true, text: '体验Buddy应用', action: 'workbuddy://home?openBuddySwitcher=true' },
       },
     }),
   });
   const status = await fetchWorkBuddyStatus(cn, cred, { fetchImpl: statusFetch });
-  assert.deepEqual(status, {
-    active: true, todayCheckedIn: true, streakDays: 4, dailyCredit: 10,
-    todayCredit: 15, totalCredits: 66, activityName: '每日签到',
-  });
-  assert.equal(statusFetch.calls[0].url, 'https://copilot.tencent.com/v2/billing/meter/checkin-activity-status');
+  assert.equal(status.active, true);
+  assert.equal(status.todayCheckedIn, true);
+  assert.equal(status.streakDays, 4);
+  assert.equal(status.cumulativeDays, 12);
+  assert.equal(status.dailyCredit, 10);
+  assert.equal(status.todayCredit, 15);
+  assert.equal(status.totalCredits, 66);
+  assert.equal(status.activityName, 'Buddy应用');
+  assert.equal(status.activityTheme, 'Buddy加油站');
+  assert.equal(status.season, 10);
+  assert.equal(status.startTime, '2026-09-30 00:00:00');
+  assert.equal(status.endTime, '2027-12-31 23:59:59');
+  assert.equal(status.tomorrowCredit, 100);
+  assert.equal(status.nextStreakDay, 7);
+  assert.equal(status.streakBonusCredit, 30);
+  assert.equal(status.weekCheckinDays, 2);
+  assert.deepEqual(status.weekProgress, [true, true, false, false, false, false, false]);
+  assert.deepEqual(status.checkinDates, ['2026-12-31', '2027-01-01']);
+  assert.equal(status.actionButton.action, 'workbuddy://home?openBuddySwitcher=true');
+  assert.equal(statusFetch.calls[0].url, 'https://www.workbuddy.cn/v2/billing/meter/checkin-activity-status');
   assert.equal(statusFetch.calls[0].method, 'POST');
   assert.equal(statusFetch.calls[0].body, '{}');
   assert.equal(statusFetch.calls[0].headers.Authorization, 'Bearer tok-abc');
@@ -135,17 +169,24 @@ test('WorkBuddy 协议客户端：国内/国际版请求头隔离，状态/余�
   const balFetch = makeFetch({
     '/v2/billing/meter/get-user-resource': () => jsonResponse({
       code: 0,
-      data: { packages: [{ CycleCapacityRemain: 100 }, { cycleCapacityRemain: 20 }, { remaining: 5 }, {}] },
+      data: { Response: { Data: { TotalDosage: 1526, Accounts: [
+        { PackageName: 'Buddy AI个人体验版', CycleCapacityRemain: 500, CycleCapacitySize: 500, CycleCapacityUsed: 0, CycleStartTime: '2027-01-01', CycleEndTime: '2027-02-01', Status: 'active' },
+        { PackageName: '活动赠送', CapacityRemain: '20', CapacitySize: 100, CapacityUsed: 80 },
+      ] } } },
     }),
   });
-  const bal = await fetchWorkBuddyBalance(intl, cred, { fetchImpl: balFetch });
-  assert.deepEqual(bal, { remaining: 125, count: 4 });
-  const balPascal = await fetchWorkBuddyBalance(cn, cred, {
-    fetchImpl: makeFetch({
-      '/v2/billing/meter/get-user-resource': () => jsonResponse({ code: 0, data: { PackageList: [{ CycleCapacityRemain: '30' }] } }),
-    }),
+  const bal = await fetchWorkBuddyBalance(cn, cred, { fetchImpl: balFetch });
+  assert.equal(bal.remaining, 520);
+  assert.equal(bal.total, 600);
+  assert.equal(bal.count, 2);
+  assert.equal(bal.totalDosage, 1526);
+  assert.equal(bal.packages[0].name, 'Buddy AI个人体验版');
+  assert.equal(bal.packages[1].remaining, 20);
+  const balLegacy = await fetchWorkBuddyBalance(intl, cred, {
+    fetchImpl: makeFetch({ '/v2/billing/meter/get-user-resource': () => jsonResponse({ code: 0, data: { packages: [{ CycleCapacityRemain: 100 }, { cycleCapacityRemain: 20 }] } }) }),
   });
-  assert.deepEqual(balPascal, { remaining: 30, count: 1 });
+  assert.equal(balLegacy.remaining, 120);
+  assert.equal(balLegacy.count, 2);
 
   const signed = await claimWorkBuddyCheckin(cn, cred, {
     fetchImpl: makeFetch({
@@ -184,6 +225,33 @@ test('WorkBuddy 协议客户端：国内/国际版请求头隔离，状态/余�
   await assert.rejects(
     () => fetchWorkBuddyStatus(cn, cred, { fetchImpl: async () => { throw new Error('ECONNRESET'); } }),
     (err) => err.code === 'WORKBUDDY_NETWORK',
+  );
+
+  // 令牌续期：X-Refresh-Token / X-Auth-Refresh-Source: plugin / X-Domain，完整解析有效期。
+  const refreshFetch = makeFetch({
+    '/v2/plugin/auth/token/refresh': () => jsonResponse({
+      code: 0,
+      data: {
+        accessToken: 'at-new', refreshToken: 'rt-new', expiresIn: 3600, refreshExpiresIn: 86400,
+        domain: 'www.workbuddy.cn', tokenType: 'Bearer',
+      },
+    }),
+  });
+  const refreshed = await refreshWorkBuddyToken(cn, { refresh_token: 'rt-old', domain: 'www.workbuddy.cn', enterprise_id: 'e-1' }, {
+    fetchImpl: refreshFetch, nowMs: FIXED_NOW,
+  });
+  assert.equal(refreshed.accessToken, 'at-new');
+  assert.equal(refreshed.refreshToken, 'rt-new');
+  assert.equal(refreshed.expiresAt, new Date(FIXED_NOW + 3600 * 1000).toISOString());
+  assert.equal(refreshed.refreshExpiresAt, new Date(FIXED_NOW + 86400 * 1000).toISOString());
+  assert.equal(refreshFetch.calls[0].headers['X-Refresh-Token'], 'rt-old');
+  assert.equal(refreshFetch.calls[0].headers['X-Auth-Refresh-Source'], 'plugin');
+  assert.equal(refreshFetch.calls[0].headers['X-Domain'], 'www.workbuddy.cn');
+  assert.equal(refreshFetch.calls[0].headers['X-Enterprise-Id'], 'e-1');
+  assert.equal(refreshFetch.calls[0].headers['X-IDE-Type'], 'WorkBuddy');
+  await assert.rejects(
+    () => refreshWorkBuddyToken(cn, { refresh_token: 'rt-old' }, { fetchImpl: async () => jsonResponse('expired', { status: 401 }) }),
+    (err) => err.code === 'WORKBUDDY_AUTH',
   );
 });
 
@@ -271,10 +339,10 @@ test('WorkBuddy 授权登录客户端：state 申请、URL 装饰、token/账号
   assert.equal(st.state, 'up-1');
   assert.equal(st.authUrl, 'https://auth.example/login?x=1');
   assert.equal(authFetch.calls[0].method, 'POST');
-  assert.match(authFetch.calls[0].url, /\?platform=ide$/);
+  assert.match(authFetch.calls[0].url, /\?platform=workbuddy$/);
   assert.equal(authFetch.calls[0].headers['X-No-Authorization'], 'true');
   const decorated = decorateWorkBuddyAuthUrl(st.authUrl, product);
-  assert.match(decorated, /version=1.106\.1/);
+  assert.match(decorated, /version=5\.14\.2/);
   assert.match(decorated, /loginSessionId=[0-9a-f-]+/);
 
   const tokenFetch = makeFetch({
@@ -284,6 +352,8 @@ test('WorkBuddy 授权登录客户端：state 申请、URL 装饰、token/账号
   assert.equal(tokenRes.status, 'ready');
   assert.equal(tokenRes.token.accessToken, 'at-1');
   assert.equal(tokenRes.token.refreshToken, 'rt-1');
+  assert.equal(tokenRes.token.domain, 'copilot.tencent.com');
+  assert.equal(tokenRes.token.expiresAt, '');
   assert.equal(tokenFetch.calls[0].headers['X-No-Authorization'], 'true');
   const pendingToken = await pollWorkBuddyToken(product, 'up-1', {
     fetchImpl: makeFetch({ '/v2/plugin/auth/token': () => jsonResponse({ code: 11217, msg: 'waiting' }) }),
@@ -301,9 +371,13 @@ test('WorkBuddy 授权登录客户端：state 申请、URL 装饰、token/账号
   });
   const accRes = await fetchWorkBuddyLoginAccount(product, 'up-1', tokenRes.token, { fetchImpl: accFetch });
   assert.equal(accRes.status, 'ready');
-  assert.deepEqual(accRes.account, { userId: 'u-1', enterpriseId: 'ent-1', nickname: '小明' });
+  assert.deepEqual(accRes.account, {
+    userId: 'u-1', enterpriseId: 'ent-1', enterpriseName: '', nickname: '小明', accountType: '',
+    phoneNumber: '', avatarUrl: '', uin: '', lastLogin: false,
+  });
   assert.equal(accFetch.calls[0].headers.Authorization, 'Bearer at-1');
   assert.equal(accFetch.calls[0].headers['X-Domain'], 'copilot.tencent.com');
+  assert.equal(accFetch.calls[0].headers['X-IDE-Type'], 'WorkBuddy');
   const accPending = await fetchWorkBuddyLoginAccount(product, 'up-1', tokenRes.token, {
     fetchImpl: makeFetch({ '/v2/plugin/login/account': () => jsonResponse({ code: 12151, msg: 'pending' }) }),
   });
@@ -332,7 +406,7 @@ test('WorkBuddy 登录管理器：后台轮询 token → 账号信息 → 回调
     onGranted: (auth) => { granted.push(auth); return '已保存账号'; },
   });
   const started = await manager.startResponse('cn', '备注名');
-  assert.match(started.auth_url, /version=1\.106\.1/);
+  assert.match(started.auth_url, /version=5\.14\.2/);
   assert.match(started.auth_url, /loginSessionId=/);
   assert.match(started.qrcode, /^data:image\/png;base64,/);
   const png = await manager.qrBuffer(started.state);
@@ -346,7 +420,9 @@ test('WorkBuddy 登录管理器：后台轮询 token → 账号信息 → 回调
   assert.ok(!JSON.stringify(snap).includes('rt-login-secret'));
   assert.deepEqual(granted[0], {
     name: '备注名', region: 'cn', access_token: 'at-login-secret', refresh_token: 'rt-login-secret',
-    user_id: 'uid-1', enterprise_id: 'ent-1', nickname: '小明', source: 'oauth',
+    access_expires_at: '', refresh_expires_at: '', domain: 'copilot.tencent.com', token_type: '',
+    user_id: 'uid-1', enterprise_id: 'ent-1', enterprise_name: '', nickname: '小明',
+    account_type: '', phone_masked: '', avatar_url: '', uin: '', last_login: false, source: 'oauth',
   });
   assert.equal(tokenCalls, 2);
   assert.equal(accountCalls, 2);
@@ -846,4 +922,179 @@ test('WorkBuddy 管理路由直连与 CLI：未知路由/错误方法/参数校�
   assert.match(out.join('\n'), /授权链接/);
   await assert.rejects(() => runWorkBuddyCli({ service: stub, action: 'bogus', flags: {}, positional: [], stdout, ArgError }), /unknown workbuddy action/);
   await assert.rejects(() => runWorkBuddyCli({ service: stub, action: 'remove', flags: {}, positional: [], stdout, ArgError }), /requires <name>/);
+});
+
+test('WorkBuddy 令牌自动续期：临期主动续期、401 单次重试、续期回写账号池与执行结果标记', async () => {
+  const dir = tempDir();
+  const stateStore = new WorkBuddyStateStore(workbuddyPaths(dir).state, silent);
+  const account = {
+    name: '续期号', region: 'cn', access_token: 'at-old', refresh_token: 'rt-old',
+    access_expires_at: new Date(FIXED_NOW + 60 * 1000).toISOString(),
+    refresh_expires_at: new Date(FIXED_NOW + 86400 * 1000).toISOString(),
+    domain: 'www.workbuddy.cn', user_id: 'u-1',
+  };
+  const order = [];
+  const updated = [];
+  const fetchImpl = makeFetch({
+    '/v2/plugin/auth/token/refresh': () => {
+      order.push('refresh');
+      return jsonResponse({
+        code: 0,
+        data: { accessToken: 'at-new', refreshToken: 'rt-new', expiresIn: 3600, domain: 'www.workbuddy.cn' },
+      });
+    },
+    '/v2/billing/meter/get-user-resource': () => {
+      order.push('balance');
+      return jsonResponse({ code: 0, data: { Response: { Data: { Accounts: [{ PackageName: '体验包', CycleCapacityRemain: 500, CycleCapacitySize: 500 }] } } } });
+    },
+    '/v2/billing/meter/checkin-activity-status': () => {
+      order.push('status');
+      return jsonResponse({
+        code: 0,
+        data: {
+          active: true, today_checked_in: true, streak_days: 2, cumulative_days: 9,
+          daily_credit: 100, today_credit: 100, total_credits: 300, activity_name: 'Buddy应用',
+          theme_name: 'Buddy加油站', season: 10, tomorrow_credit: 100, week_checkin_days: 2,
+          week_progress: [true, true, false, false, false, false, false],
+        },
+      });
+    },
+  });
+  const res = await executeWorkBuddyAccount({
+    account, stateStore, log: silent, fetchImpl, nowMs: FIXED_NOW, timezone: 'Asia/Shanghai', timeoutMs: 1000,
+    onCredentialUpdated: (acc) => updated.push({ ...acc }),
+  });
+  assert.equal(res.status, WORKBUDDY_STATUS.ALREADY_CLAIMED);
+  assert.equal(res.refreshed, true);
+  assert.equal(res.balance, 500);
+  assert.equal(res.balance_detail.total, 500);
+  assert.equal(res.activity.activity_name, 'Buddy应用');
+  assert.equal(res.activity.week_progress.length, 7);
+  assert.deepEqual(order.slice(0, 3), ['refresh', 'balance', 'status']);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].access_token, 'at-new');
+  assert.equal(updated[0].refresh_token, 'rt-new');
+  const st = stateStore.get('续期号');
+  assert.equal(st.last_activity.theme_name, 'Buddy加油站');
+  assert.equal(st.last_balance_detail.remaining, 500);
+  assert.equal(st.last_balance_detail.packages[0].name, '体验包');
+
+  // 无过期时间但返回 401：执行查询触发一次续期并重试成功
+  let authCalls = 0;
+  const retryOrder = [];
+  const retryUpdated = [];
+  const retryFetch = makeFetch({
+    '/v2/plugin/auth/token/refresh': () => {
+      retryOrder.push('refresh');
+      return jsonResponse({ code: 0, data: { accessToken: 'at-retry', refreshToken: 'rt-retry', expiresIn: 3600 } });
+    },
+    '/v2/billing/meter/get-user-resource': () => jsonResponse({ code: 0, data: { Accounts: [] } }),
+    '/v2/billing/meter/checkin-activity-status': () => {
+      authCalls += 1;
+      retryOrder.push(`status${authCalls}`);
+      if (authCalls === 1) return jsonResponse('unauthorized', { status: 401 });
+      return jsonResponse({ code: 0, data: { active: true, today_checked_in: true, today_credit: 100 } });
+    },
+  });
+  const retryRes = await executeWorkBuddyAccount({
+    account: { ...account, access_expires_at: '' },
+    stateStore: new WorkBuddyStateStore(workbuddyPaths(tempDir()).state, silent),
+    log: silent, fetchImpl: retryFetch, nowMs: FIXED_NOW, timezone: 'Asia/Shanghai', timeoutMs: 1000,
+    onCredentialUpdated: (acc) => retryUpdated.push({ ...acc }),
+  });
+  assert.equal(retryRes.status, WORKBUDDY_STATUS.ALREADY_CLAIMED);
+  assert.equal(retryRes.refreshed, true);
+  assert.deepEqual(retryOrder.slice(0, 3), ['status1', 'refresh', 'status2']);
+  assert.equal(retryUpdated[0].access_token, 'at-retry');
+
+  // 刷新令牌已过期：不调用接口，直接要求重新登录
+  let called = false;
+  const expiredRes = await executeWorkBuddyAccount({
+    account: {
+      ...account,
+      access_expires_at: new Date(FIXED_NOW + 30 * 1000).toISOString(),
+      refresh_expires_at: new Date(FIXED_NOW - 1000).toISOString(),
+    },
+    stateStore: new WorkBuddyStateStore(workbuddyPaths(tempDir()).state, silent),
+    log: silent, nowMs: FIXED_NOW, timezone: 'Asia/Shanghai',
+    fetchImpl: async () => { called = true; return jsonResponse({ code: 0, data: {} }); },
+  });
+  assert.equal(called, false);
+  assert.equal(expiredRes.status, WORKBUDDY_STATUS.NEEDS_LOGIN);
+});
+
+test('WorkBuddy 登录账号补全：/v2/plugin/accounts 回填企业、账号类型、手机号、头像与最后登录', async () => {
+  const product = productForRegion('cn');
+  const fetchImpl = makeFetch({
+    '/v2/plugin/login/account': () => jsonResponse({ code: 0, data: { userId: 'u-9', nickname: '猫屋' } }),
+    '/v2/plugin/accounts': () => jsonResponse({
+      code: 0,
+      data: {
+        accounts: [{
+          userId: 'u-9', nickname: '猫屋', avatarUrl: 'https://img.example/a.png', uin: '10001',
+          type: 'personal', lastLogin: true, phoneNumber: '186****1989', enterpriseName: '个人工作区',
+        }],
+      },
+    }),
+  });
+  const res = await fetchWorkBuddyLoginAccount(product, 'state-1', { accessToken: 'at-1', domain: '' }, { fetchImpl });
+  assert.equal(res.status, 'ready');
+  assert.equal(res.account.userId, 'u-9');
+  assert.equal(res.account.accountType, 'personal');
+  assert.equal(res.account.phoneNumber, '186****1989');
+  assert.equal(res.account.avatarUrl, 'https://img.example/a.png');
+  assert.equal(res.account.enterpriseName, '个人工作区');
+  assert.equal(res.account.uin, '10001');
+  assert.equal(res.account.lastLogin, true);
+  const accountsCall = fetchImpl.calls.find((c) => c.url.endsWith('/v2/plugin/accounts'));
+  assert.equal(accountsCall.headers['X-IDE-Type'], 'WorkBuddy');
+  assert.equal(accountsCall.headers['X-Domain'], 'www.workbuddy.cn');
+  assert.equal(accountsCall.headers.Authorization, 'Bearer at-1');
+});
+
+test('WorkBuddy 标准状态视图：完整活动/余额/令牌/账号事实字段、ui 能力描述与登录站点品牌', async () => {
+  const dir = tempDir();
+  const service = createWorkBuddyService({ configDir: dir, logger: silent, now: () => FIXED_NOW, sleepImpl: async () => {} });
+  try {
+    service.addAccount({
+      name: 'ms猫屋', region: 'cn', access_token: 'tok-abcdef1234567890', refresh_token: 'rt-abcdef1234567890',
+      access_expires_at: new Date(FIXED_NOW + 3600 * 1000).toISOString(),
+      refresh_expires_at: new Date(FIXED_NOW + 86400 * 1000).toISOString(),
+      domain: 'www.workbuddy.cn', token_type: 'Bearer', user_id: 'u-real', enterprise_name: '个人工作区',
+      account_type: 'personal', phone_masked: '186****1989', avatar_url: 'https://img.example/a.png',
+    });
+    const view = service.statusView();
+    assert.equal(view.provider, 'workbuddy');
+    assert.equal(view.brand, 'WorkBuddy');
+    assert.equal(view.client.app_version, '5.14.2');
+    assert.equal(view.client.cli_version, '2.191.1');
+    assert.equal(view.ui.brand, 'WorkBuddy');
+    assert.equal(view.ui.account_label, 'WorkBuddy 账号');
+    assert.equal(view.ui.capabilities.oauth_login, true);
+    assert.equal(view.capabilities.manual_token, true);
+    assert.equal(view.capabilities.oauth_login, true);
+    assert.deepEqual(view.ui.regions.map((r) => r.name), [
+      'WorkBuddy 国内版（www.workbuddy.cn）', 'WorkBuddy 国际版（www.workbuddy.ai）',
+    ]);
+    assert.deepEqual(view.ui.regions.map((r) => r.platform), ['workbuddy', 'workbuddy-ai']);
+    const acc = view.accounts[0];
+    assert.equal(acc.id, 'ms猫屋');
+    assert.equal(acc.status_label, '待签到');
+    assert.equal(acc.disabled, false);
+    assert.equal(acc.today_done, false);
+    assert.equal(acc.account_type_name, '个人版');
+    assert.equal(acc.enterprise_name, '个人工作区');
+    assert.equal(acc.phone_masked, '186****1989');
+    assert.equal(acc.token.domain, 'www.workbuddy.cn');
+    assert.equal(acc.token.refreshable, true);
+    assert.equal(acc.token.token_expired, false);
+    assert.ok(Array.isArray(acc.facts));
+    const factLabels = acc.facts.map((f) => f.label);
+    for (const label of ['账号类型', 'UID', '企业', '手机号', '域名', '令牌', '刷新令牌']) {
+      assert.ok(factLabels.includes(label), `应包含账号事实：${label}`);
+    }
+    assert.equal(acc.actions.includes('run'), true);
+  } finally {
+    service.close();
+  }
 });

@@ -24,11 +24,11 @@ export function openWorkBuddyAccountDialog({ onSave, onDone = null } = {}) {
     <div class="modal-body stack">
       <div class="form-grid">
         ${Field({ label: '账号名称', forId: 'workbuddyAccName', control: TextInput({ id: 'workbuddyAccName', placeholder: '例如：主账号 / work', attrs: { maxlength: 80, autocomplete: 'off', required: true } }), help: '本地展示名称，同名会覆盖原账号。' })}
-        ${Field({ label: '区域', forId: 'workbuddyAccRegion', control: '<select id="workbuddyAccRegion"><option value="cn">WorkBuddy 国内版（copilot.tencent.com）</option><option value="intl">WorkBuddy 国际版（www.workbuddy.ai）</option></select>', help: '决定接口域名与 X-Product-Code / User-Agent；保存后不串区。' })}
+        ${Field({ label: '区域', forId: 'workbuddyAccRegion', control: '<select id="workbuddyAccRegion"><option value="cn">WorkBuddy 国内版（www.workbuddy.cn）</option><option value="intl">WorkBuddy 国际版（www.workbuddy.ai）</option></select>', help: '决定站点域名、授权 platform（workbuddy / workbuddy-ai）与客户端画像；保存后不串区。' })}
       </div>
       ${Field({ label: '访问令牌 access_token', forId: 'workbuddyAccToken', control: '<input id="workbuddyAccToken" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 WorkBuddy 网页登录后的 access token">', help: '凭证只保存在服务端 workbuddy/accounts.json（0600），接口与页面不会回显明文。' })}
       <div class="form-grid">
-        ${Field({ label: '刷新令牌 refresh_token（可选）', forId: 'workbuddyAccRefresh', control: '<input id="workbuddyAccRefresh" type="password" autocomplete="off" spellcheck="false" placeholder="可留空">', help: '当前版本按长期令牌保存，后续续期时使用。' })}
+        ${Field({ label: '刷新令牌 refresh_token（可选）', forId: 'workbuddyAccRefresh', control: '<input id="workbuddyAccRefresh" type="password" autocomplete="off" spellcheck="false" placeholder="可留空">', help: '填写后可自动续期；不填则访问令牌过期后需要重新登录。' })}
         ${Field({ label: 'User ID（可选）', forId: 'workbuddyAccUserId', control: TextInput({ id: 'workbuddyAccUserId', placeholder: '登录后账号的 user_id', attrs: { maxlength: 120, autocomplete: 'off' } }), help: '部分签到接口会带上 X-User-Id；网页授权会自动填写。' })}
       </div>
       ${Field({ label: '企业 / 租户 ID（可选）', forId: 'workbuddyAccEnterprise', control: TextInput({ id: 'workbuddyAccEnterprise', placeholder: 'enterprise_id / tenant_id', attrs: { maxlength: 120, autocomplete: 'off' } }), help: '企业账号会同时作为 X-Enterprise-Id 与 X-Tenant-Id 发送。' })}
@@ -103,7 +103,7 @@ export function openWorkBuddyLoginDialog({
 } = {}) {
   const previousFocus = document.activeElement;
   const siteList = sites.length ? sites : [
-    { id: 'cn', name: 'WorkBuddy 国内版（copilot.tencent.com）' },
+    { id: 'cn', name: 'WorkBuddy 国内版（www.workbuddy.cn）' },
     { id: 'intl', name: 'WorkBuddy 国际版（www.workbuddy.ai）' },
   ];
   const dialog = document.createElement('dialog');

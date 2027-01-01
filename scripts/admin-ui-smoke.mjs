@@ -165,17 +165,27 @@ async function main() {
   const smokeFetch = async (url) => {
     const pathname = new URL(String(url)).pathname;
     if (pathname === '/v2/plugin/auth/state') {
-      return smokeJson({ code: 0, data: { state: `smoke-${Date.now()}`, authUrl: 'https://copilot.tencent.com/login?state=smoke' } });
+      return smokeJson({ code: 0, data: { state: `smoke-${Date.now()}`, authUrl: 'https://www.workbuddy.cn/login?state=smoke' } });
     }
     if (pathname === '/v2/plugin/auth/token') return smokeJson({ code: 11217 });
-    if (pathname === '/v2/billing/meter/get-user-resource') return smokeJson({ code: 0, data: { packages: [{ CycleCapacityRemain: 50 }] } });
+    if (pathname === '/v2/billing/meter/get-user-resource') {
+      return smokeJson({ code: 0, data: { Response: { Data: { TotalDosage: 120, Accounts: [{
+        PackageName: 'Buddy AI个人体验版', CycleCapacityRemain: 500, CycleCapacitySize: 500, CycleCapacityUsed: 0,
+        CycleStartTime: '2027-01-01', CycleEndTime: '2027-02-01', Status: 'active',
+      }] } } } });
+    }
     if (pathname === '/v2/billing/meter/checkin-activity-status') {
       return smokeJson({
         code: 0,
         data: {
           active: true, today_checked_in: smokeWbChecked, streak_days: smokeWbChecked ? 1 : 0,
-          daily_credit: 10, today_credit: smokeWbChecked ? 10 : 0, total_credits: smokeWbChecked ? 10 : 0,
-          activity_name: '每日签到',
+          cumulative_days: smokeWbChecked ? 1 : 0, daily_credit: 10,
+          today_credit: smokeWbChecked ? 10 : 0, total_credits: smokeWbChecked ? 10 : 0,
+          activity_name: 'Buddy应用', theme_name: 'Buddy加油站', season: 10,
+          start_time: '2026-09-30 00:00:00', end_time: '2027-12-31 23:59:59',
+          tomorrow_credit: 10, week_checkin_days: smokeWbChecked ? 1 : 0,
+          week_progress: [smokeWbChecked, false, false, false, false, false, false],
+          checkin_dates: smokeWbChecked ? ['2027-01-01'] : [], claim_button_text: '立即领取',
         },
       });
     }
@@ -453,6 +463,16 @@ async function main() {
           resultsHasClaim: [...document.querySelectorAll('.workbuddy-results-table tbody tr')].some((tr) => tr.textContent.includes('签到成功 +10 积分')),
         })`);
         check('WorkBuddy 立即签到后展示领取结果与今日已完成', wbRun.page && wbRun.resultsHasClaim && wbRun.text.includes('今日已完成') && wbRun.text.includes('+10 积分'), JSON.stringify({ page: wbRun.page, resultsHasClaim: wbRun.resultsHasClaim }));
+        const wbDetails = await page.eval(`(() => {
+          const details = document.querySelector('[data-workbuddy-details-row="smoke-workbuddy"] details');
+          if (details) details.open = true;
+          return {
+            row: Boolean(document.querySelector('[data-workbuddy-details-row="smoke-workbuddy"]')),
+            text: document.querySelector('[data-workbuddy-details-row="smoke-workbuddy"]')?.innerText || '',
+            html: document.querySelector('[data-workbuddy-details-row="smoke-workbuddy"]')?.innerHTML || '',
+          };
+        })()`);
+        check('WorkBuddy 账号详情展示活动/余额/令牌信息', wbDetails.row && wbDetails.text.includes('Buddy加油站') && wbDetails.text.includes('Buddy AI个人体验版') && wbDetails.text.includes('500 / 500') && wbDetails.text.includes('余额与资源包') && wbDetails.text.includes('令牌'), JSON.stringify({ row: wbDetails.row, len: wbDetails.text.length }));
 
         await page.eval(`document.querySelector('[data-workbuddy-action="login"]').click()`);
         await settle(250);
@@ -466,7 +486,7 @@ async function main() {
           badge: document.querySelector('[data-login-badge]')?.textContent || '',
           expire: document.querySelector('[data-login-expire]')?.textContent || '',
         })`);
-        check('WorkBuddy 网页登录弹窗可生成二维码与授权链接', wbLoginOpen && wbLoginReady.panel && wbLoginReady.src.startsWith('data:image/png;base64,') && wbLoginReady.url.startsWith('https://copilot.tencent.com/login?state=smoke&') && wbLoginReady.url.includes('version=1.106.1') && wbLoginReady.badge === '等待授权' && wbLoginReady.expire.includes('有效期至'), JSON.stringify({ open: wbLoginOpen, panel: wbLoginReady.panel, qr: wbLoginReady.src.slice(0, 22), badge: wbLoginReady.badge }));
+        check('WorkBuddy 网页登录弹窗可生成二维码与授权链接', wbLoginOpen && wbLoginReady.panel && wbLoginReady.src.startsWith('data:image/png;base64,') && wbLoginReady.url.startsWith('https://www.workbuddy.cn/login?state=smoke&') && wbLoginReady.url.includes('version=5.14.2') && wbLoginReady.badge === '等待授权' && wbLoginReady.expire.includes('有效期至'), JSON.stringify({ open: wbLoginOpen, panel: wbLoginReady.panel, qr: wbLoginReady.src.slice(0, 22), badge: wbLoginReady.badge }));
         await page.eval(`document.querySelector('dialog.workbuddy-dialog[open] [data-wb-dialog-close]')?.click()`);
         await settle(300);
         check('WorkBuddy 网页登录弹窗可关闭', await page.eval(`document.querySelectorAll('dialog[open]').length === 0`));

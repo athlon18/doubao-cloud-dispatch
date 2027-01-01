@@ -59,12 +59,42 @@ export function normalizeAccount(raw) {
   acc.region = normalizeRegion(acc.region);
   acc.access_token = String(acc.access_token || '').trim();
   acc.refresh_token = String(acc.refresh_token || '').trim();
+  acc.access_expires_at = String(acc.access_expires_at || acc.expires_at || '').trim();
+  acc.refresh_expires_at = String(acc.refresh_expires_at || '').trim();
+  acc.domain = String(acc.domain || '').trim();
+  acc.token_type = String(acc.token_type || '').trim();
   acc.user_id = String(acc.user_id || '').trim();
   acc.enterprise_id = String(acc.enterprise_id || '').trim();
+  acc.enterprise_name = String(acc.enterprise_name || '').trim();
   acc.nickname = String(acc.nickname || '').trim();
+  acc.account_type = String(acc.account_type || '').trim();
+  acc.phone_masked = String(acc.phone_masked || acc.phone_number || '').trim();
+  acc.avatar_url = String(acc.avatar_url || '').trim();
+  acc.uin = String(acc.uin || '').trim();
+  acc.last_login = acc.last_login === true;
+  acc.last_refresh_at = String(acc.last_refresh_at || '').trim();
   acc.source = String(acc.source || 'manual').trim() || 'manual';
   acc.disabled = acc.disabled === true;
   return acc;
+}
+
+const ACCOUNT_TYPE_NAMES = Object.freeze({
+  personal: '个人版',
+  team: '团队版',
+  enterprise: '企业版',
+  education: '教育版',
+  'education-public': '教育公益版',
+});
+
+export function accountTypeName(type) {
+  const key = String(type || '').trim().toLowerCase();
+  return ACCOUNT_TYPE_NAMES[key] || (key ? key : '未标注');
+}
+
+function tokenDeadlinePassed(iso, nowMs = Date.now()) {
+  if (!iso) return false;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) && ms <= nowMs;
 }
 
 export function accountCredentialText(acc) {
@@ -108,17 +138,34 @@ export class WorkBuddyRegistry {
     return null;
   }
 
-  views() {
+  views(nowMs = Date.now()) {
     return this.accounts.map((acc) => {
       const region = normalizeRegion(acc.region);
       const product = productForRegion(region);
+      const refreshExpired = tokenDeadlinePassed(acc.refresh_expires_at, nowMs);
       return {
         name: acc.name,
         region,
         region_name: product.name,
+        endpoint: product.endpoint,
+        platform: product.platform,
         nickname: acc.nickname || '',
         user_id: acc.user_id || '',
         enterprise_id: acc.enterprise_id || '',
+        enterprise_name: acc.enterprise_name || '',
+        account_type: acc.account_type || '',
+        account_type_name: accountTypeName(acc.account_type),
+        phone_masked: acc.phone_masked || '',
+        avatar_url: acc.avatar_url || '',
+        uin: acc.uin || '',
+        domain: acc.domain || product.apiDomain,
+        token_type: acc.token_type || '',
+        access_expires_at: acc.access_expires_at || '',
+        refresh_expires_at: acc.refresh_expires_at || '',
+        last_refresh_at: acc.last_refresh_at || '',
+        token_expired: tokenDeadlinePassed(acc.access_expires_at, nowMs),
+        refreshable: Boolean(acc.refresh_token) && !refreshExpired,
+        last_login: acc.last_login === true,
         source: acc.source || 'manual',
         source_name: WORKBUDDY_SOURCE_NAMES[acc.source] || '手动令牌',
         credential: maskCredential(accountCredentialText(acc)),
@@ -181,41 +228,77 @@ export class WorkBuddyRegistry {
     const region = normalizeRegion(auth.region);
     const product = productForRegion(region);
     const cleanName = String(auth.name || '').trim();
-    // OAuth 登录只在同区域内复用账号：先按 user_id+region，再按同区域同名，避免国内/国际版串区。
+    // OAuth 登录只在同区域内复用账号：先按 user_id+enterprise+region，再按同区域同名，避免国内/国际版或企业/个人串区。
     let acc = null;
     if (auth.user_id) {
-      acc = this.accounts.find((a) => a.user_id && a.user_id === auth.user_id && normalizeRegion(a.region) === region) || null;
+      acc = this.accounts.find((a) => a.user_id && a.user_id === auth.user_id
+        && normalizeRegion(a.region) === region
+        && String(a.enterprise_id || '') === String(auth.enterprise_id || '')) || null;
     }
     if (!acc && cleanName) {
       const byName = this.find(cleanName);
       if (byName && normalizeRegion(byName.region) === region) acc = byName;
     }
+    const applyAuth = (target) => {
+      target.access_token = String(auth.access_token || '').trim();
+      if (auth.refresh_token !== undefined) target.refresh_token = String(auth.refresh_token || '').trim();
+      target.region = region;
+      target.access_expires_at = String(auth.access_expires_at || '').trim();
+      target.refresh_expires_at = String(auth.refresh_expires_at || '').trim();
+      if (auth.domain) target.domain = String(auth.domain).trim();
+      if (auth.token_type) target.token_type = String(auth.token_type).trim();
+      target.user_id = String(auth.user_id || target.user_id || '').trim();
+      target.enterprise_id = String(auth.enterprise_id || target.enterprise_id || '').trim();
+      if (auth.enterprise_name !== undefined) target.enterprise_name = String(auth.enterprise_name || '').trim();
+      target.nickname = String(auth.nickname || target.nickname || '').trim();
+      if (auth.account_type) target.account_type = String(auth.account_type).trim();
+      if (auth.phone_masked) target.phone_masked = String(auth.phone_masked).trim();
+      if (auth.avatar_url) target.avatar_url = String(auth.avatar_url).trim();
+      if (auth.uin) target.uin = String(auth.uin).trim();
+      target.last_login = auth.last_login === true || target.last_login === true;
+      target.last_refresh_at = new Date().toISOString();
+      target.source = 'oauth';
+    };
     if (acc) {
-      acc.access_token = String(auth.access_token || '').trim();
-      if (auth.refresh_token !== undefined) acc.refresh_token = String(auth.refresh_token || '').trim();
-      acc.region = region;
-      acc.user_id = String(auth.user_id || acc.user_id || '').trim();
-      acc.enterprise_id = String(auth.enterprise_id || acc.enterprise_id || '').trim();
-      acc.nickname = String(auth.nickname || acc.nickname || '').trim();
-      acc.source = 'oauth';
+      applyAuth(acc);
       this.save();
       return acc.name;
     }
     const base = cleanName || String(auth.nickname || '').trim() || `${product.short}账号`;
     let name = base;
     for (let i = 2; this.find(name); i += 1) name = `${base}-${i}`;
-    this.accounts.push(normalizeAccount({
-      name,
-      region,
-      access_token: auth.access_token,
-      refresh_token: auth.refresh_token || '',
-      user_id: auth.user_id || '',
-      enterprise_id: auth.enterprise_id || '',
-      nickname: auth.nickname || '',
-      source: 'oauth',
-    }));
+    const created = normalizeAccount({ name, region, source: 'oauth' });
+    applyAuth(created);
+    this.accounts.push(created);
     this.save();
     return name;
+  }
+
+  updateProfile(name, profile = {}) {
+    const acc = this._require(name);
+    const map = {
+      nickname: 'nickname', enterprise_name: 'enterprise_name', enterprise_id: 'enterprise_id',
+      account_type: 'account_type', phone_masked: 'phone_masked', avatar_url: 'avatar_url',
+      uin: 'uin', last_login: 'last_login', user_id: 'user_id',
+    };
+    for (const [src, dst] of Object.entries(map)) {
+      if (profile[src] !== undefined && profile[src] !== '' && profile[src] !== null) acc[dst] = profile[src];
+    }
+    this.save();
+    return acc;
+  }
+
+  updateTokens(name, tokenBundle, refreshedAt = new Date().toISOString()) {
+    const acc = this._require(name);
+    if (tokenBundle.accessToken) acc.access_token = String(tokenBundle.accessToken).trim();
+    if (tokenBundle.refreshToken) acc.refresh_token = String(tokenBundle.refreshToken).trim();
+    if (tokenBundle.expiresAt) acc.access_expires_at = String(tokenBundle.expiresAt);
+    if (tokenBundle.refreshExpiresAt) acc.refresh_expires_at = String(tokenBundle.refreshExpiresAt);
+    if (tokenBundle.domain) acc.domain = String(tokenBundle.domain);
+    if (tokenBundle.tokenType) acc.token_type = String(tokenBundle.tokenType);
+    acc.last_refresh_at = refreshedAt;
+    this.save();
+    return acc;
   }
 }
 
@@ -319,6 +402,8 @@ export function publicAccountState(st) {
     last_reward: st.last_reward ?? null,
     streak_days: st.streak_days ?? null,
     last_balance: st.last_balance ?? null,
+    last_balance_detail: st.last_balance_detail || null,
+    last_activity: st.last_activity || null,
     total_success: Number(st.total_success || 0),
     consecutive_failures: Number(st.consecutive_failures || 0),
   };

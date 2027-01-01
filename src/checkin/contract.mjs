@@ -1,8 +1,15 @@
-// 签到提供方契约：DCD 核心只认识 Provider 描述，不直接依赖任何具体平台（Qoder / 豆包 / WorkBuddy 等）。
-// 新增平台 = 实现一个满足该契约的 provider 模块并注册到 hub 的 providers 列表，无需改网关/HTTP/前端主壳。
+// 签到提供方强契约：DCD 核心与前端只认识统一 Provider 描述、能力声明、服务必需方法与标准状态视图。
+// 新增平台 = 实现满足本契约的 provider 模块并注册到 hub，不改网关/HTTP/前端签到主壳。
 const ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const SCHEDULE_DRIVERS = new Set(['service', 'gateway', 'hub']);
+const CAPABILITY_KEYS = Object.freeze([
+  'accounts', 'manual_token', 'oauth_login', 'run', 'run_account', 'dry_run',
+  'logs', 'toggle', 'rename', 'delete', 'copy_logs',
+]);
+const REQUIRED_SERVICE_METHODS = Object.freeze(['start', 'stop', 'close', 'statusView', 'logs']);
+const LOGIN_METHODS = Object.freeze(['loginSites', 'loginStart', 'loginStatus', 'loginCancel', 'loginQr']);
+const ACCOUNT_METHODS = Object.freeze(['addAccount', 'deleteAccount', 'toggleAccount', 'renameAccount']);
 
 function normalizeHHMM(value, field, providerId, fallback) {
   const raw = value === undefined || value === null || value === '' ? fallback : String(value).trim();
@@ -61,23 +68,109 @@ export function normalizeCheckinSchedule(raw, providerId = '') {
   });
 }
 
+// 能力声明：前端按钮、管理路由与契约测试都由同一份能力表驱动，禁止用平台名硬编码分支。
+export function normalizeCheckinCapabilities(raw, providerId = '') {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(`checkin provider ${providerId} 缺少 capabilities 能力声明`);
+  }
+  const out = {};
+  for (const key of Object.keys(raw)) {
+    if (!CAPABILITY_KEYS.includes(key)) throw new Error(`checkin provider ${providerId} capabilities 含未知能力：${key}`);
+  }
+  for (const key of CAPABILITY_KEYS) out[key] = raw[key] === true;
+  if (!out.run) throw new Error(`checkin provider ${providerId} 必须声明 capabilities.run=true`);
+  return Object.freeze(out);
+}
+
 export function normalizeCheckinProvider(def) {
   if (!def || typeof def !== 'object') throw new Error('checkin provider 必须是对象');
   const id = String(def.id || '').trim().toLowerCase();
   if (!ID_RE.test(id)) throw new Error(`checkin provider id 非法：${JSON.stringify(def.id)}`);
   const title = String(def.title || '').trim();
   if (!title) throw new Error(`checkin provider ${id} 缺少 title`);
+  const description = String(def.description || '').trim();
+  if (!description) throw new Error(`checkin provider ${id} 缺少 description`);
+  const capabilities = normalizeCheckinCapabilities(def.capabilities, id);
+  if (typeof def.createService !== 'function' && !(def.service && typeof def.service === 'object')) {
+    throw new Error(`checkin provider ${id} 缺少 createService 或 service`);
+  }
+  if (!def.admin || typeof def.admin.handle !== 'function') throw new Error(`checkin provider ${id} 缺少 admin.handle`);
+  if (!def.cli || typeof def.cli.run !== 'function') throw new Error(`checkin provider ${id} 缺少 cli.run`);
   return {
     id,
     title,
     short_title: String(def.short_title || title).trim(),
-    description: String(def.description || '').trim(),
-    icon: String(def.icon || 'check'),
+    description,
+    icon: String(def.icon || 'check').trim() || 'check',
     env_disable: String(def.env_disable || '').trim(),
+    capabilities,
     schedule: normalizeCheckinSchedule(def.schedule, id),
     createService: def.createService,
     service: def.service,
-    admin: def.admin || null,
-    cli: def.cli || null,
+    admin: def.admin,
+    cli: def.cli,
+  };
+}
+
+// 服务运行时契约：生命周期 + 标准视图 + 日志是硬门槛；能力声明对应的管理/登录方法也必须存在。
+export function validateCheckinService(service, providerId, capabilities = {}) {
+  if (!service || typeof service !== 'object') throw new Error(`checkin provider ${providerId} 的 service 不是对象`);
+  for (const name of REQUIRED_SERVICE_METHODS) {
+    if (typeof service[name] !== 'function') throw new Error(`checkin provider ${providerId} 的 service 缺少方法 ${name}()`);
+  }
+  if (capabilities.run && typeof service.runNow !== 'function') {
+    throw new Error(`checkin provider ${providerId} 声明了 run 但缺少 runNow()`);
+  }
+  if (capabilities.oauth_login) {
+    for (const name of LOGIN_METHODS) {
+      if (typeof service[name] !== 'function') throw new Error(`checkin provider ${providerId} 声明了 oauth_login 但缺少 ${name}()`);
+    }
+  }
+  if (capabilities.manual_token || capabilities.toggle || capabilities.rename || capabilities.delete) {
+    for (const name of ACCOUNT_METHODS) {
+      if (typeof service[name] !== 'function') throw new Error(`checkin provider ${providerId} 声明了账号管理能力但缺少 ${name}()`);
+    }
+  }
+  return true;
+}
+
+// 标准账号视图：所有提供方都必须产出同一组字段，前端通用页面只读这组字段与 facts/activity/balance_detail。
+export function validateCheckinAccountView(account, providerId = '', index = 0) {
+  const where = `checkin provider ${providerId} accounts[${index}]`;
+  if (!account || typeof account !== 'object') throw new Error(`${where} 不是对象`);
+  const id = String(account.id || account.name || '').trim();
+  if (!id) throw new Error(`${where} 缺少 id/name`);
+  if (typeof account.disabled !== 'boolean') throw new Error(`${where} 缺少 disabled 布尔值`);
+  if (typeof account.today_done !== 'boolean') throw new Error(`${where} 缺少 today_done 布尔值`);
+  if (!String(account.status_label || '').trim()) throw new Error(`${where} 缺少 status_label`);
+  if (!Array.isArray(account.facts)) throw new Error(`${where} 缺少 facts 数组`);
+  return true;
+}
+
+// 标准状态视图：provider/title/today/timezone/schedule/running/stats/accounts 必须齐全，账号满足标准账号契约。
+export function validateCheckinStatusView(view, providerId = '') {
+  if (!view || typeof view !== 'object' || Array.isArray(view)) throw new Error(`checkin provider ${providerId} statusView 必须返回对象`);
+  if (String(view.provider || '') !== String(providerId)) throw new Error(`checkin provider ${providerId} statusView.provider=${JSON.stringify(view.provider)} 不匹配`);
+  if (!String(view.title || '').trim()) throw new Error(`checkin provider ${providerId} statusView 缺少 title`);
+  if (!String(view.today || '').trim()) throw new Error(`checkin provider ${providerId} statusView 缺少 today`);
+  if (!String(view.timezone || '').trim()) throw new Error(`checkin provider ${providerId} statusView 缺少 timezone`);
+  if (!view.schedule || typeof view.schedule !== 'object') throw new Error(`checkin provider ${providerId} statusView 缺少 schedule`);
+  if (typeof view.running !== 'boolean') throw new Error(`checkin provider ${providerId} statusView.running 必须是布尔值`);
+  if (!view.stats || typeof view.stats !== 'object' || Array.isArray(view.stats)) throw new Error(`checkin provider ${providerId} statusView 缺少 stats 对象`);
+  if (!Array.isArray(view.accounts)) throw new Error(`checkin provider ${providerId} statusView.accounts 必须是数组`);
+  if (view.results !== undefined && !Array.isArray(view.results)) throw new Error(`checkin provider ${providerId} statusView.results 必须是数组`);
+  view.accounts.forEach((a, i) => validateCheckinAccountView(a, providerId, i));
+  return true;
+}
+
+export function checkinProviderMetadata(def) {
+  return {
+    id: def.id,
+    title: def.title,
+    short_title: def.short_title,
+    description: def.description,
+    icon: def.icon,
+    capabilities: def.capabilities,
+    schedule: def.schedule,
   };
 }

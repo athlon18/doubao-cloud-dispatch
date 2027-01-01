@@ -10,7 +10,11 @@ async function renderCheckin(c) {
   try {
     const meta = await api('/checkin');
     const byId = new Map((meta?.providers || []).map((p) => [p.id, p]));
-    providers = CHECKIN_PROVIDER_VIEWS.map((view) => ({ ...view, schedule: byId.get(view.id)?.schedule || view.schedule || null }));
+    providers = CHECKIN_PROVIDER_VIEWS.map((view) => ({
+      ...view,
+      capabilities: byId.get(view.id)?.capabilities || view.capabilities,
+      schedule: byId.get(view.id)?.schedule || view.schedule || null,
+    }));
   } catch { /* 元数据读取失败时页签仍可渲染，调度提示缺省隐藏 */ }
   c.innerHTML = `<div class="stack checkin-hub" data-checkin-hub>
     ${renderCheckinTabs(providers, active.id)}
@@ -25,9 +29,11 @@ async function renderCheckin(c) {
     });
   });
   const body = c.querySelector('[data-checkin-provider-body]');
+  const activeMeta = providers.find((p) => p.id === active.id) || active;
   await active.render(body, {
     reload: () => loadTab('checkin', true),
     isActive: () => state.tab === 'checkin' && state.checkinProvider === active.id,
+    providerMeta: activeMeta,
   });
 }
 
