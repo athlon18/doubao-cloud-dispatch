@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+## [0.22.0] - 2027-01-02
+
+### 新增
+- **Android 移动端线路一键生成（不再需要「真机离线包」）**：新增 `src/cloud/android-keyhub.mjs`、`src/cloud/android-route-session.mjs` 与 `store.generateAndroidRouteFromAccount`、`POST /api/admin/accounts/:id/routes/android`。账号当前登录 Cookie 的 `sessionid` 作为 `x-Tt-Token`；每条线路独立生成 `deviceId/iid` 并按新身份重建 Android query；由网关向 `keyhub.zijieapi.com/handshake` 发纯协议握手（临时 P-256 密钥 + ECDSA-SHA256 请求签名，不携带 Cookie），ECDH + HKDF-SHA256（两段 16 字节 ASCII info）分别派生短票（`uid+chat_complet`，type1，3h）与长票（`6a15c5844fffc436`，type2，72h）会话密钥并按 App 格式封装进 `ee.info`，套用 config 目录共享模板 `mobile-android.json`（KDF + 原生动态签名侧车配置）生成该账号独立的 `mobile-android-<后缀>.json`（0600），无需离线包、不覆盖共享模板、接口不泄漏 Cookie/票据/密钥。
+- **Android `ee.info` 自动刷新**：生成线路标记 `android.autoRefresh: true`；`dispatchMobileOffline('android', ...)` 在加载会话包前检查 `ee.info` 最长有效期，临近过期（默认 12h 内）或已过期时向 keyhub 重新握手并原子写回 0600 会话包（只更新票据，不改线路 `expiresAt`、Cookie 或其他线路）；刷新失败但旧长票仍有效时继续派发。`selectAndroidEeEntry` 短票过期后自动回落到未过期的长票 type2 条目，避免 3 小时后直接失败。
+- **部署接入**：`Dockerfile` 增加最小 `python3` 以运行现有动态签名侧车 CLI；`compose.yaml` 增加只读私有材料挂载 `${DCD_ANDROID_PRIVATE_DIR:-./android-private}:/android-private:ro`；动态 manifest 的 Golem 路径改为相对 manifest 目录，便于宿主机与容器共用同一份私有材料。
+
+### 修复
+- **管理后台「+ 添加线路」Android 项启用**：Android 从「未接入/暂不可用」改为「一键生成」，与 iOS 一样仅需账号登录 Cookie；弹窗与账号池通道说明同步更新（生成时向 keyhub 握手、调用原生侧车、票据自动刷新）；账号卡片线路徽标统一改为「离线会话」，新增线路说明补充 Android。
+- **修复添加线路弹窗误报缺少登录态**：账号列表摘要实际字段为 `hasSession`，弹窗原先读取 `hasCookie` 导致始终显示「账号当前未检测到登录 Cookie」；现兼容两者并正确启用/禁用生成按钮。
+
+### 测试与验证
+- 新增 `test/cloud-android-route-session.test.mjs`：mock keyhub 校验握手字段顺序/无 Cookie/ECDSA 签名、ECDH+HKDF 双票密钥与 `ee.info` key 解包、模板+账号 Cookie 生成独立 bundle（X-Tt-Token=sessionid、身份/query 重建、autoRefresh）、admin store 生成/复用/脱敏/模板不覆盖/排序、模板缺失 409、`maybeAutoRefreshAndroidBundleFile` 自动刷新与保留 `expiresAt`。
+- 更新 `test/cloud-android-offline.test.mjs`：覆盖短票过期回落长票 type2 与全部过期报错。
+- 实测：Linux 生产环境用纯协议 keyhub 握手生成 `ee.info`，配账号 Cookie/sessionid 直发真实 `/chat/completion` 返回 HTTP 200、`finishReason=succeed:completion`、回复 `OK`；主账号及备用账号均验证通过（含新设备身份重建 query）。
+
+### 版本
+- **版本**：`0.21.7` → `0.22.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.21.7] - 2027-01-01
 
 ### 修复

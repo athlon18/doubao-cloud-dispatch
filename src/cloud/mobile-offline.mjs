@@ -8,14 +8,14 @@
 //   {
 //     profile: "ios" | "android",
 //     endpoint: "https://api-normal.doubao.com/chat/completion",  // 可选，默认值见 DEFAULT_MOBILE_ENDPOINT
-//     url: "https://.../chat/completion?...",                     // 可选：保留真机 query 顺序/重复键
+//     url: "https://.../chat/completion?...",                     // 可选：保留参考客户端 query 顺序/重复键
 //     queryEntries: [["k","v"], ...],                              // 可选：没有 url 时用
 //     identity: { uid, deviceId, iid, klinkEgdi, flowProcessId, ... },
 //     headers: { Cookie: "...", ... },                             // 原生头快照（600 权限保存）
 //     ticketGuard: { hmacKeyB64, tsSignRee },                     // iOS REE 动态签名材料（32B HMAC key + ticket 签名）
 //     pbTemplateB64: "...",                                        // 可选：iOS Grace 16.2.1 PB 模板（base64，含 f12/f13/f14/f17）
 //     android: {                                                   // Android 16.2.0 离线签名材料（全部敏感，仅 0600 本地）
-//       eeInfo: [{id,key,ticket,expire,type}, ...],                // 真机 ee.info 条目
+//       eeInfo: [{id,key,ticket,expire,type}, ...],                // Android ee.info 条目（自动刷新线路由 keyhub 握手生成）
 //       kdf: { hmacKeyB64, aesKeyB64 },                           // 16B manager key（HMAC-SHA256 / AES-128-CBC）
 //       signer: { command: "python", args: [".../emu_sign_cli.py"], cwd: "...", timeoutMs: 30000 }
 //     },
@@ -38,6 +38,7 @@ import path from 'node:path';
 import { buildMobilePayload, buildMobileHeaders, buildMobileQueryEntries, signIosTicketGuardHeaders } from './mobile-protocol.mjs';
 import { signIosGraceRequest } from './ios-grace.mjs';
 import { prepareAndroidOfflineRequest, validateAndroidMaterial, chacha20XorAtByteOffset } from './android-offline.mjs';
+import { maybeAutoRefreshAndroidBundleFile } from './android-keyhub.mjs';
 import { SseParser, ReplyAccumulator, findStreamError } from './sse.mjs';
 import { DcdHttpError, DcdTimeoutError, clientAbortError } from './dispatch.mjs';
 import { redactSensitiveText } from './redact.mjs';
@@ -268,7 +269,7 @@ function buildRebuiltMobileUrl(profile, bundle, { queryOptions, endpoint } = {})
 
 /**
  * 用与 dispatchMobileOffline 相同的本地构造逻辑生成请求预览，不发网络请求。
- * rebuildQuery=true 时强制使用 buildMobileQueryEntries 重建 query（用于与真机抓包对比）；
+ * rebuildQuery=true 时强制使用 buildMobileQueryEntries 重建 query（用于与参考客户端抓包对比）；
  * 默认 false 与 dispatch 运行时一致（优先使用 bundle.url / queryEntries）。
  * 返回对象包含敏感 header 值，调用方只能用于本机 diff，禁止直接打印。
  * Android 启用离线签名时会调用本地 sidecar，并返回仅限本进程使用的 android.sessionKey。
@@ -411,6 +412,12 @@ export async function dispatchMobileOffline(profile, {
   signal,
 } = {}) {
   if (!text || !String(text).trim()) throw new Error('dispatchMobileOffline: text is required');
+  if (profile === 'android') {
+    // 自动刷新：账号线路的 ee.info 临近/已经过期时先向 keyhub 重新握手并写回 0600 线路文件；
+    // 手工导入且未标记 autoRefresh 的历史会话包不受影响。
+    const targetFile = resolveMobileOfflineFile(file, profile, env);
+    await maybeAutoRefreshAndroidBundleFile(targetFile, { fetchImpl, now });
+  }
   const bundle = loadMobileOfflineBundle(profile, { file, env, now });
   const targetUrl = resolveMobileOfflineUrl(profile, bundle, { queryOptions, endpoint });
   const { url: requestUrl, headers, body } = buildMobileOfflineRequestForUrl(profile, bundle, targetUrl, {

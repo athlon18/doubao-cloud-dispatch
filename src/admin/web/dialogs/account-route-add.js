@@ -1,16 +1,23 @@
-// 账号添加线路弹窗：iOS 线路直接用账号当前登录态 + 共享 iPad 签名模板生成；不再要求导入「真机离线包」。
-// 账号通过手机验证码/扫码登录得到的 Cookie 中 sessionid 就是移动端 x-Tt-Token；签名材料（pbTemplate/ticketGuard/安全头）
-// 来自 config 目录共享的 mobile-ios.json 模板，按账号替换登录态和移动端设备身份后独立落盘。
+// 账号添加线路弹窗：iOS / Android 移动端线路都用账号当前登录态一键生成，不再要求导入「真机离线包」。
+// 两个端同源：Cookie 中 sessionid 作为移动端 x-Tt-Token；iOS 套共享 iPad 签名模板；Android 由
+// 网关向 keyhub 实时握手生成该账号 ee.info（短票 + 长票）并交给部署机原生动态签名侧车。
 import { api, toast, showToastError, loadTab, esc } from '../core/shared.js';
 
 const PROFILE_META = [
   { value: 'ios', label: 'iOS 移动端通道（一键生成）', hint: '用账号当前登录态（扫码或手机验证码登录得到的 Cookie）生成独立 iOS 线路：sessionid 作为 x-Tt-Token，套用共享 iPad 签名模板，无需再抓包或导入离线包。' },
-  { value: 'android', label: 'Android 移动端通道（未接入）', hint: 'Android 端签名依赖原生侧车与私有 manifest，当前部署机未接入该签名材料，暂不能由登录态直接生成；不再用离线包入口冒充可用。' },
+  { value: 'android', label: 'Android 移动端通道（一键生成）', hint: '用账号当前登录态生成独立 Android 线路：sessionid 作为 x-Tt-Token，网关向 keyhub 实时握手生成该账号 ee.info 会话票据，并调用部署机的原生动态签名侧车；无需真机抓包或离线包，票据临近过期会自动刷新。' },
   { value: 'mac', label: 'Mac 官方通道', hint: '使用账号已绑定的 Mac 官方客户端身份与 Cookie。' },
   { value: 'desktop', label: '桌面官方通道', hint: '仅当账号当前绑定桌面客户端身份时可直接添加。' },
 ];
 
+const MOBILE_ACTION_TEXT = {
+  ios: { button: '生成 iOS 线路', toastName: 'iOS 线路' },
+  android: { button: '生成 Android 线路', toastName: 'Android 线路' },
+};
+
 export async function openAddRouteDialog(account) {
+  // 账号列表摘要暴露的是 hasSession（Cookie 中是否含 sessionid）；兼容测试/旧数据的 hasCookie 字段。
+  const hasLoginCookie = account.hasCookie === true || account.hasSession === true;
   const existing = new Set((account.routes || []).map((r) => r.profile));
   const officialBound = new Set([
     account.profile,
@@ -35,16 +42,16 @@ export async function openAddRouteDialog(account) {
       <div class="field" id="routeAddLoginField">
         <label>账号登录态</label>
         <div class="alert info" style="margin:0">
-          <b>${esc(account.hasCookie ? '已检测到账号登录 Cookie' : '账号当前未检测到登录 Cookie')}</b><br>
-          iOS 线路不需要「真机离线包」：账号的登录 Cookie 就是移动端登录态，<span class="mono">sessionid</span> 会作为 <span class="mono">x-Tt-Token</span>，其它 iPad 签名材料使用共享模板。
-          ${account.hasCookie ? '' : '请先在账号池用扫码或手机验证码更新该账号登录态。'}
+          <b>${esc(hasLoginCookie ? '已检测到账号登录 Cookie' : '账号当前未检测到登录 Cookie')}</b><br>
+          移动端线路不需要「真机离线包」：账号登录 Cookie 的 <span class="mono">sessionid</span> 会作为 <span class="mono">x-Tt-Token</span>；iOS 使用共享 iPad 签名模板，Android 通过 keyhub 握手自动生成 <span class="mono">ee.info</span> 并调用原生动态签名侧车。
+          ${hasLoginCookie ? '' : '请先在账号池用扫码或手机验证码更新该账号登录态。'}
         </div>
-        <div class="help">登录 Cookie 若已过期，请先用账号现有登录入口扫码/验证码更新，再回来生成 iOS 线路。</div>
+        <div class="help">登录 Cookie 若已过期，请先用账号现有登录入口扫码/验证码更新，再回来生成移动端线路。</div>
       </div>
       <div class="field">
         <label for="routeAddLabel">线路名称（可选）</label>
         <input id="routeAddLabel" type="text" maxlength="60" placeholder="留空使用默认名称">
-        <div class="help">例如显示为「iOS 移动端通道」；仅用于展示，不影响实际协议。</div>
+        <div class="help">例如显示为「iOS 移动端通道」或「Android 移动端通道」；仅用于展示，不影响实际协议。</div>
       </div>
       <div class="alert info" id="routeAddHint"></div>
     </div>
@@ -61,21 +68,24 @@ export async function openAddRouteDialog(account) {
   const hintEl = dialog.querySelector('#routeAddHint');
   const saveBtn = dialog.querySelector('#routeAddSaveBtn');
 
+  const buttonTextFor = (profile) => MOBILE_ACTION_TEXT[profile]?.button || '添加线路';
+  const toastNameFor = (profile) => MOBILE_ACTION_TEXT[profile]?.toastName || '线路';
+
   function sync() {
     const meta = PROFILE_META.find((p) => p.value === profileEl.value) || PROFILE_META[0];
     helpEl.textContent = meta.hint;
     const isMobile = meta.value === 'ios' || meta.value === 'android';
     loginField.classList.toggle('hidden', !isMobile);
-    if (meta.value === 'ios') {
-      saveBtn.disabled = account.hasCookie === false;
-      saveBtn.textContent = '生成 iOS 线路';
-      hintEl.textContent = account.hasCookie === false
-        ? '账号没有登录 Cookie，无法生成；请先扫码或手机验证码登录该账号。'
-        : '生成时会读取账号当前登录 Cookie 的 sessionid，并写入该账号独立的 mobile-ios-<账号后缀>.json（0600）；添加后 iOS 线路优先尝试，原 Mac 线路兜底。';
-    } else if (meta.value === 'android') {
-      saveBtn.disabled = true;
-      saveBtn.textContent = '暂不可用';
-      hintEl.textContent = 'Android 端当前缺少已接入的原生签名侧车/私有 manifest，暂不能生成线路；需要先完成 Android 端签名材料接入，不能用假离线包替代。';
+    if (isMobile) {
+      saveBtn.disabled = !hasLoginCookie;
+      saveBtn.textContent = buttonTextFor(meta.value);
+      if (!hasLoginCookie) {
+        hintEl.textContent = '账号没有登录 Cookie，无法生成；请先扫码或手机验证码登录该账号。';
+      } else if (meta.value === 'ios') {
+        hintEl.textContent = '生成时会读取账号当前登录 Cookie 的 sessionid，并写入该账号独立的 mobile-ios-<账号后缀>.json（0600）；添加后 iOS 线路优先尝试，原 Mac 线路兜底。';
+      } else {
+        hintEl.textContent = '生成时会读取账号当前登录 Cookie 的 sessionid，并向 keyhub 握手生成该账号独立的 mobile-android-<账号后缀>.json（0600）；ee.info 票据临近过期时会在派发前自动刷新，原 Mac 线路继续兜底。';
+      }
     } else {
       saveBtn.disabled = false;
       saveBtn.textContent = '添加线路';
@@ -95,15 +105,11 @@ export async function openAddRouteDialog(account) {
     saveBtn.disabled = true;
     saveBtn.innerHTML = '<span class="spinner"></span> 生成中';
     try {
-      if (profile === 'ios') {
-        const res = await api('/accounts/' + encodeURIComponent(account.id) + '/routes/ios', { method: 'POST', body: { label } });
+      if (profile === 'ios' || profile === 'android') {
+        const res = await api('/accounts/' + encodeURIComponent(account.id) + '/routes/' + profile, { method: 'POST', body: { label } });
         close();
-        toast(`iOS 线路已生成${res?.generated?.offlineFile ? '：' + res.generated.offlineFile : ''}`);
+        toast(`${toastNameFor(profile)}已生成${res?.generated?.offlineFile ? '：' + res.generated.offlineFile : ''}`);
         await loadTab('accounts');
-      } else if (profile === 'android') {
-        toast('Android 签名材料未接入，暂不能生成', true);
-        saveBtn.disabled = true;
-        saveBtn.textContent = '暂不可用';
       } else {
         const payload = { routeAdd: { profile } };
         if (label) payload.routeAdd.label = label;
@@ -115,7 +121,7 @@ export async function openAddRouteDialog(account) {
     } catch (err) {
       showToastError(err);
       saveBtn.disabled = false;
-      saveBtn.textContent = profile === 'ios' ? '生成 iOS 线路' : '添加线路';
+      saveBtn.textContent = buttonTextFor(profile);
     }
   });
   dialog.showModal();

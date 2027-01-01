@@ -133,3 +133,8 @@ dcd cooldown clear <key|all>
 `GET /api/admin/accounts/offline-bundles` 列出 config 目录中可绑定的移动端脱机会话包摘要（仅返回文件名、平台、有效期、是否过期、占用账号；不返回 Cookie/设备码/签名材料）。
 
 `PATCH /api/admin/accounts/:id` 支持 `{ "routeAdd": { "profile": "ios", "offlineFile": "mobile-ios-<account>.json", "label": "iOS 离线通道" } }` 为账号追加线路：`ios` / `android` 必须传已导入且有效、未过期、未被其它账号占用的纯文件名，从离线包生成对应端身份并写入 `offlineFile`；`mac` / `desktop` 仅在账号基础身份匹配该端时可追加；重复 profile 返回 409。
+
+移动端线路一键生成（管理后台「添加线路」弹窗使用）：
+
+- `POST /api/admin/accounts/:id/routes/ios`：读取账号当前登录 Cookie 的 `sessionid` 作为 `x-Tt-Token`，校验/读取真实 UID 后套用 config 目录共享 iPad 模板 `mobile-ios.json` 生成/刷新独立 `mobile-ios-<后缀>.json`（0600）；不要求离线包，不覆盖共享模板。
+- `POST /api/admin/accounts/:id/routes/android`：读取账号当前登录 Cookie 的 `sessionid` 作为 `x-Tt-Token`，为线路生成独立 `deviceId/iid` 并重建 Android query，调用 keyhub 握手生成短票 `uid+chat_complet`（3h）与长票 type2（72h）的 `ee.info` 条目，套用 config 目录共享模板 `mobile-android.json`（KDF + 原生动态签名侧车配置）生成/刷新独立 `mobile-android-<后缀>.json`（0600）；线路标记 `android.autoRefresh: true`，派发前若 `ee.info` 临近/已经过期会自动重新握手并原子写回，不改账号 Cookie 或其他线路。`GET /api/admin/accounts` 与生成接口只返回脱敏摘要，不返回 Cookie/sessionid/ee.info 票据或密钥。

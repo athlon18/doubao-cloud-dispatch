@@ -9,6 +9,7 @@ import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from
 import { normalizeAccountRouteList, normalizeRouteProfile, resolveAccountRoutes } from '../cloud/account-routes.mjs';
 import { parseBundleDateMs } from '../cloud/mobile-offline.mjs';
 import { buildIosBundleFromAccount, fetchAccountUidForSession, loadIosTemplateBundle, saveGeneratedIosBundle, uniqueIosBundleFileForAccount, IOS_TEMPLATE_FILE, IOS_MOBILE_USER_AGENT } from '../cloud/mobile-route-session.mjs';
+import { buildAndroidBundleFromAccount, loadAndroidTemplateBundle, saveGeneratedAndroidBundle, uniqueAndroidBundleFileForAccount, ANDROID_TEMPLATE_FILE, ANDROID_MOBILE_USER_AGENT } from '../cloud/android-route-session.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 import { APP_CONFIG_DIR_NAME, resolveConfigDir } from '../cloud/paths.mjs';
 import {
@@ -504,6 +505,86 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     saveAccounts(accounts);
     const safe = safeAccount(entry);
     return { account: safe, route: (safe.routes || []).find((r) => r.profile === 'ios') || null, generated: { profile: 'ios', offlineFile, uidHint: String(uid).slice(-4), deviceBound: Boolean(deviceId && iid) } };
+  }
+
+  /**
+   * 用账号当前登录态一键生成/刷新 Android 线路。
+   * 不要求「真机离线包」：账号 Cookie 的 sessionid 作为 X-Tt-Token，设备身份按线路独立生成，
+   * ee.info 由 keyhub 实时握手按账号 UID 生成，签名交给部署机的原生动态侧车。生成结果写入独立
+   * mobile-android-<suffix>.json（0600）；若已有 Android 线路只刷新其独立文件，不覆盖共享模板。
+   */
+  async function generateAndroidRouteFromAccount(id, { label = '', fetchImpl = globalThis.fetch, now = Date.now(), ttlDays = 30, timeoutMs = 15000 } = {}) {
+    const accounts = loadAccountsFile();
+    const entry = accounts.find((a) => a.id === id);
+    if (!entry) throw Object.assign(new Error('account not found'), { statusCode: 404 });
+    const normalizedAccount = normalizeCookieInput(entry.cookieHeader || '');
+    if (!normalizedAccount.header) throw Object.assign(new Error('账号缺少登录态，请先扫码或手机验证码登录'), { statusCode: 400 });
+
+    let list = Array.isArray(entry.routes) ? entry.routes.map((r) => ({ ...r })) : [];
+    if (!list.length) {
+      const base = baseExplicitRoute(entry);
+      if (base) list = [base];
+    }
+    const existingIdx = list.findIndex((r) => r.profile === 'android');
+    const existing = existingIdx >= 0 ? list[existingIdx] : null;
+    let offlineFile = cleanString(existing?.offlineFile, 512);
+    if (!offlineFile || offlineFile === ANDROID_TEMPLATE_FILE) {
+      offlineFile = uniqueAndroidBundleFileForAccount(entry.id, {
+        configDir: paths.dir,
+        usedBy: accounts.flatMap((a) => (Array.isArray(a.routes) ? a.routes : []).filter((r) => r.profile === 'android' && a.id !== entry.id).map((r) => r.offlineFile).filter(Boolean)),
+      });
+    }
+    const template = loadAndroidTemplateBundle(paths.dir);
+    const uidResult = await fetchAccountUidForSession(normalizedAccount.header, { fetchImpl });
+    const { bundle, uid, deviceId, iid } = await buildAndroidBundleFromAccount({
+      templateBundle: template,
+      cookieHeader: normalizedAccount.header,
+      uid: uidResult.uid,
+      fetchImpl,
+      now,
+      ttlDays,
+      timeoutMs,
+    });
+    saveGeneratedAndroidBundle(bundle, offlineFile, { env: { ...env, DCD_CONFIG_DIR: paths.dir } });
+    let routeIdentity = null;
+    try {
+      routeIdentity = normalizeAccountIdentity({
+        profile: 'android', surface: 'android', platform: 'android',
+        deviceId, iid, offlineFile, capturedAt: bundle.capturedAt || new Date(now).toISOString(),
+        userAgent: ANDROID_MOBILE_USER_AGENT,
+      });
+    } catch { routeIdentity = null; }
+    const defaultLabel = 'Android 移动端通道';
+    const nextRoute = {
+      ...(existing || {}),
+      profile: 'android',
+      label: cleanString(label, 60) || cleanString(existing?.label, 60) || defaultLabel,
+      enabled: existing ? existing.enabled !== false : true,
+      offlineFile,
+      ...(routeIdentity ? { identity: routeIdentity } : {}),
+    };
+    if (existingIdx >= 0) list[existingIdx] = nextRoute;
+    else {
+      // iOS 已存在时排在 iOS 之后、原 Mac 之前；否则排在最前，保持移动端优先 + 官方通道兜底。
+      const iosIdx = list.findIndex((r) => r.profile === 'ios');
+      if (iosIdx >= 0) list.splice(iosIdx + 1, 0, nextRoute);
+      else list.unshift(nextRoute);
+    }
+    entry.routes = normalizeAccountRouteList(list);
+    entry.updatedAt = new Date().toISOString();
+    saveAccounts(accounts);
+    const safe = safeAccount(entry);
+    return {
+      account: safe,
+      route: (safe.routes || []).find((r) => r.profile === 'android') || null,
+      generated: {
+        profile: 'android',
+        offlineFile,
+        uidHint: String(uid).slice(-4),
+        deviceBound: Boolean(deviceId && iid),
+        expiresAt: bundle.expiresAt,
+      },
+    };
   }
 
   function publicRouteSummary(account, route) {
@@ -1127,6 +1208,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     configDir: paths.dir,
     listMobileOfflineBundles,
     generateIosRouteFromAccount,
+    generateAndroidRouteFromAccount,
     paths,
     hasStoredConfig,
     getConfig,
