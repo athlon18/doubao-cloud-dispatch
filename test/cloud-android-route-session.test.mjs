@@ -208,7 +208,7 @@ test('admin store：账号用当前登录态一键生成 Android 线路（无需
   assert.deepEqual(res.account.routes.map((r) => r.profile), ['android', 'mac']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'mobile-android.json'), 'utf8')).identity.uid, '9999999999999999');
   const file = path.join(dir, res.generated.offlineFile);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(saved.headers['X-Tt-Token'], SID);
   assert.equal(saved.headers.Cookie, COOKIE);
@@ -274,7 +274,7 @@ test('Android ee.info 自动刷新：临近过期时向 keyhub 重新握手并�
   assert.equal(res.refreshed, true);
   assert.equal(calls.length, 1);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
   assert.equal(saved.expiresAt, '2099-01-01T00:00:00.000Z');
   assert.equal(saved.android.eeInfo.length, 2);
   assert.ok(saved.android.eeInfo[0].expire > Math.floor(now / 1000) + 10000);
