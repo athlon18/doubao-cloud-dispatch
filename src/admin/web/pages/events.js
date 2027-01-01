@@ -41,7 +41,7 @@ function renderToolbar(data) {
   const providers = Array.isArray(data.providers) ? data.providers : [];
   const chips = [
     `<button class="events-filter-chip active" type="button" data-events-filter="all" aria-pressed="true">全部平台<span>${data.events.length}</span></button>`,
-    ...providers.map((provider) => `<button class="events-filter-chip" type="button" data-events-filter="${provider.id}" aria-pressed="false">${esc(provider.name)}<span>${provider.event_count}</span></button>`),
+    ...providers.map((provider) => `<button class="events-filter-chip" type="button" data-events-filter="${provider.id}" aria-pressed="false">${esc(provider.name || provider.title || provider.provider_name || provider.id)}<span>${provider.event_count}</span></button>`),
   ].join('');
   return `<div class="events-toolbar" data-events-toolbar>
     <div class="events-filter" role="group" aria-label="按平台筛选活动">${chips}</div>

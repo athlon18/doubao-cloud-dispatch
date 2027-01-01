@@ -108,9 +108,7 @@ function rewardsMetrics(rewards) {
 
 // 活动中心账号展示名：优先昵称；没有昵称的邮箱账号对本地部分做脱敏，避免把完整邮箱直接展示在活动页。
 function displayAccountName(acc) {
-  const nickname = String(acc?.nickname || '').trim();
-  if (nickname) return nickname;
-  const raw = String(acc?.name || 'Qoder 账号');
+  const raw = String(acc?.nickname || '').trim() || String(acc?.name || 'Qoder 账号');
   const at = raw.indexOf('@');
   if (at > 0) return `${raw.slice(0, Math.min(2, at))}***${raw.slice(at)}`;
   return raw;
