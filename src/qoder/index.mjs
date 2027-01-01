@@ -81,21 +81,69 @@ export function createQoderService({
     const nowMs = now();
     const today = localDateKey(nowMs, cfg.timezone);
     const stateSnap = stateStore.snapshot();
+    const QODER_LABEL = {
+      CLAIMED: ['已领取', 'ok'], ALREADY_CLAIMED: ['已领取', 'ok'], SKIPPED: ['已跳过', ''],
+      BLOCKED: ['同设备已领', 'warn'], NO_CAMPAIGN: ['待放出', 'warn'], FAILED: ['失败', 'danger'], DRY_RUN: ['预演', ''],
+    };
     const views = registry.views().map((view) => {
       const st = stateSnap.accounts?.[view.name] || {};
+      const pub = publicState(st);
+      const code = pub.last_status || '';
+      const todayDone = st.last_success_date === today;
+      const [label, tone] = todayDone && !code
+        ? ['今日已签', 'ok']
+        : (QODER_LABEL[code] || [code || '待签到', code ? '' : 'warn']);
       return {
         ...view,
-        state: publicState(st),
-        today_done: st.last_success_date === today,
+        state: pub,
+        today_done: todayDone,
+        id: view.name,
+        name: view.name,
+        channel: view.mode_name || view.mode || '',
+        disabled: view.disabled === true,
+        enabled: view.disabled !== true,
+        status_code: code,
+        status_label: label,
+        status_tone: tone,
+        status_message: pub.last_message || '',
+        last_attempt: pub.last_attempt || '',
+        last_reward: null,
+        streak_days: null,
+        balance: null,
+        total_success: Number(pub.total_success || 0),
+        consecutive_failures: Number(pub.consecutive_failures || 0),
+        facts: [
+          view.nickname && view.nickname !== view.name ? { label: '昵称', value: view.nickname } : null,
+          view.uid ? { label: 'UID', value: view.uid } : null,
+          view.realm_name || view.realm ? { label: '区域', value: view.realm_name || view.realm } : null,
+          pub.last_quota ? { label: '套餐剩余', value: pub.last_quota } : null,
+        ].filter(Boolean),
+        activity: null,
+        balance_detail: null,
+        actions: ['run', 'toggle', 'rename', 'delete'],
       };
     });
+    const enabled = views.filter((a) => !a.disabled);
     return {
+      provider: 'qoder',
+      title: 'Qoder 签到',
+      brand: 'Qoder',
       today,
       now: localDateTimeString(nowMs, cfg.timezone),
       timezone: cfg.timezone,
+      schedule: {
+        timezone: cfg.timezone, reset_at: '10:00', run_at: '10:00', driver: 'service',
+        cron: cfg.schedule.cron,
+      },
       cron: cfg.schedule.cron,
       api_base: cfg.api_base,
       running: runner.isRunning(),
+      stats: {
+        total: views.length,
+        enabled: enabled.length,
+        today_done: enabled.filter((a) => a.today_done).length,
+        failed: enabled.filter((a) => a.state.last_status === 'FAILED').length,
+      },
       accounts: views,
       results: runner.lastResults(),
     };

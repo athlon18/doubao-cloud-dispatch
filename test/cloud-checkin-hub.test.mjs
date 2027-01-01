@@ -19,12 +19,22 @@ function fakeProvider(id, title, calls) {
     short_title: title,
     description: `${title} provider`,
     icon: 'check',
+    capabilities: { accounts: true, run: true, logs: true },
+    schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', driver: 'hub' },
     createService() {
       return {
         start() { calls.push(`start:${id}`); },
         stop() { calls.push(`stop:${id}`); },
         close() { calls.push(`close:${id}`); },
-        statusView() { return { provider: id, ok: true }; },
+        runNow() { return { ok: true, results: [] }; },
+        logs() { return ''; },
+        statusView() {
+          return {
+            provider: id, title, today: '2027-01-01', timezone: 'Asia/Shanghai', running: false,
+            schedule: { reset_at: '00:00', run_at: '00:05', driver: 'hub' },
+            stats: { total: 0 }, accounts: [], results: [], ok: true,
+          };
+        },
       };
     },
     admin: {
@@ -57,12 +67,47 @@ async function getJson(base, cookie, pathname, init = {}) {
   return { status: res.status, body: await res.json() };
 }
 
-test('签到提供方契约：校验 id/title，hub 可注册多提供方并统一生命周期', () => {
-  assert.throws(() => normalizeCheckinProvider({ id: 'Bad ID', title: 'x' }), /id 非法/);
-  assert.throws(() => normalizeCheckinProvider({ id: 'ok', title: '' }), /缺少 title/);
-  const def = normalizeCheckinProvider({ id: 'workbuddy', title: 'WorkBuddy 签到', description: '未来接入' });
+test('签到提供方契约：强校验元信息/能力/服务方法/标准状态视图，hub 统一生命周期', () => {
+  const baseDef = fakeProvider('workbuddy', 'WorkBuddy 签到', []);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, id: 'Bad ID' }), /id 非法/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, title: '' }), /缺少 title/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, description: '' }), /缺少 description/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, capabilities: undefined }), /缺少 capabilities/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, capabilities: { run: true, hack: true } }), /未知能力/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, capabilities: { logs: true } }), /run=true/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, admin: null }), /缺少 admin\.handle/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, cli: {} }), /缺少 cli\.run/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, schedule: { reset_at: '10:00', run_at: '09:00' } }), /不能早于 reset_at/);
+  assert.throws(() => normalizeCheckinProvider({ ...baseDef, schedule: { driver: 'weird' } }), /driver 非法/);
+  const def = normalizeCheckinProvider(baseDef);
   assert.equal(def.icon, 'check');
   assert.equal(def.short_title, 'WorkBuddy 签到');
+  assert.equal(def.capabilities.run, true);
+  assert.equal(def.schedule.driver, 'hub');
+
+  // 能力对应的服务方法缺失时，hub 在装载提供方阶段就拒绝，而不是运行中才炸。
+  const badServiceDef = {
+    ...baseDef,
+    capabilities: { ...baseDef.capabilities, oauth_login: true },
+    createService: () => ({ ...baseDef.createService(), loginStart: undefined }),
+  };
+  assert.throws(() => createCheckinHub({
+    configDir: tempDir(), logger: { log() {}, warn() {}, error() {} }, providers: [badServiceDef],
+  }), /缺少 loginSites/);
+
+  // 非标准状态视图在 statusView() 返回时触发契约错误。
+  const badViewDef = {
+    ...baseDef,
+    createService() {
+      const svc = baseDef.createService();
+      const orig = svc.statusView;
+      svc.statusView = () => ({ ...orig(), accounts: [{ id: 'a' }] });
+      return svc;
+    },
+  };
+  const badHub = createCheckinHub({ configDir: tempDir(), logger: { log() {}, warn() {}, error() {} }, providers: [badViewDef] });
+  assert.throws(() => badHub.getService('workbuddy').statusView(), /缺少 disabled/);
+  badHub.close();
 
   const calls = [];
   const dir = tempDir();
@@ -75,6 +120,8 @@ test('签到提供方契约：校验 id/title，hub 可注册多提供方并统�
   assert.equal(hub.has('workbuddy'), true);
   assert.equal(hub.get('none'), null);
   assert.equal(hub.getService('qoder').statusView().provider, 'qoder');
+  assert.equal(hub.list()[0].capabilities.run, true);
+  assert.equal(hub.list()[0].schedule.driver, 'hub');
   assert.deepEqual(hub.start(), ['qoder', 'workbuddy']);
   hub.stop();
   hub.close();
@@ -176,6 +223,7 @@ test('新增 WorkBuddy 提供方无需修改网关/HTTP：通过 hub 注入即�
     assert.equal(res.body.provider, 'workbuddy');
     assert.equal(res.body.sub, '/status');
     assert.equal(res.body.status.ok, true);
+    assert.equal(res.body.status.title, 'WorkBuddy 签到');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     customHub.close();

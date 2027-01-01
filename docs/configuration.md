@@ -21,7 +21,7 @@
 | `version-monitor.json` | 版本巡检状态：`lastCheckAt`、版本快照、`drifts`、`changes`、告警状态与公开客户端上报；不含 Cookie/Token/device_id/fp |
 | `client-packs/` | 客户端画像包目录（热加载）：`<surface>/<版本>.json` 多版本 pack 与 `active.json`（active 指针/回滚栈/灰度）；仅公开版本元数据与指纹，不含账号凭据，详见 [client-profile-packs.md](client-profile-packs.md) |
 | `qoder/` | Qoder 签到独立数据目录：`config.json`、`accounts.json`、`state.json`、`checkin.log`、`machine_id_<realm>` 等（凭据文件 `0600`），不写入豆包账号池 |
-| `workbuddy/` | WorkBuddy 签到独立数据目录（`0700`）：`config.json`（时区/超时/账号间隔）、`accounts.json`（国内版/国际版令牌与账号，`0600`）、`state.json`（每账号最近结果/成功日期/余额/连续失败，`0600`）、`checkin.log`（最近 240 行脱敏日志，`0600`） |
+| `workbuddy/` | WorkBuddy 签到独立数据目录（`0700`）：`config.json`（时区/超时/账号间隔）、`accounts.json`（国内版/国际版令牌与账号，`0600`）、`state.json`（每账号最近结果/成功日期/余额/完整活动与资源包快照/连续失败，`0600`）、`checkin.log`（最近 240 行脱敏日志，`0600`） |
 | `checkin-scheduler.json` | 通用签到调度器状态（`0600`）：各 `driver=hub` 提供方的业务日、尝试次数、退避时间与结果摘要，不含凭据；重启后同日防重复 |
 
 `gateway` 高级配置项（均可在管理后台「高级设置」或 `dcd config set` 中调整）：

@@ -136,14 +136,32 @@ test('WorkBuddy 页面视图：空态与日志兼容字符串/数组/空值', ()
   assert.equal(renderWorkBuddyResultRows([]).length, 0);
 });
 
-test('WorkBuddy 前端组件化契约：纯视图/控制器/弹窗分层，不跨层直接取数', () => {
+test('WorkBuddy 前端组件化契约：通用签到视图/控制器 + 薄弹窗适配，平台页不复制取数与动作', () => {
   const model = read('src/admin/web/components/workbuddy/workbuddy-model.js');
   const view = read('src/admin/web/components/workbuddy/workbuddy-view.js');
   const dialogs = read('src/admin/web/components/workbuddy/workbuddy-dialogs.js');
   const page = read('src/admin/web/pages/workbuddy.js');
+  const controller = read('src/admin/web/pages/checkin-provider-controller.js');
+  const generic = read('src/admin/web/components/checkin/generic-checkin-view.js');
+  const contract = read('src/admin/web/components/checkin/provider-contract.js');
   assert.doesNotMatch(model, /\bdocument\b|\bfetch\(|\bapi\(/);
   assert.doesNotMatch(view, /\bdocument\b|\bfetch\(|\bapi\(|\baddEventListener\b/);
   assert.doesNotMatch(dialogs, /\bfetch\(|\bapi\(/);
+  assert.match(view, /renderCheckinProviderPage/);
+  assert.match(view, /from '\.\.\/checkin\/generic-checkin-view\.js'/);
+  assert.match(generic, /export function renderCheckinProviderPage/);
+  assert.match(generic, /normalizeCheckinStatus/);
+  assert.match(contract, /export function defineCheckinProvider/);
+  assert.match(contract, /export function normalizeCheckinStatus/);
+  assert.match(controller, /createCheckinProviderController/);
+  assert.match(controller, /api\(`\$\{base\}\/status`\)/);
+  assert.match(controller, /api\(`\$\{base\}\/logs`\)/);
+  assert.match(controller, /api\(`\$\{base\}\/run`, \{ method: 'POST'/);
+  assert.match(controller, /api\(`\$\{base\}\/accounts\/toggle`/);
+  assert.match(controller, /api\(`\$\{base\}\/accounts\/rename`/);
+  assert.match(controller, /api\(`\$\{base\}\/accounts\/delete`/);
+  assert.match(controller, /promptAction\(/);
+  assert.match(controller, /confirmAction\(/);
   assert.match(dialogs, /export function openWorkBuddyAccountDialog/);
   assert.match(dialogs, /export function openWorkBuddyLoginDialog/);
   assert.match(dialogs, /role="alert"/);
@@ -155,22 +173,17 @@ test('WorkBuddy 前端组件化契约：纯视图/控制器/弹窗分层，不�
   assert.match(dialogs, /setTimeout\(/);
   assert.match(dialogs, /initialRegion/);
   assert.match(dialogs, /initialName/);
+  assert.match(dialogs, /www\.workbuddy\.cn/);
+  assert.match(dialogs, /WorkBuddy 国内版（www\.workbuddy\.cn）/);
   assert.match(page, /from '\.\.\/components\/workbuddy\/workbuddy-view\.js'/);
   assert.match(page, /from '\.\.\/components\/workbuddy\/workbuddy-dialogs\.js'/);
-  assert.match(page, /const base = '\/checkin\/workbuddy'/);
-  assert.match(page, /\$\{base\}\/status/);
-  assert.match(page, /\$\{base\}\/logs/);
-  assert.match(page, /\$\{base\}\/login\/sites/);
-  assert.match(page, /\$\{base\}\/login\/start/);
-  assert.match(page, /openWorkBuddyAccountDialog\(/);
-  assert.match(page, /openWorkBuddyLoginDialog\(/);
-  assert.match(page, /\$\{base\}\/run`, \{ method: 'POST'/);
-  assert.match(page, /\$\{base\}\/accounts\/toggle`/);
-  assert.match(page, /\$\{base\}\/accounts\/rename`/);
-  assert.match(page, /\$\{base\}\/accounts\/delete`/);
-  assert.match(page, /promptAction\(/);
-  assert.match(page, /confirmAction\(/);
-  assert.match(page, /state\.tab === 'checkin' && state\.checkinProvider === 'workbuddy'/);
+  assert.match(page, /createCheckinProviderController/);
+  assert.match(page, /providerId: 'workbuddy'/);
+  assert.match(page, /prefix: 'workbuddy'/);
+  assert.match(page, /base: '\/checkin\/workbuddy'/);
+  assert.match(page, /openAccountDialog: openWorkBuddyAccountDialog/);
+  assert.match(page, /openLoginDialog: openWorkBuddyLoginDialog/);
+  assert.ok(page.split('\n').length < 30, 'WorkBuddy 页面应保持薄适配，不复制取数与事件逻辑');
 });
 
 test('WorkBuddy 前端接线：注册表/图标/样式/构建入口完整且不改核心页面', () => {
@@ -189,6 +202,9 @@ test('WorkBuddy 前端接线：注册表/图标/样式/构建入口完整且不�
   assert.match(registry, /id: 'workbuddy'/);
   assert.match(registry, /title: 'WorkBuddy 签到'/);
   assert.match(registry, /render: renderWorkBuddy/);
+  assert.match(registry, /defineCheckinProvider/);
+  assert.match(registry, /capabilities: FULL_ACCOUNT_CAPS/);
+  assert.match(main, /import '\.\/styles\/checkin-provider\.css'/);
   assert.match(registry, /icon: 'workbuddy'/);
   assert.match(registry, /id: 'qoder'/);
   assert.match(registry, /id: 'doubao'/);
@@ -204,6 +220,10 @@ test('WorkBuddy 前端接线：注册表/图标/样式/构建入口完整且不�
     'src/admin/web/pages/checkin.js',
     'src/admin/web/components/checkin/provider-registry.js',
     'src/admin/web/components/checkin/checkin-tabs.js',
+    'src/admin/web/components/checkin/provider-contract.js',
+    'src/admin/web/components/checkin/generic-checkin-view.js',
+    'src/admin/web/pages/checkin-provider-controller.js',
+    'src/admin/web/styles/checkin-provider.css',
   ]) assert.equal(fs.existsSync(path.join(root, rel)), true, rel + ' 应存在');
 });
 
@@ -211,4 +231,81 @@ test('WorkBuddy 冒烟脚本覆盖：admin-ui-smoke 包含 WorkBuddy 页签并�
   const smoke = read('scripts/admin-ui-smoke.mjs');
   assert.match(smoke, /workbuddy/);
   assert.match(smoke, /data-checkin-provider="workbuddy"|data-workbuddy-page/);
+});
+
+test('通用签到视图：标准账号 facts / 活动详情 / 余额资源包完整展示且转义', async () => {
+  const { normalizeCheckinStatus, defineCheckinProvider } = await import('../src/admin/web/components/checkin/provider-contract.js');
+  const status = sampleStatus({
+    title: 'WorkBuddy 签到',
+    brand: 'WorkBuddy',
+    capabilities: {
+      accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
+      dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
+    },
+    ui: {
+      brand: 'WorkBuddy', account_label: 'WorkBuddy 账号',
+      account_description: '腾讯 WorkBuddy 每日签到',
+      account_empty_text: '还没有 WorkBuddy 账号。',
+    },
+    accounts: [{
+      id: 'ms猫屋', name: 'ms猫屋', nickname: 'ms猫屋', region: 'cn', region_name: 'WorkBuddy 国内版',
+      source_name: '网页授权', credential: 'tok-12***cdef', disabled: false, today_done: true,
+      status_code: 'ALREADY_CLAIMED', status_label: '今日已签', status_tone: 'ok',
+      status_message: '今日已签到 +100 积分', last_attempt: '2027-01-01 07:07:26',
+      last_reward: 100, streak_days: 2, balance: 500, total_success: 1, consecutive_failures: 0,
+      facts: [
+        { label: '账号类型', value: '个人版' },
+        { label: '手机号', value: '186****1989' },
+        { label: '令牌', value: '有效至 2027-01-02 08:00:00' },
+      ],
+      activity: {
+        activity_name: 'Buddy应用', theme_name: 'Buddy加油站', season: 10,
+        start_time: '2026-09-30 00:00:00', end_time: '2027-12-31 23:59:59',
+        today_credit: 100, daily_credit: 100, tomorrow_credit: 100,
+        cumulative_days: 9, streak_days: 2, total_credits: 300, bonus_credit: 20,
+        next_streak_day: 7, streak_bonus_days: 3, streak_bonus_credit: 30,
+        week_checkin_days: 2, week_progress: [true, true, false, false, false, false, false],
+        checkin_dates: ['2026-12-31', '2027-01-01'], claim_button_text: '立即领取',
+      },
+      balance_detail: {
+        remaining: 500, total: 500, count: 1, totalDosage: 1526,
+        packages: [{ name: 'Buddy AI个人体验版', remaining: 500, total: 500, cycle_end: '2027-02-01', status: 'active' }],
+      },
+      state: { last_status: 'ALREADY_CLAIMED', last_message: '今日已签到 +100 积分', last_reward: 100, total_success: 1 },
+    }],
+    results: [{ account: 'ms猫屋', region_name: 'WorkBuddy 国内版', status: 'ALREADY_CLAIMED', message: '今日已签到', credit: 100, balance: 500, refreshed: true }],
+  });
+  const html = renderWorkBuddyPage({ status, logs: 'ok' });
+  assert.ok(html.includes('data-workbuddy-details-row="ms猫屋"'));
+  assert.ok(html.includes('展开详情：活动：Buddy应用 · 余额 500/500'));
+  assert.ok(html.includes('个人版'));
+  assert.ok(html.includes('186****1989'));
+  assert.ok(html.includes('有效至 2027-01-02 08:00:00'));
+  assert.ok(html.includes('Buddy加油站'));
+  assert.ok(html.includes('第 10 季'));
+  assert.ok(html.includes('累计签到'));
+  assert.ok(html.includes('9 天'));
+  assert.ok(html.includes('下一连续节点'));
+  assert.ok(html.includes('第 7 天'));
+  assert.ok(html.includes('本周进度'));
+  assert.equal((html.match(/checkin-week-dots/g) || []).length >= 1, true);
+  assert.ok(html.includes('余额与资源包'));
+  assert.ok(html.includes('Buddy AI个人体验版'));
+  assert.ok(html.includes('500 / 500'));
+  assert.ok(html.includes('累计消耗 1526'));
+  assert.ok(html.includes('已自动续期令牌'));
+  assert.ok(html.includes('+100 积分'));
+
+  const normalized = normalizeCheckinStatus(status);
+  assert.equal(normalized.summary.enabled, 1);
+  assert.equal(normalized.summary.done, 1);
+  assert.equal(normalized.capabilities.copy_logs, true);
+  assert.throws(() => defineCheckinProvider({ id: 'x' }), /缺少 title/);
+  assert.throws(() => defineCheckinProvider({ id: 'x', title: 'X', short_title: 'X', description: 'x', icon: 'x' }), /缺少 render/);
+  const def = defineCheckinProvider({
+    id: 'future', title: 'Future 签到', short_title: 'Future', description: 'x', icon: 'check',
+    capabilities: { run: true }, render: () => '',
+  });
+  assert.equal(def.capabilities.run, true);
+  assert.equal(def.capabilities.oauth_login, false);
 });

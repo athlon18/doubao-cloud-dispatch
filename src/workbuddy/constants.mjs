@@ -1,67 +1,72 @@
-// Tencent WorkBuddy / CodeBuddy 签到领域常量：国内版（copilot.tencent.com）与国际版（workbuddy.ai）分池。
-// 协议参考 dsh-checkin-all 的 buddy.js / buddy-login.js 与 workbuddy2api 的每日签到实现；
-// 两个产品线的 X-Domain / X-Product-Code / User-Agent 严格隔离，不共用登录态。
+// WorkBuddy 签到领域常量：国内版（www.workbuddy.cn）与国际版（www.workbuddy.ai）分池存储。
+// 协议基线对齐官方 WorkBuddy 5.14.2 桌面端（内置 CLI @genie/agent-cli 2.191.1）：
+// 国内版 auth platform=workbuddy / authId=workbuddy-desktop，国际版 platform=workbuddy-ai / authId=workbuddy-desktop-ai；
+// 两个区域使用独立站点域名、登录授权与账号池，绝不共用登录态或把国内版回退到 CodeBuddy 品牌页。
 export const WORKBUDDY_TIMEZONE = 'Asia/Shanghai';
+export const WORKBUDDY_APP_VERSION = '5.14.2';
+export const WORKBUDDY_CLI_VERSION = '2.191.1';
 
-export const WORKBUDDY_REGIONS = Object.freeze({
-  cn: Object.freeze({
-    id: 'cn',
-    provider_id: 'buddy',
-    name: 'WorkBuddy 国内版',
-    short_name: '国内版',
-    endpoint: 'https://copilot.tencent.com',
-    api_domain: 'copilot.tencent.com',
-    product_code: 'codebuddy',
-    platform: 'ide',
-    user_agent: 'CodeBuddyIDE/1.106.1',
-    plugin_version: '1.106.1',
-    append_session_params: true,
-  }),
-  intl: Object.freeze({
-    id: 'intl',
-    provider_id: 'buddy-intl',
-    name: 'WorkBuddy 国际版',
-    short_name: '国际版',
-    endpoint: 'https://www.workbuddy.ai',
-    api_domain: 'www.workbuddy.ai',
-    product_code: 'workbuddy',
-    platform: 'ide',
-    user_agent: 'WorkBuddy/5.5.2 WorkBuddy AI/5.5.2 CLI/5.5.2',
-    plugin_version: '5.5.2',
-    append_session_params: true,
-  }),
+const SHARED_CLIENT = Object.freeze({
+  appName: 'WorkBuddy',
+  appVersion: WORKBUDDY_APP_VERSION,
+  cliVersion: WORKBUDDY_CLI_VERSION,
+  pluginVersion: WORKBUDDY_APP_VERSION,
+  productCode: 'workbuddy',
+  userAgent: `WorkBuddy/${WORKBUDDY_APP_VERSION} WorkBuddy/${WORKBUDDY_APP_VERSION} CLI/${WORKBUDDY_CLI_VERSION}`,
+  appendSessionParams: true,
 });
 
-export const WORKBUDDY_PRODUCTS = Object.freeze({
+const PRODUCTS = Object.freeze({
   cn: Object.freeze({
-    id: 'codebuddy',
-    providerId: 'buddy',
+    ...SHARED_CLIENT,
+    id: 'workbuddy',
+    region: 'cn',
+    providerId: 'workbuddy',
     name: 'WorkBuddy 国内版',
     short: 'WorkBuddy',
+    short_name: '国内版',
     label: 'WorkBuddy（国内版）',
-    endpoint: 'https://copilot.tencent.com',
-    apiDomain: 'copilot.tencent.com',
-    productCode: 'codebuddy',
-    platform: 'ide',
-    userAgent: 'CodeBuddyIDE/1.106.1',
-    pluginVersion: '1.106.1',
-    appendSessionParams: true,
+    endpoint: 'https://www.workbuddy.cn',
+    apiDomain: 'www.workbuddy.cn',
+    platform: 'workbuddy',
+    authId: 'workbuddy-desktop',
   }),
   intl: Object.freeze({
-    id: 'workbuddy',
-    providerId: 'buddy-intl',
+    ...SHARED_CLIENT,
+    id: 'workbuddy-ai',
+    region: 'intl',
+    providerId: 'workbuddy',
     name: 'WorkBuddy 国际版',
-    short: 'WorkBuddy 国际',
+    short: 'WorkBuddy AI',
+    short_name: '国际版',
     label: 'WorkBuddy（国际版）',
     endpoint: 'https://www.workbuddy.ai',
     apiDomain: 'www.workbuddy.ai',
-    productCode: 'workbuddy',
-    platform: 'ide',
-    userAgent: 'WorkBuddy/5.5.2 WorkBuddy AI/5.5.2 CLI/5.5.2',
-    pluginVersion: '5.5.2',
-    appendSessionParams: true,
+    platform: 'workbuddy-ai',
+    authId: 'workbuddy-desktop-ai',
   }),
 });
+
+export const WORKBUDDY_PRODUCTS = PRODUCTS;
+
+export const WORKBUDDY_REGIONS = Object.freeze(Object.fromEntries(
+  Object.entries(PRODUCTS).map(([region, p]) => [region, Object.freeze({
+    id: region,
+    provider_id: p.providerId,
+    name: p.name,
+    short_name: p.short_name,
+    endpoint: p.endpoint,
+    api_domain: p.apiDomain,
+    product_code: p.productCode,
+    platform: p.platform,
+    auth_id: p.authId,
+    user_agent: p.userAgent,
+    plugin_version: p.pluginVersion,
+    cli_version: p.cliVersion,
+    app_version: p.appVersion,
+    append_session_params: p.appendSessionParams,
+  })]),
+));
 
 export const WORKBUDDY_ENDPOINTS = Object.freeze({
   checkinStatus: '/v2/billing/meter/checkin-activity-status',
@@ -69,7 +74,9 @@ export const WORKBUDDY_ENDPOINTS = Object.freeze({
   userResource: '/v2/billing/meter/get-user-resource',
   authState: '/v2/plugin/auth/state',
   authToken: '/v2/plugin/auth/token',
+  tokenRefresh: '/v2/plugin/auth/token/refresh',
   loginAccount: '/v2/plugin/login/account',
+  accounts: '/v2/plugin/accounts',
 });
 
 export const WORKBUDDY_CODES = Object.freeze({
@@ -115,7 +122,7 @@ export const WORKBUDDY_SCHEDULE = Object.freeze({
 
 export function normalizeRegion(value) {
   const text = String(value || '').trim().toLowerCase();
-  return text === 'intl' || text === 'global' ? 'intl' : 'cn';
+  return text === 'intl' || text === 'global' || text === 'workbuddy-ai' ? 'intl' : 'cn';
 }
 
 export function regionInfo(value) {

@@ -11,6 +11,10 @@ export const workbuddyCheckinProvider = {
   short_title: 'WorkBuddy',
   description: '腾讯 WorkBuddy 每日签到（国内版 / 国际版）：网页授权登录、令牌管理、自动与手动领取',
   icon: 'workbuddy',
+  capabilities: {
+    accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
+    dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
+  },
   env_disable: 'DCD_WORKBUDDY_SCHEDULER',
   schedule: WORKBUDDY_SCHEDULE,
   createService(ctx = {}) {
