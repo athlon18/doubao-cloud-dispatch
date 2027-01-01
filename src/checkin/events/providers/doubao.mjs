@@ -96,7 +96,8 @@ function buildAccountView(account, result) {
       code: invite.code, code_label: '邀请码', code_expires_at: invite.expire_at || '',
       link: invite.share_url ? { label: '打开分享页', url: invite.share_url } : null,
       metrics: baseMetrics(invite),
-      note: invite.share_text || invite.share_subtitle || '',
+      note: invite.share_text || invite.share_subtitle
+        || (exhausted && invite.code_available ? '官方接口仍保留该账号的历史邀请码，但邀请名额已用完' : ''),
       disabled: false, actions: [],
     };
   }
@@ -115,8 +116,10 @@ function buildAccountView(account, result) {
       code: '', code_label: '邀请码', code_expires_at: '', link: null,
       metrics: baseMetrics(invite),
       note: exhausted
-        ? `官方接口未再下发邀请码（${invite.result_code || 'INVITATION_DISABLED'}）；该账号${invited !== null ? `已邀请 ${invited} 人，` : ''}邀请名额已用完，历史邀请码仅保存在官方 App 本地`
-        : `官方接口未下发邀请码（${invite.result_code || 'INVITATION_DISABLED'}）；账号已有 ${formatInt(invite.remain ?? 0)}/${formatInt(invite.max_uses ?? 0)} 次邀请机会，邀请码仅保存在官方 App 本地缓存`,
+        ? `官方接口返回邀请名额已用完（${invite.result_code || 'INVITE_CODE_EXHAUSTED'}）；该账号${invited !== null ? `已邀请 ${invited} 人，` : ''}当前无可邀请名额`
+        : (invite.result_code === 'RISK_REJECTED'
+          ? '官方接口风控拒绝（RISK_REJECTED），请稍后刷新重试或核对账号登录态与设备身份'
+          : `官方接口未下发邀请码（${invite.result_code || 'INVITATION_DISABLED'}）；账号当前有 ${formatInt(invite.remain ?? 0)}/${formatInt(invite.max_uses ?? 0)} 次邀请机会`),
       disabled: false, actions: [],
     };
   }

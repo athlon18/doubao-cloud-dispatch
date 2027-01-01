@@ -8,6 +8,7 @@ import { createAdminStore } from '../src/admin/store.mjs';
 import { deriveAndroidSessionKey } from '../src/cloud/android-offline.mjs';
 import {
   generateAndroidKeyhubEeInfo,
+  buildKeyhubHandshakeRequest,
   maybeAutoRefreshAndroidBundleFile,
   needsAndroidEeRefresh,
   encryptAndroidEeKey,
@@ -106,6 +107,20 @@ function makeMockFetch({ uid = UID } = {}) {
   };
   return { fetchImpl, calls, issued };
 }
+
+test('Android keyhub：支持按接口覆盖 app_id 与 UA（小豆独立 App 1068172）', () => {
+  const req = buildKeyhubHandshakeRequest({
+    did: '1234567890123457',
+    nowMs: Date.parse('2027-01-02T00:00:00.000Z'),
+    appId: '1068172',
+    userAgent: 'com.larus.doubaom/15090040 (Linux; U; Android 12; zh_CN)',
+  });
+  assert.equal(req.payload.app_id, '1068172');
+  assert.equal(req.payload.did, '1234567890123457');
+  assert.equal(req.headers['user-agent'], 'com.larus.doubaom/15090040 (Linux; U; Android 12; zh_CN)');
+  assert.equal(typeof req.headers['x-tt-s-sign'], 'string');
+  assert.ok(req.headers['x-tt-s-sign'].length > 20);
+});
 
 test('Android keyhub：纯协议握手字段/签名正确，HKDF 短长票密钥可解出且封装为 ee.info key', async () => {
   const now = Date.parse('2027-01-02T00:00:00.000Z');

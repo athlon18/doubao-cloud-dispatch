@@ -21,3 +21,6 @@ raw-*.txt
 /data/
 /cache/
 /.env.gateway
+
+# Android 动态签名私有材料（不入库、不COPY进镜像）
+/android-private/

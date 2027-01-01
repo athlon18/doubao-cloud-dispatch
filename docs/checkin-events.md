@@ -69,14 +69,17 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
 
 ### 豆包 · 小豆邀请（`doubao` / `xiaodou-invite`）
 
-- 接口：`POST https://api-normal.doubao.com/alice/ug/campaign/onboarding/invite_code/create/` 查询/生成邀请码；`POST .../invite_code/redeem/` 兑换邀请码（来自豆包主 App `OnboardingApi.redeemInviteCode`）。
-- 请求体：create 接口 `{ "get_only": true }` 只读查询现成邀请码，`{ "get_only": false }` 才申请生成新码；redeem 接口 `{ "code": "<6 位邀请码>" }`。
+- 接口：`POST https://api-normal.doubao.com/alice/ug/campaign/onboarding/invite_code/create/` 查询/生成邀请码；`POST .../invite_code/redeem/` 兑换邀请码（来自小豆独立 App `com.larus.doubaom` 15.9.0 的 `OnboardingApi.createInviteCode(true)` / `redeemInviteCode`，body 真实为 `{ "get_only": true }` 与 `{ "code": "<6 位邀请码>" }`）。
 - 邀请码输入归一化：支持纯 6 位字母数字、`M-XXXXXX`、`https://activity.doubao.com/ug/invite-share/...` 分享链接，以及包含「邀请码：XXXXXX」的整段分享文案；统一去 `M-` 并转大写，非法输入在发请求前直接报错。
-- 认证与身份：复用豆包账号池账号的 `cookieHeader`；query 中 `device_id` 使用账号 `identity.deviceId`（缺省回退 `iid`/账号 id），其余字段使用豆包主 App 16.4.0 的 Android 参数（`aid=482431`、`real_aid=482431`、`app_name=nova_ai`、`version_code=16040040`、`version_name=16.4.0`、`manifest_version_code=16040040`、`update_version_code=16040040`、`device_platform=android`、`device_brand=Linux`、`channel=official` 等完整字段）；UA 为 `com.larus.nova/16040040 (Linux; U; Android 14; zh_CN)`，并带 `agw-js-conv: str`。使用小豆独立 App 身份（`aid=1068172` / `com.larus.doubaom`）会全部返回 `710010101`，属于错误身份，不要再回退。
-- 响应归一化：`data.code="------"` 或 `data.result_code="INVITATION_DISABLED"` 视为官方接口当前不下发邀请码，前端不展示占位码，也不标为“待生成”。
+- 认证与身份：复用豆包账号池账号的 `cookieHeader`（`sessionid` 同步作 `x-Tt-Token`）。活动接口必须使用小豆独立 App Android 身份并带动态签名：
+  - query 基于账号的 Android 线路会话包重建，并覆盖 `aid=1068172`、`real_aid=1068172`、`app_name=nova_ai`、`version_code=15090040`、`version_name=15.9.0`、`manifest_version_code=15090040`、`update_version_code=15090040`；
+  - 请求头 `X-SS-DP: 1068172`，UA 为 `com.larus.doubaom/15090040 (Linux; U; Android 12; zh_CN; 2107119DC; Build/SKQ1.220213.001; Cronet/TTNetVersion:54e7c344 2026-11-26 QuicVersion:a02c7990 2026-11-23)`；
+  - 设备标识优先对齐动态签名 manifest 的 `bootstrap.deviceId/installId`，并通过 keyhub（`app_id=1068172`）实时握手生成 `ee.info` 短/长票；请求体经 Android 动态签名侧车加密签名，响应按 `x-tt-e-p` 解密并解压；
+  - 无 Android 线路或签名材料不可用时回退纯 HTTP 小豆身份请求，但服务端可能返回 `RISK_REJECTED`，不再错误宣称“小豆 App 全是 710010101”或“邀请码只在 App 本地缓存”。小豆 App 也确认并不存在“真机离线包”，移动端登录态由扫码/验证码会话获得。
+- 响应归一化：`data.code="------"` 或 `data.result_code="INVITATION_DISABLED"` 视为当前不下发邀请码，前端不展示占位码；`result_code="RISK_REJECTED"` 单独归因为 `risk_rejected`；`result_code="INVITE_CODE_EXHAUSTED"` 表示邀请名额已用完，接口可能仍返回历史邀请码。
 - 账号状态：
-  - `code` 为有效邀请码：`status=active`，显示邀请码与复制；`remain=0` 时显示“名额已用完”。
-  - `code=0` 且返回 `------ / INVITATION_DISABLED`：读取 `remain/max_uses/reward_summary` 展示邀请进度；`remain=0` 显示“名额已用完”，其余显示“已参与活动”，并说明邀请码仅保存在官方 App 本地缓存，不提供生成动作。
+  - `code` 为有效邀请码：`status=active`，显示邀请码与复制；`remain=0` 时显示“名额已用完”，接口仍返回历史邀请码时保留展示并在备注说明。
+  - `code=0` 且返回 `------ / INVITATION_DISABLED` 或 `RISK_REJECTED`：读取 `remain/max_uses/reward_summary` 展示邀请进度并说明真实 result_code，不提供生成动作。
   - 业务码 `625002011`（邀请码功能暂不可用）：`status=no_code`，显示“暂无资格”，提供 `redeem`「填写邀请码」动作（粘贴邀请码兑换后刷新活动状态），不提供 `generate`。
   - 业务码 `710010101`（暂时无法生成邀请码）：`status=no_code`，显示“暂无邀请码”，提供 `redeem`「填写邀请码」与 `generate`「生成邀请码」动作（`generate` 带二次确认）。
   - redeem 接口响应归一化：根 `code=0` 且 `data.success=true` 视为兑换成功，返回 `{ ok, code, result_code, reward_offer_visible, message }`；业务失败或 `success=false` 抛出接口 `msg`；实测未参与账号用随机无效码请求会返回业务提示“邀测名额已满，暂无法使用邀请码”，请求路径与请求体已被服务端正确处理。

@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [0.22.3] - 2027-01-02
+
+### 修复
+- **活动中心「小豆邀请」改走真实小豆独立 App 接口**：依据小豆独立 App `com.larus.doubaom` 15.9.0 反编译与实测，`invite_code/create/` 与 `redeem/` 使用 `aid=1068172`、`app_name=nova_ai`、`version_code=15090040`、`version_name=15.9.0`、`X-SS-DP: 1068172` 与 `com.larus.doubaom/15090040 ...` UA；`src/cloud/account-invite.mjs` 对配置了 Android 线路的账号自动从 `mobile-android-*.json` 重建 query、对齐动态签名 manifest 的 `bootstrap.deviceId/installId`，通过 keyhub `app_id=1068172` 握手生成短/长票 `ee.info`，再经 `prepareAndroidOfflineRequest` 走 Android 动态签名并解密/解压响应；无可用签名材料时回退纯 HTTP 小豆身份请求。
+- **`src/cloud/android-keyhub.mjs` 支持按接口覆盖 `app_id` 与 UA**：`buildKeyhubHandshakeRequest` / `generateAndroidKeyhubEeInfo` 新增 `appId` 与 `userAgent` 可选参数，默认仍为主 App `482431`，不改变既有 Android 线路生成行为。
+- **风控拒绝与名额用完语义纠正**：`normalizeXiaodouInviteResponse` 区分 `INVITATION_DISABLED` 与 `RISK_REJECTED`；`fetchXiaodouInvite` 返回 `risk_rejected` / `invite_code_exhausted` 原因；活动适配器移除“邀请码仅保存在官方 App 本地缓存”的错误文案，名额用完但接口仍返回历史邀请码时保留展示并说明。
+- **容器部署私有材料挂载说明**：`docs/container.md` 明确 `DCD_ANDROID_PRIVATE_DIR` 属于 compose 插值变量，需放在项目根 `.env` 或导出，不能只写在 `env_file` `.env.gateway`；`.gitignore` / `.dockerignore` 增加 `android-private` 防泄漏。
+
+### 测试与验证
+- 更新 `test/cloud-checkin-events.test.mjs`：小豆独立 App query 参数、`RISK_REJECTED` 原因、名额用完保留历史码与去除本地缓存文案回归；`test/cloud-android-route-session.test.mjs` 新增 keyhub `app_id=1068172`/UA 覆盖单测。
+- 本地实测 `fetchXiaodouInvite` 经签名链路可对真实账号返回服务端 `RISK_REJECTED`/剩余次数（与直接探测一致）；生产容器需挂载真实 `/data/dcd-android-private` 后完成真机账号邀请码验收。
+
+### 版本
+- **版本**：`0.22.2` → `0.22.3`（`package.json` / `package-lock.json` / `compose.yaml` / `README.md` 同步）。
+
 ## [0.22.2] - 2027-01-02
 
 ### 修复

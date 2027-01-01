@@ -98,14 +98,15 @@ function hkdf32(sharedSecret, salt, infoAscii) {
 }
 
 /** 构造一次 keyhub 握手请求（导出用于单测签名与字段顺序校验）。 */
-export function buildKeyhubHandshakeRequest({ did, nowMs = Date.now() } = {}) {
+export function buildKeyhubHandshakeRequest({ did, nowMs = Date.now(), appId = KEYHUB_APP_ID, userAgent = KEYHUB_ANDROID_UA } = {}) {
   const deviceId = String(did ?? '').trim();
+  const appIdText = String(appId ?? '').trim() || KEYHUB_APP_ID;
   if (!deviceId) throw new AndroidKeyhubError('生成 Android ee.info 需要设备标识 did', { code: 'ANDROID_KEYHUB_DID_REQUIRED', statusCode: 400 });
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const clientRandom = crypto.randomBytes(32);
   const trace = crypto.randomBytes(16).toString('hex');
   const payload = {
-    app_id: KEYHUB_APP_ID,
+    app_id: appIdText,
     cipher_suites: [4097],
     did: deviceId,
     key_shares: [{ curve: 'secp256r1', pubkey: rawPublicKeyFromKeyObject(publicKey).toString('base64') }],
@@ -119,7 +120,7 @@ export function buildKeyhubHandshakeRequest({ did, nowMs = Date.now() } = {}) {
     'content-type': 'application/json',
     'x-tt-request-tag': 's=0;p=0',
     'x-tt-trace-id': `00-${trace}-${trace.slice(0, 16)}-01`,
-    'user-agent': KEYHUB_ANDROID_UA,
+    'user-agent': String(userAgent || KEYHUB_ANDROID_UA),
     'accept-encoding': 'gzip, deflate, br',
     'x-neptune': '-8|50:51:59:30:40:47:49:31:39',
   };
@@ -138,6 +139,8 @@ export async function generateAndroidKeyhubEeInfo({
   fetchImpl = globalThis.fetch,
   nowMs = Date.now(),
   timeoutMs = 15000,
+  appId = KEYHUB_APP_ID,
+  userAgent = KEYHUB_ANDROID_UA,
 } = {}) {
   const realUid = String(uid ?? '').trim();
   if (!/^\d{5,24}$/.test(realUid)) {
@@ -150,7 +153,7 @@ export async function generateAndroidKeyhubEeInfo({
   }
   if (typeof fetchImpl !== 'function') throw new AndroidKeyhubError('fetchImpl 不可用', { code: 'ANDROID_KEYHUB_FETCH_UNAVAILABLE' });
 
-  const prepared = buildKeyhubHandshakeRequest({ did, nowMs });
+  const prepared = buildKeyhubHandshakeRequest({ did, nowMs, appId, userAgent });
   let res;
   try {
     res = await fetchImpl(KEYHUB_HANDSHAKE_URL, {
