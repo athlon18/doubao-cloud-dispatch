@@ -1,5 +1,6 @@
 // Qoder 签到提供方：把 src/qoder 领域模块适配为通用签到 Provider。
 import { createQoderService } from '../../qoder/index.mjs';
+import { QODER_CHECKIN_CAPABILITIES, QODER_CHECKIN_UI } from '../../qoder/constants.mjs';
 import { handleQoderAdmin } from './qoder-admin.mjs';
 import { runQoderCli } from './qoder-cli.mjs';
 
@@ -9,10 +10,8 @@ export const qoderCheckinProvider = {
   short_title: 'Qoder',
   description: '每日 Credits / QBot 活动自动领取与多账号令牌管理',
   icon: 'qoder',
-  capabilities: {
-    accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
-    dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
-  },
+  capabilities: QODER_CHECKIN_CAPABILITIES,
+  ui: QODER_CHECKIN_UI,
   env_disable: 'DCD_QODER_SCHEDULER',
   schedule: {
     timezone: 'Asia/Shanghai',

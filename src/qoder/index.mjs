@@ -1,6 +1,10 @@
 // Qoder 签到模块入口：独立限界上下文，向 DCD 管理后台提供状态、账号、登录、执行与日志能力。
 // 不 import DCD 的豆包账号池 / 网关 / 管理端内部模块；所有 I/O 依赖均可注入用于契约测试。
-import { QODER_STATUS, QODER_SITES, defaultQoderConfig } from './constants.mjs';
+import {
+  QODER_STATUS, QODER_SITES, defaultQoderConfig,
+  QODER_CHECKIN_CAPABILITIES, QODER_CHECKIN_UI,
+} from './constants.mjs';
+import { buildCheckinStatusView } from '../checkin/status-view.mjs';
 import { buildApiBaseForRealm } from './client.mjs';
 import {
   QoderRegistry, QoderStateStore, QoderLogSink, qoderPaths, loadQoderConfig,
@@ -22,6 +26,7 @@ function publicState(st) {
     last_status: st.last_status || '',
     last_message: st.last_message || '',
     last_quota: st.last_quota || '',
+    last_reward: st.last_reward != null ? Number(st.last_reward) : null,
     consecutive_failures: Number(st.consecutive_failures || 0),
     total_success: Number(st.total_success || 0),
   };
@@ -71,7 +76,19 @@ export function createQoderService({
     cfg, registry, stateStore, logger: logSink, fetchImpl, now,
     ...(sleepImpl ? { sleepImpl } : {}),
   });
-  const scheduler = new QoderScheduler({ cfg, runner, logger: logSink, now, timers });
+  let lastManual = null;
+  let lastScheduled = null;
+  const roundRecord = (results, trigger, extra = {}) => ({
+    at: localDateTimeString(now(), cfg.timezone),
+    count: Array.isArray(results) ? results.length : 0,
+    results: Array.isArray(results) ? results : [],
+    trigger,
+    ...extra,
+  });
+  const scheduler = new QoderScheduler({
+    cfg, runner, logger: logSink, now, timers,
+    onScheduled: (reason, results) => { lastScheduled = roundRecord(results, 'scheduled', { reason }); },
+  });
 
   function apiBaseFor(realm) {
     return buildApiBaseForRealm(cfg, normalizeRealm(realm));
@@ -81,72 +98,82 @@ export function createQoderService({
     const nowMs = now();
     const today = localDateKey(nowMs, cfg.timezone);
     const stateSnap = stateStore.snapshot();
-    const QODER_LABEL = {
-      CLAIMED: ['已领取', 'ok'], ALREADY_CLAIMED: ['已领取', 'ok'], SKIPPED: ['已跳过', ''],
-      BLOCKED: ['同设备已领', 'warn'], NO_CAMPAIGN: ['待放出', 'warn'], FAILED: ['失败', 'danger'], DRY_RUN: ['预演', ''],
-    };
     const views = registry.views().map((view) => {
       const st = stateSnap.accounts?.[view.name] || {};
       const pub = publicState(st);
       const code = pub.last_status || '';
       const todayDone = st.last_success_date === today;
-      const [label, tone] = todayDone && !code
-        ? ['今日已签', 'ok']
-        : (QODER_LABEL[code] || [code || '待签到', code ? '' : 'warn']);
+      const quotaText = pub.last_quota || '';
       return {
         ...view,
         state: pub,
-        today_done: todayDone,
         id: view.name,
         name: view.name,
+        nickname: view.nickname || '',
+        region: view.realm || 'cn',
+        region_name: view.realm_name || (view.realm === 'intl' ? '国际版' : '国内版'),
         channel: view.mode_name || view.mode || '',
+        source: view.source || '',
+        source_name: view.mode_name || view.mode || '令牌',
+        credential: view.credential || '-',
         disabled: view.disabled === true,
         enabled: view.disabled !== true,
-        status_code: code,
-        status_label: label,
-        status_tone: tone,
+        today_done: todayDone,
+        status_code: code || (todayDone ? 'ALREADY_CLAIMED' : 'PENDING'),
         status_message: pub.last_message || '',
         last_attempt: pub.last_attempt || '',
-        last_reward: null,
+        next_attempt_at: '',
+        last_reward: pub.last_reward ?? null,
         streak_days: null,
         balance: null,
+        quota_text: quotaText,
         total_success: Number(pub.total_success || 0),
         consecutive_failures: Number(pub.consecutive_failures || 0),
+        primary: false,
         facts: [
           view.nickname && view.nickname !== view.name ? { label: '昵称', value: view.nickname } : null,
           view.uid ? { label: 'UID', value: view.uid } : null,
           view.realm_name || view.realm ? { label: '区域', value: view.realm_name || view.realm } : null,
-          pub.last_quota ? { label: '套餐剩余', value: pub.last_quota } : null,
+          quotaText ? { label: '套餐剩余', value: quotaText } : null,
         ].filter(Boolean),
         activity: null,
         balance_detail: null,
+        token: pub.token || null,
         actions: ['run', 'toggle', 'rename', 'delete'],
+        state: pub,
       };
     });
-    const enabled = views.filter((a) => !a.disabled);
-    return {
+    return buildCheckinStatusView({
       provider: 'qoder',
       title: 'Qoder 签到',
+      short_title: 'Qoder',
       brand: 'Qoder',
+      description: '每日 Credits / QBot 活动自动领取与多账号令牌管理',
+      icon: 'qoder',
+      capabilities: QODER_CHECKIN_CAPABILITIES,
+      ui: QODER_CHECKIN_UI,
       today,
       now: localDateTimeString(nowMs, cfg.timezone),
       timezone: cfg.timezone,
       schedule: {
-        timezone: cfg.timezone, reset_at: '10:00', run_at: '10:00', driver: 'service',
+        timezone: cfg.timezone,
+        reset_at: '10:00',
+        run_at: '10:00',
+        catch_up: true,
+        driver: 'service',
+        jitter_seconds: Number(cfg.schedule.jitter_seconds || 0),
+        account_gap_seconds: Number(cfg.schedule.account_gap_seconds || 0),
         cron: cfg.schedule.cron,
+        note: '每日 10:00 活动换轮后执行；实际 cron 可在 Qoder 配置中调整',
       },
-      cron: cfg.schedule.cron,
-      api_base: cfg.api_base,
       running: runner.isRunning(),
-      stats: {
-        total: views.length,
-        enabled: enabled.length,
-        today_done: enabled.filter((a) => a.today_done).length,
-        failed: enabled.filter((a) => a.state.last_status === 'FAILED').length,
-      },
       accounts: views,
       results: runner.lastResults(),
-    };
+      last_manual: lastManual,
+      last_scheduled: lastScheduled,
+      cron: cfg.schedule.cron,
+      api_base: cfg.api_base,
+    });
   }
 
   function addAccount(body = {}) {
@@ -226,9 +253,12 @@ export function createQoderService({
     const filter = String(account || '').trim();
     if (wait) {
       const results = await runner.runAll({ filter, force, dryRun });
+      lastManual = roundRecord(results, 'manual', { dry_run: dryRun === true });
       return { ok: true, results };
     }
-    runner.runAll({ filter, force, dryRun }).catch((err) => logSink.warn(`手动签到执行失败: ${err?.message || err}`));
+    runner.runAll({ filter, force, dryRun })
+      .then((results) => { lastManual = roundRecord(results, 'manual', { dry_run: dryRun === true }); })
+      .catch((err) => logSink.warn(`手动签到执行失败: ${err?.message || err}`));
     return { ok: true, message: `已触发：${filter || '全部账号'}，请稍后刷新查看结果` };
   }
 

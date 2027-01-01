@@ -40,10 +40,10 @@
 
 签到提供方接口（均需管理员会话，写操作使用 `POST`，错误统一 `{ ok:false, error:{ message }, message }`）：
 
-- `GET /api/admin/checkin` / `GET /api/admin/checkin/providers`：返回 `{ providers: hub.list() }`，含 `id` / `title` / `icon` / `enabled` / `schedule` 等公开元信息（不含凭据）。
+- `GET /api/admin/checkin` / `GET /api/admin/checkin/providers`：返回 `{ providers: hub.list() }`，含 `id` / `title` / `short_title` / `description` / `icon` / `enabled` / `capabilities` / `schedule` / `ui`（schema v1 界面描述）等公开元信息（不含凭据）。
 - `GET|POST /api/admin/checkin/<provider>/<suffix...>`：统一分发给内置提供方（`qoder` / `doubao` / `workbuddy`），未知提供方 404、未启用 503；旧 `/api/admin/qoder/*` 保留兼容别名。
 - 豆包：`GET /api/admin/checkin/doubao/status`、`GET /api/admin/checkin/doubao/accounts`、`POST /api/admin/checkin/doubao/run`。
-- WorkBuddy：`GET /api/admin/checkin/workbuddy/status|results|logs|accounts|login/sites`、`GET /api/admin/checkin/workbuddy/login/status?state=`、`GET /api/admin/checkin/workbuddy/login/qr?state=`（PNG）；`POST /api/admin/checkin/workbuddy/run`（`{ account?, force?, dry_run?, wait? }`）、`/accounts`（`{ name, region: 'cn'|'intl', access_token|token, refresh_token?, access_expires_at?, refresh_expires_at?, domain?, token_type?, user_id?, enterprise_id?, enterprise_name?, nickname?, account_type?, phone_masked?, avatar_url?, uin? }`）、`/accounts/delete|toggle|rename`、`/login/start`（`{ region?, name? }`，返回二维码 data URL 与授权链接）、`/login/cancel`。`/status` 返回标准状态视图（`provider/title/brand/ui/capabilities/schedule/accounts[]/stats/results`），账号含标准字段 `status_label/status_tone/today_done/facts[]/activity/balance_detail/token`，只返回脱敏凭证；完整字段见 [workbuddy-checkin.md](workbuddy-checkin.md)。
+- WorkBuddy：`GET /api/admin/checkin/workbuddy/status|results|logs|accounts|login/sites`、`GET /api/admin/checkin/workbuddy/login/status?state=`、`GET /api/admin/checkin/workbuddy/login/qr?state=`（PNG）；`POST /api/admin/checkin/workbuddy/run`（`{ account?, force?, dry_run?, wait? }`）、`/accounts`（`{ name, region: 'cn'|'intl', access_token|token, refresh_token?, access_expires_at?, refresh_expires_at?, domain?, token_type?, user_id?, enterprise_id?, enterprise_name?, nickname?, account_type?, phone_masked?, avatar_url?, uin? }`）、`/accounts/delete|toggle|rename`、`/login/start`（`{ region?, name? }`，返回二维码 data URL 与授权链接）、`/login/cancel`。`/status` 返回标准状态视图（schema v1：`provider/title/brand/description/icon/now/ui/capabilities/schedule/accounts[]/stats/results/last_manual/last_scheduled`），账号含标准字段 `status_label/status_tone/today_done/facts[]/activity/balance_detail/token`，只返回脱敏凭证；完整字段见 [workbuddy-checkin.md](workbuddy-checkin.md)。
 
 版本巡检接口：
 

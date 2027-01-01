@@ -12,6 +12,32 @@ function tempDir(prefix = 'dcd-checkin-hub-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+const FAKE_CAPS = Object.freeze({
+  accounts: true, manual_token: false, oauth_login: false, run: true, run_account: true,
+  dry_run: false, logs: true, toggle: false, rename: false, delete: false, copy_logs: false,
+});
+
+function fakeUi(id, title, capabilities = FAKE_CAPS) {
+  return {
+    schema_version: 1,
+    brand: title.replace(/\s*签到$/, '') || id,
+    icon: 'check',
+    account_label: `${title} 账号`,
+    account_description: `${title} provider`,
+    account_empty_text: `还没有 ${title} 账号`,
+    login_title: `${title} 登录`,
+    login_help: `${title} 登录帮助`,
+    manual_title: `${title} 手动添加`,
+    logs_description: `${title} 日志`,
+    regions: [{ id: 'cn', name: '国内版' }],
+    form_fields: ['name'],
+    detail_sections: ['facts'],
+    reward_unit: '积分',
+    status_meta: { PENDING: { label: '待签到', tone: 'warn' } },
+    capabilities,
+  };
+}
+
 function fakeProvider(id, title, calls) {
   return {
     id,
@@ -20,6 +46,7 @@ function fakeProvider(id, title, calls) {
     description: `${title} provider`,
     icon: 'check',
     capabilities: { accounts: true, run: true, logs: true },
+    ui: fakeUi(id, title),
     schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', driver: 'hub' },
     createService() {
       return {
@@ -30,9 +57,26 @@ function fakeProvider(id, title, calls) {
         logs() { return ''; },
         statusView() {
           return {
-            provider: id, title, today: '2027-01-01', timezone: 'Asia/Shanghai', running: false,
-            schedule: { reset_at: '00:00', run_at: '00:05', driver: 'hub' },
-            stats: { total: 0 }, accounts: [], results: [], ok: true,
+            schema_version: 1,
+            provider: id,
+            title,
+            short_title: title,
+            brand: title.replace(/\s*签到$/, '') || id,
+            description: `${title} provider`,
+            icon: 'check',
+            capabilities: FAKE_CAPS,
+            ui: fakeUi(id, title),
+            today: '2027-01-01',
+            now: '2027-01-01 08:00:00',
+            timezone: 'Asia/Shanghai',
+            running: false,
+            schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', driver: 'hub', catch_up: true, jitter_seconds: 0, account_gap_seconds: 0, note: '' },
+            stats: { total: 0, enabled: 0, disabled: 0, today_done: 0, pending: 0, needs_login: 0, failed: 0 },
+            accounts: [],
+            results: [],
+            last_manual: null,
+            last_scheduled: null,
+            ok: true,
           };
         },
       };
@@ -106,7 +150,7 @@ test('签到提供方契约：强校验元信息/能力/服务方法/标准状�
     },
   };
   const badHub = createCheckinHub({ configDir: tempDir(), logger: { log() {}, warn() {}, error() {} }, providers: [badViewDef] });
-  assert.throws(() => badHub.getService('workbuddy').statusView(), /缺少 disabled/);
+  assert.throws(() => badHub.getService('workbuddy').statusView(), /accounts\[0\]/);
   badHub.close();
 
   const calls = [];

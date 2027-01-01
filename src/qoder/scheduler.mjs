@@ -2,7 +2,7 @@
 import { cronMatches, validateCron, zonedParts, localDateKey } from './schedule.mjs';
 
 export class QoderScheduler {
-  constructor({ cfg, runner, logger, now = Date.now, timers = {} }) {
+  constructor({ cfg, runner, logger, now = Date.now, timers = {}, onScheduled = null }) {
     this.cfg = cfg;
     this.runner = runner;
     this.logger = logger;
@@ -16,6 +16,7 @@ export class QoderScheduler {
     this.lastCronKey = '';
     this.lastCatchupKey = '';
     this.started = false;
+    this.onScheduled = typeof onScheduled === 'function' ? onScheduled : null;
   }
 
   start() {
@@ -30,7 +31,7 @@ export class QoderScheduler {
     this.interval?.unref?.();
     if (this.cfg.schedule.run_on_start) {
       this.startupTimer = this.setTimeoutImpl(() => {
-        this.runner.scheduled('启动补签', false).catch((err) => this.logger?.warn?.(`Qoder 启动补签失败: ${err?.message || err}`));
+        this.runScheduled('启动补签', false);
       }, 0);
       this.startupTimer?.unref?.();
     }
@@ -62,6 +63,14 @@ export class QoderScheduler {
       this.logger?.warn?.(`Qoder 上一轮仍在执行，跳过 ${reason}`);
       return;
     }
-    this.runner.scheduled(reason, quiet).catch((err) => this.logger?.warn?.(`Qoder ${reason}失败: ${err?.message || err}`));
+    this.runScheduled(reason, quiet);
+  }
+
+  runScheduled(reason, quiet) {
+    Promise.resolve(this.runner.scheduled(reason, quiet))
+      .then((results) => {
+        if (Array.isArray(results) && results.length && this.onScheduled) this.onScheduled(reason, results);
+      })
+      .catch((err) => this.logger?.warn?.(`Qoder ${reason}失败: ${err?.message || err}`));
   }
 }

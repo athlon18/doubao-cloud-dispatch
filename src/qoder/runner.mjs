@@ -162,6 +162,7 @@ export class QoderRunner {
         st.last_success_date = date;
         st.last_claim_at = res.at;
         if (res.campaign_key) st.last_campaign_key = res.campaign_key;
+        if (Number(res.credits || 0) > 0) st.last_reward = Number(res.credits);
         st.total_success = Number(st.total_success || 0) + 1;
         st.consecutive_failures = 0;
       } else if (res.status === QODER_STATUS.ALREADY_CLAIMED || res.status === QODER_STATUS.BLOCKED) {

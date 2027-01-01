@@ -31,7 +31,7 @@ export async function handleQoderAdmin({ qoder, req, res, sub = '', url, readBod
         const body = await readBody(req);
         return sendJson(res, 200, qoder.addAccount({
           name: body.name, pat: body.pat, token: body.token,
-          refresh_token: body.refresh_token, realm: body.realm,
+          refresh_token: body.refresh_token, realm: body.region || body.realm,
         }));
       }
       return methodNotAllowed(sendJson, res);
@@ -52,7 +52,7 @@ export async function handleQoderAdmin({ qoder, req, res, sub = '', url, readBod
     if (sub === '/login/start') {
       if (method !== 'POST') return methodNotAllowed(sendJson, res);
       const body = await readBody(req);
-      return sendJson(res, 200, await qoder.loginStart({ realm: body.realm, name: body.name }));
+      return sendJson(res, 200, await qoder.loginStart({ realm: body.region || body.realm, name: body.name }));
     }
     if (method === 'GET' && sub === '/login/status') {
       return sendJson(res, 200, qoder.loginStatus(url.searchParams.get('state') || ''));

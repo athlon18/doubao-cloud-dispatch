@@ -10,11 +10,19 @@ async function renderCheckin(c) {
   try {
     const meta = await api('/checkin');
     const byId = new Map((meta?.providers || []).map((p) => [p.id, p]));
-    providers = CHECKIN_PROVIDER_VIEWS.map((view) => ({
-      ...view,
-      capabilities: byId.get(view.id)?.capabilities || view.capabilities,
-      schedule: byId.get(view.id)?.schedule || view.schedule || null,
-    }));
+    providers = CHECKIN_PROVIDER_VIEWS.map((view) => {
+      const meta = byId.get(view.id) || {};
+      return {
+        ...view,
+        title: meta.title || view.title,
+        short_title: meta.short_title || view.short_title,
+        description: meta.description || view.description,
+        icon: meta.icon || view.icon,
+        capabilities: meta.capabilities || view.capabilities,
+        schedule: meta.schedule || view.schedule || null,
+        ui: meta.ui || view.ui || null,
+      };
+    });
   } catch { /* 元数据读取失败时页签仍可渲染，调度提示缺省隐藏 */ }
   c.innerHTML = `<div class="stack checkin-hub" data-checkin-hub>
     ${renderCheckinTabs(providers, active.id)}

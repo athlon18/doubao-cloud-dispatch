@@ -2,7 +2,9 @@
 // 与 Qoder 模块同构：不依赖豆包账号池/网关，所有 I/O 可注入用于契约测试；数据独立存 data/workbuddy/。
 import {
   WORKBUDDY_SCHEDULE, WORKBUDDY_STATUS, normalizeRegion, productForRegion,
+  WORKBUDDY_CHECKIN_CAPABILITIES, WORKBUDDY_CHECKIN_UI,
 } from './constants.mjs';
+import { buildCheckinStatusView } from '../checkin/status-view.mjs';
 import {
   WorkBuddyRegistry, WorkBuddyStateStore, WorkBuddyLogSink, workbuddyPaths, loadWorkBuddyConfig,
   publicAccountState,
@@ -136,27 +138,6 @@ export function createWorkBuddyService({
     return localDateKey(nowMs, cfg.timezone || 'Asia/Shanghai');
   }
 
-  function uiDescriptor() {
-    return {
-      schema_version: 1,
-      brand: 'WorkBuddy',
-      icon: 'workbuddy',
-      account_label: 'WorkBuddy 账号',
-      account_description: '腾讯 WorkBuddy 每日签到（国内版 www.workbuddy.cn / 国际版 www.workbuddy.ai）：每日 00:05 自动领取；凭证只保存在服务端 workbuddy/accounts.json（0600），页面仅显示脱敏值。',
-      account_empty_text: '还没有 WorkBuddy 账号。点击右上角「网页登录添加」授权，或「手动添加令牌」粘贴访问令牌开始。',
-      login_title: '网页登录添加 WorkBuddy 账号',
-      login_help: '用浏览器打开授权链接或用 WorkBuddy App 扫码；登录页显示 WorkBuddy 官方品牌。授权完成后会自动读取账号信息、企业与令牌有效期并保存。',
-      manual_title: '手动添加 WorkBuddy 令牌',
-      regions: loginSites(),
-      capabilities: {
-        accounts: true, manual_token: true, oauth_login: true, run: true, run_account: true,
-        dry_run: true, logs: true, toggle: true, rename: true, delete: true, copy_logs: true,
-      },
-      form_fields: ['name', 'region', 'access_token', 'refresh_token', 'user_id', 'enterprise_id'],
-      detail_sections: ['activity', 'balance', 'token', 'facts'],
-    };
-  }
-
   function statusView() {
     const nowMs = now();
     const timezone = cfg.timezone || 'Asia/Shanghai';
@@ -173,36 +154,27 @@ export function createWorkBuddyService({
         today_done: st.last_success_date === today || canonical.today_done,
       };
     });
-    const enabled = accounts.filter((a) => !a.disabled);
-    const stats = {
-      total: accounts.length,
-      enabled: enabled.length,
-      today_done: enabled.filter((a) => a.today_done).length,
-      needs_login: enabled.filter((a) => a.state.last_status === WORKBUDDY_STATUS.NEEDS_LOGIN).length,
-      failed: enabled.filter((a) => a.state.last_status === WORKBUDDY_STATUS.FAILED).length,
-    };
-    return {
+    return buildCheckinStatusView({
       provider: 'workbuddy',
       provider_id: productForRegion('cn').providerId,
       title: 'WorkBuddy 签到',
+      short_title: 'WorkBuddy',
       brand: 'WorkBuddy',
-      client: { app_version: WORKBUDDY_APP_VERSION, cli_version: WORKBUDDY_CLI_VERSION },
-      capabilities: uiDescriptor().capabilities,
-      ui: uiDescriptor(),
+      description: '腾讯 WorkBuddy 每日签到（国内版 / 国际版）：网页授权登录、令牌续期、自动与手动领取',
+      icon: 'workbuddy',
+      capabilities: WORKBUDDY_CHECKIN_CAPABILITIES,
+      ui: WORKBUDDY_CHECKIN_UI,
       today,
       now: localDateTimeString(nowMs, timezone),
       timezone,
-      schedule: {
-        ...WORKBUDDY_SCHEDULE,
-        account_gap_seconds: cfg.account_gap_seconds,
-      },
+      schedule: { ...WORKBUDDY_SCHEDULE, account_gap_seconds: cfg.account_gap_seconds },
       running,
       accounts,
-      stats,
       results: results.map(publicResult),
       last_manual: lastManual,
       last_scheduled: lastScheduled,
-    };
+      client: { app_version: WORKBUDDY_APP_VERSION, cli_version: WORKBUDDY_CLI_VERSION },
+    });
   }
 
   function addAccount(body = {}) {

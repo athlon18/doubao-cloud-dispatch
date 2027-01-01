@@ -23,17 +23,21 @@ src/admin/
   checkin-api.mjs       # 通用管理路由：/api/admin/checkin[...]
   qoder-api.mjs         # 旧 /api/admin/qoder/* 兼容别名
 src/admin/web/
-  pages/checkin.js      # 签到中心页面（通用编排）
+  pages/checkin.js      # 签到中心页面（通用编排；合并后端元数据 ui/capabilities/schedule）
+  pages/checkin-provider-controller.js # 通用控制器：取数/动作/运行中刷新/弹窗适配
+  pages/qoder.js        # Qoder 薄配置（注入通用控制器 + 账号/登录弹窗）
+  pages/doubao-checkin.js # 豆包薄配置（注入通用控制器，无账号/登录弹窗）
+  pages/workbuddy.js    # WorkBuddy 薄配置（注入通用控制器 + 令牌/网页授权弹窗）
   components/checkin/
+    provider-contract.js  # defineCheckinProvider()/normalizeCheckinUi()/normalizeCheckinStatus()
+    generic-checkin-view.js # 通用签到页纯视图（4 统计卡/7 列账号表/详情/结果/日志）
     provider-registry.js  # CHECKIN_PROVIDER_VIEWS：前端提供方注册表
     checkin-tabs.js       # 提供方页签纯渲染（展示各平台调度时刻）
-    doubao-view.js        # 豆包签到纯视图（统计卡/账号状态表/手动结果）
-  pages/qoder.js        # Qoder 提供方渲染控制器
-  pages/doubao-checkin.js # 豆包提供方渲染控制器
-  pages/workbuddy.js    # WorkBuddy 提供方渲染控制器
-  components/workbuddy/ # WorkBuddy 模型（workbuddy-model.js）、纯视图（workbuddy-view.js）、令牌/扫码弹窗（workbuddy-dialogs.js）
-  styles/doubao.css     # 豆包签到页样式
-  styles/workbuddy.css  # WorkBuddy 签到页样式
+    doubao-view.js        # 豆包薄视图适配（全部委托通用视图，仅默认文案/能力）
+  components/qoder/     # qoder-view.js（通用视图适配）、qoder-model.js、qoder-dialogs.js（PAT/扫码弹窗）
+  components/workbuddy/ # workbuddy-view.js（通用视图适配）、workbuddy-model.js、workbuddy-dialogs.js（令牌/扫码弹窗）
+  styles/checkin-provider.css # 通用签到页样式（含 ≤760px 卡片化）
+  styles/qoder.css / doubao.css / workbuddy.css # 仅保留各自弹窗/兼容样式
 ```
 
 ## 后端契约
@@ -85,14 +89,18 @@ dcd checkin workbuddy status     # WorkBuddy 账号/调度/今日状态（add/ru
 dcd qoder status                 # 旧命令保留为 qoder 提供方别名
 ```
 
-## 前端契约
+## 前端契约（0.19.0 统一架构）
 
-- `CHECKIN_PROVIDER_VIEWS`（`components/checkin/provider-registry.js`）：由 `defineCheckinProvider()` 校验的 `[{ id, title, short_title, description, icon, capabilities, render }]`，当前含 `qoder`、`doubao`、`workbuddy`。`render(host, { reload, isActive, providerMeta })` 负责把提供方页面渲染进 `host`（`[data-checkin-provider-body]`），新提供方应复用通用控制器与通用视图，由标准状态视图/能力声明驱动。
-- `pages/checkin.js`：通用签到中心页面，先读 `GET /api/admin/checkin` 元数据把各提供方的 `schedule.run_at` 合并到页签，再渲染 `renderCheckinTabs()` 与内容容器；点击页签只写 `state.checkinProvider` 并 `loadTab('checkin', true)`，不感知具体平台。
-- `pages/doubao-checkin.js` + `components/checkin/doubao-view.js`：豆包签到提供方控制器与纯视图，展示账号池签到快照、调度计划（每日 `00:05`、`00:00` 换日）与手动检查按钮，不读写凭据。
-- `pages/workbuddy.js` + `components/workbuddy/` + `pages/workbuddy.js`：WorkBuddy 页面已是薄适配，复用通用 `renderCheckinProviderPage`/`createCheckinProviderController`（标准状态视图 + 能力声明驱动，4 统计卡、账号表、facts/活动/余额详情、最近结果与日志）；仅保留令牌/网页授权弹窗；文件内的 `workbuddy-model.js` 保留兼容摘要辅助。
+- **唯一页面骨架**：Qoder / 豆包 / WorkBuddy 三页都由 `components/checkin/generic-checkin-view.js` 的 `renderCheckinProviderPage()` 渲染：4 张统计卡（账号 / 今日已完成 / 调度计划 / 最近执行）、同一套 7 列账号表（账号 / 区域 / 凭证 / 今日状态 / 最近结果 / 积分或奖励单位 / 操作）、可展开详情（按 `ui.detail_sections` 渲染 facts / 活动 / 余额资源包 / 令牌信息）、最近执行结果 4 列表格与运行日志框；平台差异只来自状态视图的 `ui / capabilities / schedule / accounts / results` 数据。
+- **唯一控制器**：三页都通过 `pages/checkin-provider-controller.js` 的 `createCheckinProviderController({ providerId, prefix, base, renderPage, openAccountDialog?, openLoginDialog? })` 获取 `/status` `/logs` `/login/sites` 并统一绑定 run-all/run/add/login/toggle/rename/delete/copy-logs；`pages/qoder.js`、`pages/doubao-checkin.js`、`pages/workbuddy.js` 均只是薄配置，不允许再复制取数、事件或表格代码。账号单跑按钮带 `data-run-id`（标准账号 `id`），兼容豆包 `acc_*` 这类 `id` 与 `name` 不同的账号池条目。
+- **前端 UI 契约**：`provider-contract.js` 提供与后端同 schema 的 `normalizeCheckinUi()`（`schema_version=1`，字段缺失/非法详情区块/非法 tone 直接抛错），`defineCheckinProvider()` 校验 `capabilities` 且要求 `capabilities.run=true`，`normalizeCheckinStatus()` 将状态视图 `ui` 归一后透传；`pages/checkin.js` 将 `GET /api/admin/checkin` 返回的 `title/short_title/description/icon/capabilities/schedule/ui` 合并进页签提供方元数据。
+- **弹窗保留平台专属**：Qoder（PAT / 短期令牌 + 扫码登录）与 WorkBuddy（手动令牌 + 网页授权扫码）只保留各自弹窗组件，提交 payload 统一使用 `region`；豆包无账号/登录弹窗（能力声明 `manual_token=false, oauth_login=false`），账号维护仍走账号池。
 - 主导航固定为「自动签到」(`checkin`，哈希 `#/checkin`)，状态字段 `state.checkinProvider`（默认 `'qoder'`）；旧深链 `#/qoder` 自动归一到 `#/checkin`。
-- 提供方自己的样式放 `styles/<provider>.css`；共享页签样式在 `styles/checkin.css`。
+- 提供方自己的样式放 `styles/<provider>.css`；通用页面样式在 `styles/checkin-provider.css`，共享页签样式在 `styles/checkin.css`。
+
+### 后端标准状态视图（schema v1）
+
+`contract.mjs` 的 `normalizeCheckinUi()` 要求每个提供方声明 `ui: { schema_version: 1, brand, icon, account_label, account_description, account_empty_text, login_title, login_help, manual_title, logs_description, regions[], form_fields[], detail_sections[], reward_unit, status_meta{}, capabilities }`；`status-view.mjs` 的 `buildCheckinStatusView()` 统一生成并标准化 `accounts / results / stats / last_manual / last_scheduled`，`validateCheckinStatusView()` 在 hub 每次返回前强校验。UI 描述会随 `/api/admin/checkin` 元数据返回给前端。
 
 ## 接入新提供方清单（以 WorkBuddy 为例，已落地）
 

@@ -56,7 +56,7 @@ export function openQoderAccountDialog({ onSave, onDone = null } = {}) {
     if (saving) return;
     const payload = {
       name: String(form.querySelector('#qoderAccName').value || '').trim(),
-      realm: form.querySelector('#qoderAccRealm').value === 'intl' ? 'intl' : 'cn',
+      region: form.querySelector('#qoderAccRealm').value === 'intl' ? 'intl' : 'cn',
       pat: String(form.querySelector('#qoderAccPat').value || '').trim(),
       token: String(form.querySelector('#qoderAccToken').value || '').trim(),
       refresh_token: String(form.querySelector('#qoderAccRefresh').value || '').trim(),
@@ -95,7 +95,7 @@ const LOGIN_BADGE = {
   unknown: { tone: 'danger', label: '会话已失效' },
 };
 
-export function openQoderLoginDialog({ sites = [], onStart, onPoll, onCancel, onDone = null, pollIntervalMs = 1500 } = {}) {
+export function openQoderLoginDialog({ sites = [], initialRegion = 'cn', initialName = '', onStart, onPoll, onCancel, onDone = null, pollIntervalMs = 1500 } = {}) {
   const previousFocus = document.activeElement;
   const siteList = sites.length ? sites : [{ id: 'cn', name: '国内版 qoder.com.cn' }, { id: 'intl', name: '国际版 qoder.com' }];
   const dialog = document.createElement('dialog');
@@ -110,8 +110,8 @@ export function openQoderLoginDialog({ sites = [], onStart, onPoll, onCancel, on
     <div class="modal-body stack">
       <div data-login-setup class="stack">
         <div class="form-grid">
-          ${Field({ label: '区域', forId: 'qoderLoginRealm', control: `<select id="qoderLoginRealm">${siteList.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>`, help: '国内版使用 qoder.com.cn，国际版使用 qoder.com；nonce 与接口域名按区域隔离。' })}
-          ${Field({ label: '账号备注（可选）', forId: 'qoderLoginName', control: TextInput({ id: 'qoderLoginName', placeholder: '留空使用 Qoder 昵称或自动命名', attrs: { maxlength: 80, autocomplete: 'off' } }), help: '同名账号会复用原条目并更新凭证。' })}
+          ${Field({ label: '区域', forId: 'qoderLoginRealm', control: `<select id="qoderLoginRealm">${siteList.map((s) => `<option value="${esc(s.id)}"${s.id === initialRegion ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>`, help: '国内版使用 qoder.com.cn，国际版使用 qoder.com；nonce 与接口域名按区域隔离。' })}
+          ${Field({ label: '账号备注（可选）', forId: 'qoderLoginName', control: TextInput({ id: 'qoderLoginName', value: initialName, placeholder: '留空使用 Qoder 昵称或自动命名', attrs: { maxlength: 80, autocomplete: 'off' } }), help: '同名账号会复用原条目并更新凭证。' })}
         </div>
         <div class="row">
           <button class="btn primary" type="button" id="qoderLoginStart">${icon('qr', 'sm')}生成登录二维码</button>
@@ -262,7 +262,7 @@ export function openQoderLoginDialog({ sites = [], onStart, onPoll, onCancel, on
     urlCode.textContent = '';
     openLink.removeAttribute('href');
     try {
-      const res = await onStart({ realm: realmEl.value === 'intl' ? 'intl' : 'cn', name: String(nameEl.value || '').trim() });
+      const res = await onStart({ region: realmEl.value === 'intl' ? 'intl' : 'cn', name: String(nameEl.value || '').trim() });
       if (closed) {
         if (res?.state && typeof onCancel === 'function') Promise.resolve(onCancel(res.state)).catch(() => {});
         return;
