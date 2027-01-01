@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.19.1] - 2027-01-01
+
+- **签到标准状态视图时间显示统一**：`src/checkin/status-view.mjs` 新增本地时间归一，账号 `last_attempt/next_attempt_at`、结果 `at` 以及 `last_manual/last_scheduled.at` 中的 ISO UTC 时间统一按调度时区（默认 `Asia/Shanghai`）转换为 `YYYY-MM-DD HH:mm:ss`，豆包账号池快照不再在页面显示原始 `2026-12-31T16:00:52.703Z`，与 Qoder / WorkBuddy 的本地时间展示一致；新增单测覆盖。
+- **版本**：`0.19.0` → `0.19.1`（`package.json` / `package-lock.json` / `compose.yaml` 同步）；`npm test` 438/438、`build:admin`、`check:legacy`、`smoke:admin`（88/88）、`secret:scan` 全通过。
+
 ## [0.19.0] - 2027-01-01
 
 - **签到中心统一架构：Qoder / 豆包 / WorkBuddy 共用同一套 UI 描述契约（schema v1）**：`src/checkin/contract.mjs` 新增 `normalizeCheckinUi()` 并在 `normalizeCheckinProvider()` 强制执行；UI 描述固定包含 `schema_version / brand / icon / account_label / account_description / account_empty_text / login_title / login_help / manual_title / logs_description / regions / form_fields / detail_sections / reward_unit / status_meta / capabilities`，且 `ui.capabilities` 必须与服务能力声明一致。`/api/admin/checkin` 元数据带出 `ui`，前端签到页签与页面不再按平台名写死品牌/文案/能力。

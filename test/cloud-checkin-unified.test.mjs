@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeCheckinProvider } from '../src/checkin/contract.mjs';
+import { standardizeCheckinAccount, standardizeCheckinResult } from '../src/checkin/status-view.mjs';
 import { BUILTIN_CHECKIN_PROVIDERS } from '../src/checkin/hub.mjs';
 import {
   defineCheckinProvider, normalizeCheckinStatus, normalizeCheckinUi,
@@ -169,4 +170,18 @@ test('前端 UI 契约与后端保持同 schema：严格校验字段并透传到
   assert.equal(normalized.ui.reward_unit, 'Credits');
   assert.equal(normalized.icon, 'qoder');
   assert.deepEqual(normalized.ui.detail_sections, ['facts']);
+});
+
+test('标准状态视图统一时区：ISO UTC 时间按调度时区转换为本地时间字符串', () => {
+  const result = standardizeCheckinResult({ account: 'a', status: 'signed', at: '2026-12-31T16:00:52.703Z' }, { timezone: 'Asia/Shanghai' });
+  assert.equal(result.at, '2027-01-01 00:00:52');
+  const account = standardizeCheckinAccount({
+    id: 'x', name: 'x', region: 'cn', region_name: '国内版', channel: '网页登录', credential: 'tok***1234',
+    status_code: 'signed', state: {}, last_attempt: '2026-12-31T16:00:52.703Z', next_attempt_at: '2026-12-31T16:05:00.000Z',
+  }, { ui: { reward_unit: '积分' }, schedule: { timezone: 'Asia/Shanghai' } });
+  assert.equal(account.last_attempt, '2027-01-01 00:00:52');
+  assert.equal(account.next_attempt_at, '2027-01-01 00:05:00');
+  // 已是本地时间字符串的保持原样
+  const local = standardizeCheckinResult({ account: 'b', status: 'signed', at: '2027-01-02 10:00:05' }, { timezone: 'Asia/Shanghai' });
+  assert.equal(local.at, '2027-01-02 10:00:05');
 });
