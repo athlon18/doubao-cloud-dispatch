@@ -62,4 +62,6 @@
   .checkin-provider-page .checkin-detail-row td{display:block;padding:0!important}
   .checkin-provider-page .checkin-detail-row td::before{display:none}
   .checkin-provider-page .checkin-detail-row td > *{grid-column:auto}
+  .checkin-provider-page .checkin-accounts-table td > .badge,
+  .checkin-provider-page .checkin-results-table td > .badge{justify-self:start}
 }

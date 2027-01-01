@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [0.18.2] - 2027-01-01
+
+- **移动端签到卡片徽标收口**：`styles/checkin-provider.css` 让 ≤760px 卡片表格里的状态徽标按内容宽度展示，不再被 grid 拉成整行绿条（桌面布局不变）。
+- **版本**：`0.18.1` → `0.18.2`；重新构建前端并部署验收。
+
 ## [0.18.1] - 2027-01-01
 
 - **资源包明细不再截断**：`src/workbuddy/client.mjs` 的 `fetchWorkBuddyBalance()` 移除 `packages.slice(0, 12)` 上限，`balance_detail.count` 与 `balance_detail.packages` 数量保持一致（真实账号 19 个资源包全部返回并可在后台展开查看）；补充超过 12 个资源包的回归单测。
