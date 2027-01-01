@@ -11,6 +11,7 @@ import './styles/palette.css';
 import './styles/qoder.css';
 import './styles/checkin.css';
 import './styles/checkin-provider.css';
+import './styles/events.css';
 import './styles/doubao.css';
 import './styles/workbuddy.css';
 
@@ -36,6 +37,7 @@ import { renderTest } from './pages/test.js';
 import { renderRisk } from './pages/risk.js';
 import { renderStatus } from './pages/status.js';
 import { renderCheckin } from './pages/checkin.js';
+import { renderEvents } from './pages/events.js';
 
 async function loadTab(tab, force = false) {
   const next = Object.prototype.hasOwnProperty.call(titles, tab) ? tab : 'overview';
@@ -63,6 +65,7 @@ async function loadTab(tab, force = false) {
     else if (next === 'risk') await renderRisk(c);
     else if (next === 'status') await renderStatus(c);
     else if (next === 'checkin') await renderCheckin(c);
+    else if (next === 'events') await renderEvents(c);
   } catch (err) {
     c.innerHTML = '<div class="alert danger">加载失败：' + esc(String(err?.message || err)) + ' <button class="btn sm" type="button" data-goto-tab="' + esc(next) + '">重试</button></div>';
   }

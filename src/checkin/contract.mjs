@@ -172,6 +172,7 @@ export function normalizeCheckinProvider(def) {
     schedule: normalizeCheckinSchedule(def.schedule, id),
     ui,
     createService: def.createService,
+    ...(typeof def.createEvents === 'function' ? { createEvents: def.createEvents } : {}),
     service: def.service,
     admin: def.admin,
     cli: def.cli,

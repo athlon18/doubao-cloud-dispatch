@@ -1,0 +1,251 @@
+// 活动中心契约与聚合测试：覆盖通用 schema 校验、小豆邀请响应归一化、三方活动解析器与 hub 缓存/动作/降级。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { normalizeEventView, validateEventList } from '../src/checkin/events/contract.mjs';
+import { formatInt, normalizeLongTermExpiry } from '../src/checkin/events/format.mjs';
+import { normalizeXiaodouInviteResponse, xiaodouInviteQuery } from '../src/cloud/account-invite.mjs';
+import { createDoubaoEvents, XIAODOU_EVENT_ID } from '../src/checkin/events/providers/doubao.mjs';
+import { parseQoderInvitationCode, parseQoderInvitationRewards, QODER_EVENT_ID } from '../src/checkin/events/providers/qoder.mjs';
+import { parseWorkBuddyInviteCode, parseWorkBuddyInviteProgress, WORKBUDDY_EVENT_ID } from '../src/checkin/events/providers/workbuddy.mjs';
+import { createCheckinHub } from '../src/checkin/hub.mjs';
+
+function tempDir(prefix = 'dcd-events-') {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+const CAPS = Object.freeze({
+  accounts: true, manual_token: false, oauth_login: false, run: true, run_account: true,
+  dry_run: false, logs: true, toggle: false, rename: false, delete: false, copy_logs: false,
+});
+
+function fixtureEvent(overrides = {}) {
+  return {
+    schema_version: 1,
+    id: 'demo-invite',
+    provider: 'demo',
+    provider_name: 'Demo',
+    brand: 'Demo',
+    icon: 'gift',
+    kind: 'invite',
+    title: '邀请好友',
+    subtitle: '邀请可得奖励',
+    description: '统一活动描述',
+    status: 'active',
+    status_label: '进行中',
+    status_tone: 'ok',
+    window_text: '长期有效',
+    reward_text: '每邀 100 积分',
+    metrics: [{ label: '每邀奖励', value: '100 积分', tone: 'ok' }],
+    rules: [{ label: '规则', value: '邀请成功发放奖励' }],
+    notice: '数据以接口为准',
+    link: { label: '打开活动页', url: 'https://example.com/invite' },
+    accounts: [{
+      id: 'acc-1', name: '账号一', label: '可邀请', meta: '国内版', status: 'active',
+      status_label: '可邀请', status_tone: 'ok', code: 'ABC123', code_label: '邀请码',
+      code_expires_at: '长期有效', link: null, metrics: [{ label: '累计邀请', value: '1 人' }],
+      note: '', disabled: false, actions: [],
+    }],
+    actions: [],
+    empty_text: '暂无账号',
+    updated_at: '2027-01-01T00:00:00.000Z',
+    source: 'Demo 接口',
+    ...overrides,
+  };
+}
+
+function fakeProvider(id, title, { createEvents, events } = {}) {
+  const service = {
+    start() {}, stop() {}, close() {},
+    runNow() { return { ok: true, results: [] }; }, logs() { return ''; },
+    statusView() {
+      return {
+        schema_version: 1, provider: id, title, short_title: title, brand: title, description: 'demo', icon: 'check',
+        capabilities: CAPS,
+        ui: {
+          schema_version: 1, brand: title, icon: 'check', account_label: `${title} 账号`, account_description: 'demo',
+          account_empty_text: `还没有 ${title} 账号`, login_title: `${title} 登录`, login_help: `${title} 登录帮助`,
+          manual_title: `${title} 手动添加`, logs_description: `${title} 日志`, regions: [{ id: 'cn', name: '国内版' }],
+          form_fields: ['name'], detail_sections: ['facts'], reward_unit: '积分', status_meta: { PENDING: { label: '待签到', tone: 'warn' } }, capabilities: CAPS,
+        },
+        today: '2027-01-01', now: '2027-01-01 08:00:00', timezone: 'Asia/Shanghai', running: false,
+        schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', driver: 'hub' },
+        stats: { total: 0, enabled: 0, disabled: 0, today_done: 0, pending: 0, needs_login: 0, failed: 0 },
+        accounts: [], results: [], last_manual: null, last_scheduled: null, ok: true,
+      };
+    },
+  };
+  if (events) service.events = events;
+  return {
+    id, title, short_title: title, description: 'demo', icon: 'check',
+    capabilities: { accounts: true, run: true, logs: true },
+    ui: service.statusView().ui,
+    schedule: { timezone: 'Asia/Shanghai', reset_at: '00:00', run_at: '00:05', driver: 'hub' },
+    createService() { return service; },
+    ...(createEvents ? { createEvents } : {}),
+    admin: { handle({ res, sendJson }) { return sendJson(res, 200, { ok: true }); } },
+    cli: { run() { return 0; } },
+  };
+}
+
+test('活动契约：规范化默认字段并拒绝非法枚举/重复活动', () => {
+  const normalized = normalizeEventView(fixtureEvent());
+  assert.equal(normalized.schema_version, 1);
+  assert.equal(normalized.accounts[0].code_label, '邀请码');
+  assert.equal(normalized.kind, 'invite');
+  assert.throws(() => normalizeEventView(fixtureEvent({ status_tone: 'purple' })), /取值非法/);
+  assert.throws(() => normalizeEventView(fixtureEvent({ kind: 'lottery' })), /取值非法/);
+  assert.throws(() => normalizeEventView(fixtureEvent({ link: { label: 'bad', url: 'ftp://example.com' } })), /http/);
+  assert.throws(() => normalizeEventView(fixtureEvent({ accounts: [{ id: 'a' }] })), /不能为空/);
+  assert.throws(() => validateEventList([fixtureEvent(), fixtureEvent()]), /重复活动/);
+});
+
+test('活动格式化：整数千分位与长期有效时间归一化', () => {
+  assert.equal(formatInt(7200), '7,200');
+  assert.equal(formatInt(0), '0');
+  assert.equal(formatInt('3450'), '3,450');
+  assert.equal(normalizeLongTermExpiry('never'), '长期有效');
+  assert.equal(normalizeLongTermExpiry(4900000000000), '长期有效');
+  assert.match(normalizeLongTermExpiry('2027-06-30T00:00:00Z'), /^2027-06-30/);
+});
+
+test('豆包小豆邀请：响应归一化、查询参数与待生成账号动作', async () => {
+  const normalized = normalizeXiaodouInviteResponse({
+    data: {
+      code: 'XD-CODE', expireAt: 4102444800000, maxUses: 3, remain: 2, resultCode: 'OK',
+      rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 2400 }, shareUrl: 'https://example.com/share',
+    },
+  });
+  assert.equal(normalized.code, 'XD-CODE');
+  assert.equal(normalized.max_uses, 3);
+  assert.equal(normalized.points_per_invite, 2400);
+  assert.match(xiaodouInviteQuery({ identity: { deviceId: 'device-1' } }), /aid=1068172/);
+  assert.match(xiaodouInviteQuery({ identity: { deviceId: 'device-1' } }), /device_id=device-1/);
+
+  const store = {
+    listAccounts: () => [{ id: 'a1', label: '账号一' }, { id: 'a2', label: '账号二' }, { id: 'a3', label: '停用号', enabled: false }],
+    getAccount: (id) => ({ id, label: id === 'a1' ? '账号一' : (id === 'a3' ? '停用号' : '账号二'), cookieHeader: 'cookie=1', identity: { deviceId: 'd1' }, enabled: id !== 'a3' }),
+  };
+  let calls = 0;
+  const events = createDoubaoEvents({
+    store,
+    fetchImpl: async (_url, init) => {
+      calls += 1;
+      const body = JSON.parse(init.body || '{}');
+      if (body.get_only === true) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 710010101, msg: '暂时无法生成邀请码' }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'NEWCODE', rewardSummary: { pointsPerInvite: 2400 } } }) };
+    },
+  });
+  const list = await events.list();
+  const view = validateEventList(list)[0];
+  assert.equal(view.id, XIAODOU_EVENT_ID);
+  assert.equal(view.accounts.length, 3);
+  assert.equal(view.accounts[0].status, 'no_code');
+  assert.equal(view.accounts[0].actions[0].id, 'generate');
+  assert.equal(view.accounts[2].status, 'disabled');
+  assert.equal(calls, 2);
+  const action = await events.action({ event_id: XIAODOU_EVENT_ID, action_id: 'generate', account_id: 'a1' });
+  assert.equal(action.ok, true);
+  assert.equal(calls, 3);
+  await assert.rejects(() => events.action({ event_id: 'x', action_id: 'generate', account_id: 'a1' }), /未知豆包活动/);
+});
+
+test('Qoder 与 WorkBuddy 邀请解析器：兼容字段命名与长期有效期', () => {
+  const qoder = parseQoderInvitationCode({ code: 'Q-CODE', expires_at: 4900000000000, campaign_key: 'c1' });
+  assert.equal(qoder.code, 'Q-CODE');
+  assert.equal(qoder.expires_at, '长期有效');
+  const rewards = parseQoderInvitationRewards({ campaign_key: 'c1', total_invitations: 3, successful_invitations: 3, rewards: { base: 3000, milestone: 450, total: 3450 } });
+  assert.equal(rewards.total_invitations, 3);
+  assert.equal(rewards.reward_total, 3450);
+
+  const wbCode = parseWorkBuddyInviteCode({ code: 0, data: { invite_code: 'WB-CODE', expires_at: 'never' } });
+  assert.equal(wbCode.code, 'WB-CODE');
+  assert.equal(wbCode.expires_at, '长期有效');
+  const progress = parseWorkBuddyInviteProgress({ code: 0, data: { invite_code: 'WB-CODE', invite_count: 2, valid_invite_count: 1, total_credits: 100, inviter_reward_credits: 50, max_invite_count: 15, cap_value: 30000 } });
+  assert.equal(progress.invite_count, 2);
+  assert.equal(progress.inviter_reward_credits, 50);
+  assert.equal(progress.cap_value, 30000);
+});
+
+test('活动中心 hub：聚合校验、短缓存、动作分发与单个提供方失败降级', async () => {
+  const configDir = tempDir();
+  let nowMs = 1_800_000_000_000;
+  let actionCalls = 0;
+  let listCalls = 0;
+  const providers = [
+    fakeProvider('demo', 'Demo', {
+      createEvents: () => ({
+        async list() {
+          listCalls += 1;
+          return [fixtureEvent()];
+        },
+        async action(payload) {
+          if (payload.action_id !== 'run') throw Object.assign(new Error('不允许的动作'), { statusCode: 400 });
+          actionCalls += 1;
+          return { message: `done:${payload.action_id}`, account_id: payload.account_id };
+        },
+      }),
+    }),
+    fakeProvider('broken', 'Broken', {
+      createEvents: () => ({ async list() { throw new Error('adapter boom'); } }),
+    }),
+  ];
+  const hub = createCheckinHub({
+    configDir, providers, now: () => nowMs, eventCacheMs: 60_000,
+    logger: { log() {}, warn() {}, error() {} },
+    overrides: { demo: providers[0].createService(), broken: providers[1].createService() },
+  });
+  // 手工挂载 events（生产由 hub 在 createService 后自动挂载）
+  hub.getService('demo').events = providers[0].createEvents();
+  hub.getService('broken').events = providers[1].createEvents();
+
+  const first = await hub.events();
+  assert.equal(first.from_cache, false);
+  assert.equal(first.events.length, 2);
+  const demo = first.events.find((e) => e.provider === 'demo');
+  const broken = first.events.find((e) => e.provider === 'broken');
+  assert.equal(demo.accounts[0].code, 'ABC123');
+  assert.equal(broken.status, 'unknown');
+  assert.match(broken.notice, /adapter boom/);
+  assert.equal(listCalls, 1);
+
+  const cached = await hub.events();
+  assert.equal(cached.from_cache, true);
+  assert.equal(listCalls, 1);
+
+  const action = await hub.eventAction({ provider: 'demo', event_id: 'demo-invite', action_id: 'run', account_id: 'acc-1' });
+  assert.equal(action.ok, true);
+  assert.equal(action.message, 'done:run');
+  assert.equal(actionCalls, 1);
+
+  const refreshed = await hub.events();
+  assert.equal(refreshed.from_cache, false);
+  assert.equal(listCalls, 2);
+
+  nowMs += 61_000;
+  await hub.events();
+  assert.equal(listCalls, 3);
+  await assert.rejects(() => hub.eventAction({ provider: 'demo', event_id: 'demo-invite', action_id: 'x', account_id: 'acc-1' }), /不允许/);
+  await assert.rejects(() => hub.eventAction({ provider: 'broken', event_id: 'x', action_id: 'x', account_id: 'a' }), /不支持活动动作/);
+  await assert.rejects(() => hub.eventAction({ provider: 'missing' }), /未知签到提供方/);
+});
+
+test('活动中心静态契约：前端活动页只按通用契约渲染，不包含平台专属分支', () => {
+  const card = fs.readFileSync(new URL('../src/admin/web/components/events/event-card.js', import.meta.url), 'utf8');
+  const page = fs.readFileSync(new URL('../src/admin/web/pages/events.js', import.meta.url), 'utf8');
+  const combined = card + '\n' + page;
+  for (const token of ['qoder', 'workbuddy', 'doubao']) {
+    assert.equal(new RegExp(`['"\`]${token}['"\`]`).test(combined), false, `活动中心前端不应写死平台 ${token}`);
+  }
+  assert.match(card, /data-event-card/);
+  assert.match(card, /data-event-op="copy"/);
+  assert.match(card, /data-event-op="account-action"/);
+  assert.match(page, /data-events-filter/);
+  assert.match(page, /data-events-refresh/);
+  assert.match(page, /\/checkin\/events\/action/);
+  assert.ok([QODER_EVENT_ID, WORKBUDDY_EVENT_ID, XIAODOU_EVENT_ID].every(Boolean));
+});

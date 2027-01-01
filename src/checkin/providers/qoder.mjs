@@ -3,6 +3,7 @@ import { createQoderService } from '../../qoder/index.mjs';
 import { QODER_CHECKIN_CAPABILITIES, QODER_CHECKIN_UI } from '../../qoder/constants.mjs';
 import { handleQoderAdmin } from './qoder-admin.mjs';
 import { runQoderCli } from './qoder-cli.mjs';
+import { createQoderEvents } from '../events/providers/qoder.mjs';
 
 export const qoderCheckinProvider = {
   id: 'qoder',
@@ -36,6 +37,7 @@ export const qoderCheckinProvider = {
       ...(timers !== undefined ? { timers } : {}),
     });
   },
+  createEvents: (runtime = {}) => createQoderEvents({ service: runtime.service, fetchImpl: runtime.fetchImpl, logger: runtime.logger, now: runtime.now }),
   admin: { handle: ({ service, ...rest }) => handleQoderAdmin({ qoder: service, ...rest }) },
   cli: { run: (args) => runQoderCli(args) },
 };

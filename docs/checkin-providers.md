@@ -54,16 +54,18 @@ src/admin/web/
 | `createService(ctx)` | 是* | 工厂，返回 `{ start?, stop?, close?, ... }`；`ctx = { configDir, logger, fetchImpl, context }`。*也允许直接给 `service` 单例用于测试注入 |
 | `admin.handle(args)` | 是* | 管理接口处理器：`{ service, req, res, sub, url, readBody, sendJson, logger }`；`sub` 是去掉 `/api/admin/checkin/<id>` 前缀后的相对路径（如 `''`、`/status`、`/accounts`）；必须使用传入的 `sendJson` 与 DCD 管理员会话鉴权，禁止自行鉴权。*也可只在 `createService` 返回对象上挂 `handleAdmin` |
 | `cli.run(args)` | 否 | CLI 处理器：`{ service, action, flags, positional, stdout, ArgError, ... }`；返回退出码。`dcd checkin <id> ...` 与兼容别名 `dcd qoder ...` 共用 |
+| `createEvents(ctx)` | 否 | 活动中心扩展工厂，返回 `{ list(), action?(payload) }`；hub 自动挂载为 `service.events`，用于聚合限时活动/邀请码，详见 [checkin-events.md](checkin-events.md) |
 
 ### Hub
 
 ```js
 createCheckinHub({ configDir, logger, fetchImpl, providers, overrides, context })
-// 返回 { entries, get(id), has(id), getService(id), list(), start(), stop(), close(), scheduler }
+// 返回 { entries, get(id), has(id), getService(id), list(), start(), stop(), close(), scheduler, events({refresh}), eventAction(payload) }
 ```
 
 - `list()` 返回公开元信息 `[{ id, title, short_title, description, icon, enabled, schedule }]`，**不得包含任何凭据**。
 - `start()` 逐个调用服务 `start()`（遵守 `env_disable`）并启动通用调度器；`stop()`/`close()` 反向统一释放并按需启停调度器；已启动的服务不会重复启动。通用调度器只为 `schedule.driver === 'hub'` 且服务实现 `runScheduled({ trigger, dayKey, schedule, nowMs })` 的提供方执行（详见 [checkin-scheduling.md](checkin-scheduling.md)）。
+- 活动中心：声明 `createEvents` 的提供方由 hub 自动挂载 `service.events`；`events({ refresh })` 聚合全部活动并经 schema v1 强校验，默认 60s 缓存、单提供方失败降级为“暂不可用”卡片；`eventAction({ provider, event_id, action_id, account_id })` 按提供方分发动作并在执行后失效缓存。路由与前端页面不写平台分支，详见 [checkin-events.md](checkin-events.md)。
 - `overrides` 可按提供方 id 注入替身服务（测试常用）；`providers` 可替换默认列表；`BUILTIN_CHECKIN_PROVIDERS` 是内置提供方数组（当前为 `[qoderCheckinProvider, doubaoCheckinProvider, workbuddyCheckinProvider]`）；`context` 会展开传给 `createService(ctx)`（网关默认传入 `{ store: adminStore }` 供豆包适配器读账号池快照，adminHandler 创建后再 `bind({ quotaOverview, checkinScheduler })` 晚绑定运行时）。
 - `createGatewayServer({ ..., checkinHub })` 支持注入自定义 hub；未注入且有 `configDir`/`qoder` 时自动创建默认 hub，并把它暴露为返回值的 `checkinHub`。
 - 服务构造函数应为纯依赖注入（`configDir`、`fetchImpl`、`logger`、`now`、`store` 等），便于契约测试；除内置的 `doubao.mjs` 适配器外，提供方不得直接 import 豆包网关/账号池/风控内部模块。
@@ -71,6 +73,7 @@ createCheckinHub({ configDir, logger, fetchImpl, providers, overrides, context }
 ### 管理路由
 
 - `GET /api/admin/checkin` 或 `GET /api/admin/checkin/providers`：返回 `{ providers: hub.list() }`。
+- `GET /api/admin/checkin/events`（`?refresh=1`）、`POST /api/admin/checkin/events/refresh`、`POST /api/admin/checkin/events/action`：活动中心统一路由，先于提供方 id 解析，核心路由不写平台分支。
 - `GET|POST /api/admin/checkin/<provider>/<suffix...>`：统一交给该提供方的 `admin.handle`，`sub` 为 `/<suffix...>`（无后缀时为 `''`）。
 - 旧前缀 `/api/admin/qoder/*` 保留兼容，等价于 `/api/admin/checkin/qoder/*`。
 - 内置豆包提供方：`GET /api/admin/checkin/doubao/status`（账号池签到快照摘要与调度信息，无凭据）、`GET /api/admin/checkin/doubao/accounts`、`POST /api/admin/checkin/doubao/run`（`{}` 触发全量一轮或 `{ account_id }` 单账号，复用现有 `quotaOverview.syncCheckin`/`checkinScheduler.runCycle`，不会新建调度）。
