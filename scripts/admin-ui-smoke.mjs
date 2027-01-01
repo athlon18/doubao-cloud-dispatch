@@ -854,6 +854,21 @@ async function main() {
           exportBtn: Boolean(document.querySelector('[data-events-export]')),
         })`);
         check('移动端活动中心卡片渲染且无横向溢出', mobileEvents.tab === 'events' && mobileEvents.scrollW <= mobileEvents.clientW + 2 && mobileEventsPage.cards === 3 && mobileEventsPage.wbRows === 1 && mobileEventsPage.wbCode === 'WB-SMOKE' && mobileEventsPage.search && mobileEventsPage.exportBtn, `${mobileEvents.scrollW} > ${mobileEvents.clientW} ${JSON.stringify(mobileEventsPage)}`);
+        const mobileHeader = await page.eval(`(() => {
+          const h = document.querySelector('#pageTitle');
+          const actions = document.querySelector('.top-actions');
+          const label = document.querySelector('#logoutBtn .btn-label');
+          const hr = h?.getBoundingClientRect();
+          const ar = actions?.getBoundingClientRect();
+          return {
+            text: h?.textContent?.trim() || '',
+            h1Height: hr?.height || 0,
+            lineHeight: parseFloat(getComputedStyle(h).lineHeight) || 0,
+            actionsHeight: ar?.height || 0,
+            logoutLabel: label ? getComputedStyle(label).display : 'missing',
+          };
+        })()`);
+        check('移动端顶栏标题不换行且操作区单行', Boolean(mobileHeader.text) && mobileHeader.h1Height <= mobileHeader.lineHeight + 2 && mobileHeader.actionsHeight <= 40 && mobileHeader.logoutLabel === 'none', JSON.stringify(mobileHeader));
 
         check('渲染过程中无控制台错误或未捕获异常', page.errors.length === 0, page.errors.slice(0, 5).join(' | '));
       }

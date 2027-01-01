@@ -37,7 +37,8 @@
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 30px;background:rgba(244,246,251,.86);backdrop-filter:blur(12px);border-bottom:1px solid rgba(228,231,236,.8)}
 .topbar-left{display:flex;align-items:center;gap:12px;min-width:0}
-.topbar h1{font-size:20px;line-height:1.25;margin:0;letter-spacing:-.35px}
+.topbar-left > div{min-width:0}
+.topbar h1{font-size:20px;line-height:1.25;margin:0;letter-spacing:-.35px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .topbar .sub{color:var(--muted);font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(56vw,680px)}
 .top-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .content{padding:24px 30px 56px;max-width:1480px;width:100%}
