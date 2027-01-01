@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+## [0.21.7] - 2027-01-01
+
+### 修复
+- **纠正「真机离线包」错误说法与入口**：iOS 线路不再要求管理员导入所谓「真机离线包」。实际链路是账号池登录态（扫码或手机验证码登录得到的 Cookie）中的 `sessionid` 就是移动端 `x-Tt-Token`，共享的 iPad 签名模板（`pbTemplateB64` / `ticketGuard` / 原生安全头）按账号替换登录态与设备身份即可生成独立线路文件；此前四个 iOS 包也确实是同源模板 + 各自登录态拼出来的，不存在每账号真机抓包。
+- **账号池「+ 添加线路」改为用当前登录态一键生成 iOS 线路**：新增 `POST /api/admin/accounts/:id/routes/ios`（内部调用 `store.generateIosRouteFromAccount`），读取账号现有 Cookie 的 `sessionid` 并通过 `/passport/account/info/v2` 校验/读取真实 UID，生成该账号独立的 `mobile-ios-<账号后缀>.json`（0600）；新线路默认排在原 Mac 线路前，原 Mac 保留兜底；刷新已有 iOS 线路只写独立文件，不覆盖共享模板 `mobile-ios.json`。管理接口与离线包列表均不返回 Cookie/sessionid/设备码。
+- **Android 线路口子收口**：Android 端签名依赖原生侧车与私有 manifest，当前部署未接入该私有材料，弹窗明确标记「未接入、暂不可用」，不再展示假导入包入口。
+- **文案与说明**：账号池通道说明、卡片按钮与弹窗统一改为「iOS 移动端通道」，说明 `sessionid = x-Tt-Token` 与共享模板关系，删除「先真机抓包导入」提示。
+
+### 测试与验证
+- 新增 `test/cloud-mobile-route-session.test.mjs`：验证共享模板 + 账号 Cookie 生成 bundle（x-Tt-Token=sessionid、身份 query 重建、ticketGuard/PB 不变、文件 0600、接口不泄漏明文、模板不被覆盖、重复生成复用文件）。
+- 实测：用账号 `acc_2078069d94` 现有登录态在临时目录生成 `mobile-ios-2078069d94.json`，直发 `/chat/completion` 返回 HTTP 200 且 SSE 正常（未改生产账号池）。
+
+### 版本
+- **版本**：`0.21.6` → `0.21.7`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.21.6] - 2027-01-01
 
 ### 修复
