@@ -1321,6 +1321,19 @@ export function createAdminHandler({
           return sendJson(res, 400, { error: { message: String(err?.message || err) } }), true;
         }
       }
+      const iosRouteMatch = sub.match(/^\/accounts\/([^/]+)\/routes\/ios$/);
+      if (iosRouteMatch && req.method === 'POST') {
+        const id = decodeURIComponent(iosRouteMatch[1]);
+        const body = await readBody(req);
+        try {
+          const result = await store.generateIosRouteFromAccount(id, { label: body?.label || '' });
+          logger?.info?.(`[admin] POST /accounts/:id/routes/ios ok id=${id} file=${result.generated?.offlineFile || '-'} bound=${result.generated?.deviceBound === true}`);
+          return sendJson(res, 200, { ok: true, ...result }), true;
+        } catch (err) {
+          logger?.warn?.(`[admin] POST /accounts/:id/routes/ios failed id=${id}: ${redactSensitiveText(String(err?.message || err)).slice(0, 180)}`);
+          return sendJson(res, err.statusCode || 400, { error: { message: String(err?.message || err) } }), true;
+        }
+      }
       const accountMatch = sub.match(/^\/accounts\/([^/]+)(?:\/(primary|test|clear-cooldowns|usage|checkin|refresh))?$/);
       if (accountMatch) {
         const id = decodeURIComponent(accountMatch[1]);

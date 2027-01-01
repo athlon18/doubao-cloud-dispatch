@@ -8,6 +8,7 @@ import { normalizeCookieInput } from '../cloud/cookies.mjs';
 import { normalizeAccountIdentity, publicIdentity, backfillClientIdentity } from '../cloud/identity.mjs';
 import { normalizeAccountRouteList, normalizeRouteProfile, resolveAccountRoutes } from '../cloud/account-routes.mjs';
 import { parseBundleDateMs } from '../cloud/mobile-offline.mjs';
+import { buildIosBundleFromAccount, fetchAccountUidForSession, loadIosTemplateBundle, saveGeneratedIosBundle, uniqueIosBundleFileForAccount, IOS_TEMPLATE_FILE, IOS_MOBILE_USER_AGENT } from '../cloud/mobile-route-session.mjs';
 import { riskImportLegacyJson } from '../cloud/risk-ledger.mjs';
 import { APP_CONFIG_DIR_NAME, resolveConfigDir } from '../cloud/paths.mjs';
 import {
@@ -436,6 +437,73 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
     }
     out.sort((a, b) => b.file.localeCompare(a.file));
     return out;
+  }
+
+  /**
+   * 用账号当前登录态一键生成/刷新 iOS 线路。
+   * 不再要求管理员导入「真机离线包」：账号的登录 Cookie（sessionid）就是移动端 x-Tt-Token，
+   * iPad 端签名模板由 config/mobile-ios.json 共享；生成后写入独立 mobile-ios-<suffix>.json（0600）。
+   * 若账号已有 iOS 线路，仅刷新该线路自己的离线文件，不覆盖共享模板 mobile-ios.json。
+   */
+  async function generateIosRouteFromAccount(id, { label = '', fetchImpl = globalThis.fetch, now = Date.now(), ttlDays = 30 } = {}) {
+    const accounts = loadAccountsFile();
+    const entry = accounts.find((a) => a.id === id);
+    if (!entry) throw Object.assign(new Error('account not found'), { statusCode: 404 });
+    const normalizedAccount = normalizeCookieInput(entry.cookieHeader || '');
+    if (!normalizedAccount.header) throw Object.assign(new Error('账号缺少登录态，请先扫码或手机验证码登录'), { statusCode: 400 });
+
+    let list = Array.isArray(entry.routes) ? entry.routes.map((r) => ({ ...r })) : [];
+    if (!list.length) {
+      const base = baseExplicitRoute(entry);
+      if (base) list = [base];
+    }
+    const existingIdx = list.findIndex((r) => r.profile === 'ios');
+    const existing = existingIdx >= 0 ? list[existingIdx] : null;
+    let offlineFile = cleanString(existing?.offlineFile, 512);
+    if (!offlineFile || offlineFile === IOS_TEMPLATE_FILE) {
+      offlineFile = uniqueIosBundleFileForAccount(entry.id, {
+        configDir: paths.dir,
+        usedBy: accounts.flatMap((a) => (Array.isArray(a.routes) ? a.routes : []).filter((r) => r.profile === 'ios' && a.id !== entry.id).map((r) => r.offlineFile).filter(Boolean)),
+      });
+    }
+    const template = loadIosTemplateBundle(paths.dir);
+    const uidResult = await fetchAccountUidForSession(normalizedAccount.header, { fetchImpl });
+    const { bundle, uid, deviceId, iid } = await buildIosBundleFromAccount({
+      templateBundle: template,
+      cookieHeader: normalizedAccount.header,
+      uid: uidResult.uid,
+      fetchImpl,
+      now,
+      ttlDays,
+    });
+    saveGeneratedIosBundle(bundle, offlineFile, { env: { ...env, DCD_CONFIG_DIR: paths.dir } });
+    let routeIdentity = null;
+    try {
+      routeIdentity = normalizeAccountIdentity({
+        profile: 'ios', surface: 'ios', platform: 'ios',
+        deviceId, iid, offlineFile, capturedAt: bundle.capturedAt || new Date(now).toISOString(),
+        userAgent: IOS_MOBILE_USER_AGENT,
+      });
+    } catch { routeIdentity = null; }
+    const defaultLabel = 'iOS 移动端通道';
+    const nextRoute = {
+      ...(existing || {}),
+      profile: 'ios',
+      label: cleanString(label, 60) || cleanString(existing?.label, 60) || defaultLabel,
+      enabled: existing ? existing.enabled !== false : true,
+      offlineFile,
+      ...(routeIdentity ? { identity: routeIdentity } : {}),
+    };
+    if (existingIdx >= 0) list[existingIdx] = nextRoute;
+    else {
+      // 与现有多账号配置一致：iOS 线路优先，账号原有 Mac/桌面线路作为兜底。
+      list.unshift(nextRoute);
+    }
+    entry.routes = normalizeAccountRouteList(list);
+    entry.updatedAt = new Date().toISOString();
+    saveAccounts(accounts);
+    const safe = safeAccount(entry);
+    return { account: safe, route: (safe.routes || []).find((r) => r.profile === 'ios') || null, generated: { profile: 'ios', offlineFile, uidHint: String(uid).slice(-4), deviceBound: Boolean(deviceId && iid) } };
   }
 
   function publicRouteSummary(account, route) {
@@ -1058,6 +1126,7 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
   return {
     configDir: paths.dir,
     listMobileOfflineBundles,
+    generateIosRouteFromAccount,
     paths,
     hasStoredConfig,
     getConfig,
