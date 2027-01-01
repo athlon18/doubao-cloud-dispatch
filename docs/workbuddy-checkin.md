@@ -1,8 +1,8 @@
-# WorkBuddy 签到（0.18.0）
+# WorkBuddy 签到（0.18.1）
 
-WorkBuddy 是签到中心（`src/checkin/`）的第三个内置提供方：独立领域模块 `src/workbuddy/` 负责账号存储、协议调用、网页授权登录、令牌续期与签到执行器；`src/checkin/providers/workbuddy*.mjs` 只做 Provider/管理接口/CLI 适配，不读写豆包账号池与 `data/qoder/`。0.18.0 修正了 0.17.0 把国内版误接成 CodeBuddy 的品牌与协议参数，并补齐真实账号资料、活动/余额明细、刷新令牌与通用签到契约/前端骨架。
+WorkBuddy 是签到中心（`src/checkin/`）的第三个内置提供方：独立领域模块 `src/workbuddy/` 负责账号存储、协议调用、网页授权登录、令牌续期与签到执行器；`src/checkin/providers/workbuddy*.mjs` 只做 Provider/管理接口/CLI 适配，不读写豆包账号池与 `data/qoder/`。0.18.0/0.18.1 修正了 0.17.0 把国内版误接成 CodeBuddy 的品牌与协议参数，并补齐真实账号资料、活动/余额明细、刷新令牌与通用签到契约/前端骨架；0.18.1 修复余额资源包超过 12 个被截断的问题，并把通用签到账号/结果表格在移动端折叠为逐字段卡片。
 
-> 验证状态：协议基线对照 MacBook 实装官方 WorkBuddy 5.14.2 桌面端（内置 CLI `@genie/agent-cli` 2.191.1）的 `product.json`/请求头与 npm `@morning-start/magpie-workbuddy@0.3.1`；已用真实匿名请求验证 `POST https://www.workbuddy.cn/v2/plugin/auth/state?platform=workbuddy` 返回的 `authUrl` 为 `https://www.workbuddy.cn/login?platform=workbuddy&state=...`（WorkBuddy 官方站点，不再是 `copilot.tencent.com` CodeBuddy 登录页）；真实账号已成功完成过网页授权、状态查询与签到，0.18.0 新增的完整字段/余额结构/续期由单测与真实只读接口核对。
+> 验证状态：协议基线对照 MacBook 实装官方 WorkBuddy 5.14.2 桌面端（内置 CLI `@genie/agent-cli` 2.191.1）的 `product.json`/请求头与 npm `@morning-start/magpie-workbuddy@0.3.1`；已用真实匿名请求验证 `POST https://www.workbuddy.cn/v2/plugin/auth/state?platform=workbuddy` 返回的 `authUrl` 为 `https://www.workbuddy.cn/login?platform=workbuddy&state=...`（WorkBuddy 官方站点，不再是 `copilot.tencent.com` CodeBuddy 登录页）；真实账号已成功完成过网页授权、状态查询与签到，0.18.1 新增的完整字段/余额结构/续期由单测与真实只读接口核对。
 
 ## 双区域（国内版 / 国际版严格隔离）
 

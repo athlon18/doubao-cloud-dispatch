@@ -187,6 +187,16 @@ test('WorkBuddy 协议客户端：WorkBuddy 品牌画像、国内/国际版头�
   });
   assert.equal(balLegacy.remaining, 120);
   assert.equal(balLegacy.count, 2);
+  // 资源包超过 12 个时也必须全部返回，不能出现 count 与可见明细数量不一致。
+  const manyAccounts = Array.from({ length: 19 }, (_, i) => ({
+    PackageName: `资源包-${i + 1}`, CycleCapacityRemain: 10, CycleCapacitySize: 20, CycleCapacityUsed: 10,
+  }));
+  const balMany = await fetchWorkBuddyBalance(cn, cred, {
+    fetchImpl: makeFetch({ '/v2/billing/meter/get-user-resource': () => jsonResponse({ code: 0, data: { Response: { Data: { TotalDosage: 190, Accounts: manyAccounts } } } }) }),
+  });
+  assert.equal(balMany.count, 19);
+  assert.equal(balMany.packages.length, 19);
+  assert.equal(balMany.packages[18].name, '资源包-19');
 
   const signed = await claimWorkBuddyCheckin(cn, cred, {
     fetchImpl: makeFetch({

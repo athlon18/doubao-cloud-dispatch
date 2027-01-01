@@ -109,13 +109,13 @@ export function renderProviderAccountRows(accounts = [], prefix = 'checkin', cap
     if (capabilities.delete) actions.push(`<button class="btn sm danger" type="button" data-${prefix}-action="delete" data-name="${esc(a.name)}">删除</button>`);
     const colspan = 7;
     return `<tr class="${a.disabled ? `checkin-row-off ${prefix}-row-off` : ''}" data-${prefix}-account="${esc(a.name)}">
-      <td><div class="checkin-acc-name"><b>${esc(a.name)}</b>${a.disabled ? '<span class="badge">停用</span>' : ''}</div>${detail}</td>
-      <td class="nowrap"><span class="checkin-region">${esc(a.region_name || a.region || '-')}</span></td>
-      <td><span class="badge">${esc(a.source_name || a.channel || '凭证')}</span><div class="checkin-detail mono">${esc(a.credential || '-')}</div></td>
-      <td class="nowrap">${today}</td>
-      <td>${recent}</td>
-      <td class="nowrap">${reward}<div class="checkin-detail muted">${esc(meta || '—')}</div><div class="checkin-detail muted">累计 ${success} 次${failures > 0 ? ` · 连败 ${failures}` : ''}</div></td>
-      <td><div class="checkin-actions">${actions.join('')}</div></td>
+      <td data-label="账号"><div class="checkin-acc-name"><b>${esc(a.name)}</b>${a.disabled ? '<span class="badge">停用</span>' : ''}</div>${detail}</td>
+      <td class="nowrap" data-label="区域"><span class="checkin-region">${esc(a.region_name || a.region || '-')}</span></td>
+      <td data-label="凭证"><span class="badge">${esc(a.source_name || a.channel || '凭证')}</span><div class="checkin-detail mono">${esc(a.credential || '-')}</div></td>
+      <td class="nowrap" data-label="今日状态">${today}</td>
+      <td data-label="最近结果">${recent}</td>
+      <td class="nowrap" data-label="积分 / 余额">${reward}<div class="checkin-detail muted">${esc(meta || '—')}</div><div class="checkin-detail muted">累计 ${success} 次${failures > 0 ? ` · 连败 ${failures}` : ''}</div></td>
+      <td data-label="操作"><div class="checkin-actions">${actions.join('')}</div></td>
     </tr>
     ${accountDetails(a) ? `<tr class="checkin-detail-row" data-${prefix}-details-row="${esc(a.name)}"><td colspan="${colspan}">${accountDetails(a)}</td></tr>` : ''}`;
   }).join('');
@@ -123,10 +123,10 @@ export function renderProviderAccountRows(accounts = [], prefix = 'checkin', cap
 
 export function renderProviderResultRows(results = []) {
   return results.map((r) => `<tr>
-    <td><b>${esc(r.account || r.label || '-')}</b><div class="checkin-detail">${esc(r.region_name || r.region || '')}</div></td>
-    <td>${badgeFor(r)}</td>
-    <td>${esc(r.message || r.error || '-')}${Number(r.credit || r.reward_amount || 0) > 0 ? ` <strong class="checkin-reward">+${esc(r.credit || r.reward_amount)} 积分</strong>` : ''}${r.balance != null ? `<div class="checkin-detail">余额 ${esc(r.balance)}</div>` : ''}${r.refreshed ? '<div class="checkin-detail">已自动续期令牌</div>' : ''}</td>
-    <td class="mono muted nowrap">${esc(r.at || '-')}</td>
+    <td data-label="账号"><b>${esc(r.account || r.label || '-')}</b><div class="checkin-detail">${esc(r.region_name || r.region || '')}</div></td>
+    <td data-label="状态">${badgeFor(r)}</td>
+    <td data-label="详情"><span>${esc(r.message || r.error || '-')}${Number(r.credit || r.reward_amount || 0) > 0 ? ` <strong class="checkin-reward">+${esc(r.credit || r.reward_amount)} 积分</strong>` : ''}${r.balance != null ? `<div class="checkin-detail">余额 ${esc(r.balance)}</div>` : ''}${r.refreshed ? '<div class="checkin-detail">已自动续期令牌</div>' : ''}</span></td>
+    <td class="mono muted nowrap" data-label="时间">${esc(r.at || '-')}</td>
   </tr>`).join('');
 }
 

@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.18.1] - 2027-01-01
+
+- **资源包明细不再截断**：`src/workbuddy/client.mjs` 的 `fetchWorkBuddyBalance()` 移除 `packages.slice(0, 12)` 上限，`balance_detail.count` 与 `balance_detail.packages` 数量保持一致（真实账号 19 个资源包全部返回并可在后台展开查看）；补充超过 12 个资源包的回归单测。
+- **移动端签到表格卡片化**：`generic-checkin-view.js` 为通用账号表/结果表单元格补 `data-label`，`styles/checkin-provider.css` 在 ≤760px 把 Qoder/豆包/WorkBuddy 共用的签到表折叠为逐行卡片，避免七列账号表在手机宽度下被横向裁切。
+- **版本**：`0.18.0` → `0.18.1`；测试、构建、真实 Chromium 冒烟与生产部署验收同步刷新。
+
+## [0.18.1] - 2027-01-01
+
+- **WorkBuddy 余额资源包不再截断**：`fetchWorkBuddyBalance()` 返回真实 `accounts[]` 的全部资源包（原实现 `packages.slice(0, 12)` 导致 `count=19` 但只展示 12 个）；新增 19 个资源包回归测试。
+- **通用签到页移动端卡片化**：`generic-checkin-view` 为账号表/结果表补齐 `data-label`，`checkin-provider.css` 在 760px 以下把表格折叠成逐字段卡片，避免七列表格在 390px 屏幕被横向裁切；桌面端布局保持不变。
+- **版本**：`0.18.1`；`npm test`、`build:admin`、`smoke:admin`、`check:legacy`、`secret:scan` 全量重跑。
+
 ## [0.18.0] - 2027-01-01
 
 - **修正 WorkBuddy 品牌/协议画像（0.18.0）**：`src/workbuddy/constants.mjs` 国内版由误接的 `copilot.tencent.com + codebuddy + platform=ide + CodeBuddyIDE/1.106.1` 改为官方 WorkBuddy 5.14.2 画像：站点 `https://www.workbuddy.cn`、`X-Product-Code: workbuddy`、`platform=workbuddy`、`authId=workbuddy-desktop`、UA `WorkBuddy/5.14.2 WorkBuddy/5.14.2 CLI/2.191.1`；国际版 `https://www.workbuddy.ai`、`platform=workbuddy-ai`、`authId=workbuddy-desktop-ai`。业务与匿名请求头补 `X-IDE-Type/X-IDE-Name: WorkBuddy`、`X-IDE-Version: 5.14.2`、`X-Private-Data: true`，`X-Domain` 优先账号 `domain`；授权链接统一补 `version=5.14.2` + `loginSessionId`，真实匿名请求已验证 `authUrl` 指向 `https://www.workbuddy.cn/login?platform=workbuddy...`（不再是 CodeBuddy 登录页）。
