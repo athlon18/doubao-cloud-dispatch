@@ -36,6 +36,10 @@ function baseMetrics(invite) {
   if (Number.isFinite(invite?.remain) && Number.isFinite(invite?.max_uses)) {
     items.unshift({ label: '剩余次数', value: `${formatInt(invite.remain)}/${formatInt(invite.max_uses)}` });
   }
+  if (Number.isFinite(invite?.total_granted_points) && Number.isFinite(invite?.points_per_invite) && invite.points_per_invite > 0) {
+    const used = Math.round(invite.total_granted_points / invite.points_per_invite);
+    items.push({ label: '已邀请', value: `${formatInt(used)} 人` });
+  }
   return items;
 }
 
@@ -54,8 +58,14 @@ function buildAccountView(account, result) {
   }
   if (result?.ok && result.invite) {
     const invite = result.invite;
+    const exhausted = Number.isFinite(invite.remain) && invite.remain <= 0;
     return {
-      id, name, label: '可邀请', meta, status: 'active', status_label: '可邀请', status_tone: 'ok',
+      id, name,
+      label: exhausted ? '名额已用完' : '可邀请',
+      meta,
+      status: exhausted ? 'exhausted' : 'active',
+      status_label: exhausted ? '名额已用完' : '可邀请',
+      status_tone: exhausted ? 'warn' : 'ok',
       code: invite.code, code_label: '邀请码', code_expires_at: invite.expire_at || '',
       link: invite.share_url ? { label: '打开分享页', url: invite.share_url } : null,
       metrics: baseMetrics(invite),
@@ -63,18 +73,44 @@ function buildAccountView(account, result) {
       disabled: false, actions: [],
     };
   }
-  if (result?.unavailable) {
+  if (result?.restricted && result.invite) {
+    const invite = result.invite;
+    const exhausted = Number.isFinite(invite.remain) && invite.remain <= 0;
+    const invited = Number.isFinite(invite.total_granted_points) && Number.isFinite(invite.points_per_invite) && invite.points_per_invite > 0
+      ? Math.round(invite.total_granted_points / invite.points_per_invite) : null;
     return {
-      id, name, label: '待生成', meta, status: 'no_code', status_label: '待生成', status_tone: 'warn',
+      id, name,
+      label: exhausted ? '名额已用完' : '已参与活动',
+      meta,
+      status: exhausted ? 'exhausted' : 'restricted',
+      status_label: exhausted ? '名额已用完' : '已参与活动',
+      status_tone: 'warn',
+      code: '', code_label: '邀请码', code_expires_at: '', link: null,
+      metrics: baseMetrics(invite),
+      note: exhausted
+        ? `官方接口未再下发邀请码（${invite.result_code || 'INVITATION_DISABLED'}）；该账号${invited !== null ? `已邀请 ${invited} 人，` : ''}邀请名额已用完，历史邀请码仅保存在官方 App 本地`
+        : `官方接口未下发邀请码（${invite.result_code || 'INVITATION_DISABLED'}）；账号已有 ${formatInt(invite.remain ?? 0)}/${formatInt(invite.max_uses ?? 0)} 次邀请机会，邀请码仅保存在官方 App 本地缓存`,
+      disabled: false, actions: [],
+    };
+  }
+  if (result?.unavailable) {
+    const notEligible = result.reason === 'not_eligible';
+    return {
+      id, name,
+      label: notEligible ? '暂无资格' : '暂无邀请码',
+      meta,
+      status: 'no_code',
+      status_label: notEligible ? '暂无资格' : '暂无邀请码',
+      status_tone: 'warn',
       code: '', code_label: '邀请码', code_expires_at: '', link: null,
       metrics: [
-        { label: '当前邀请码', value: '未生成' },
+        { label: '当前邀请码', value: notEligible ? '未开通活动' : '未生成' },
         { label: '每邀奖励', value: '2,400 小豆' },
         { label: '奖励机会', value: '最多 3 次' },
       ],
-      note: result.message || '当前账号暂无有效邀请码，可点击“生成邀请码”向活动接口申请',
+      note: result.message || (notEligible ? '该账号暂无小豆邀请活动资格' : '当前账号暂无有效邀请码'),
       disabled: false,
-      actions: [{
+      actions: notEligible ? [] : [{
         id: 'generate', label: '生成邀请码', kind: 'primary',
         confirm: '向小豆活动接口生成该账号的邀请码，确认继续？',
       }],
@@ -103,7 +139,14 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
         if (account?.enabled === false) return buildAccountView(account, null);
         try {
           const res = await fetchXiaodouInvite(account, { fetchImpl, getOnly: true });
-          return buildAccountView(account, { ok: res.unavailable !== true, unavailable: res.unavailable === true, invite: res.invite, message: res.message });
+          return buildAccountView(account, {
+            ok: res.unavailable !== true && res.restricted !== true,
+            unavailable: res.unavailable === true && res.restricted !== true,
+            restricted: res.restricted === true,
+            reason: res.reason || '',
+            invite: res.invite,
+            message: res.message,
+          });
         } catch (err) {
           logger?.warn?.(`[checkin:events:doubao] ${account?.id || 'account'} 小豆邀请读取失败：${String(err?.message || err).slice(0, 160)}`);
           return buildAccountView(account, { ok: false, message: String(err?.message || err).slice(0, 160) });
@@ -119,7 +162,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
         kind: 'limited',
         title: '小豆邀请',
         subtitle: '新用户 7,200 小豆 · 每邀 2,400 小豆 · 最多 3 次机会',
-        description: '豆包账号池的小豆邀请码与奖励进度。只读刷新不会自动生成邀请码，需要时在每个账号行点击“生成邀请码”。',
+        description: '豆包账号池的小豆邀请码与奖励进度。默认只读查询官方接口；已参与但接口不再下发邀请码的账号展示邀请进度，不误标为待生成。',
         status: 'active',
         status_label: '限时活动',
         status_tone: 'warn',
@@ -131,7 +174,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
           { label: '奖励机会', value: '最多 3 次' },
         ],
         rules: XIAODOU_EVENT_RULES.map((rule) => ({ ...rule })),
-        notice: '默认只读查询现成邀请码，不自动调用生成接口；点击“生成邀请码”才会向小豆活动接口申请新码。',
+        notice: '默认只读查询官方接口，不自动申请新码；只有显示“生成邀请码”按钮的账号才会调用生成接口。',
         link: { label: '打开豆包活动页', url: 'https://activity.doubao.com/' },
         accounts: rows,
         actions: [],

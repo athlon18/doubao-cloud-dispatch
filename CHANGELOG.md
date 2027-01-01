@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [0.21.2] - 2027-01-01
+
+### 修复
+- **豆包小豆邀请码读取身份修正**：`src/cloud/account-invite.mjs` 从错误的小豆独立 App 身份（`aid=1068172` / `com.larus.doubaom`）改为豆包主 App 16.4.0 Android 身份（`aid=482431` / `app_name=nova_ai` / `version_code=16040040`），补全查询参数与 `agw-js-conv: str` 请求头，修复生产账号全部退化为 `710010101` 的问题。
+- **小豆邀请状态不再误标“待生成”**：识别官方接口 `data.code="------"` + `result_code="INVITATION_DISABLED"` 占位响应，不展示占位码；按 `remain/max_uses/reward_summary` 展示剩余次数、已邀请人数与已获奖励，区分“名额已用完 / 已参与活动 / 暂无资格 / 暂无邀请码”，仅在确实可能申请新码时保留“生成邀请码”动作。
+- 默认刷新保持只读 `get_only:true`，不自动调用生成接口。
+
+### 测试与文档
+- 更新 `test/cloud-checkin-events.test.mjs`：覆盖主 App 身份参数、占位码归一化、`625002011` 暂无资格、名额用完/已参与状态、有效邀请码展示与生成动作。
+- 更新 `docs/checkin-events.md` 豆包小豆邀请状态说明；全量 449 项测试通过。
+
+### 版本
+- **版本**：`0.21.1` → `0.21.2`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.21.1] - 2027-01-01
 
 ### 修复

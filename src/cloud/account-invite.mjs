@@ -1,13 +1,18 @@
 // 豆包「小豆邀请」活动接口：按账号读取/生成小豆邀请码与奖励摘要。
-// 协议来自小豆官方安装包 com.larus.doubaom 16.0.40 的 OnboardingApi 定义；复用豆包账号池绑定身份，不伪造设备参数。
+// 协议来自豆包主 App（com.larus.nova 16.4.0）OnboardingApi 定义：活动接口必须使用豆包主 App 身份（aid=482431 / app_name=nova_ai），
+// 使用小豆独立 App 身份（aid=1068172）会全部返回 710010101；查询参数需带齐 Android 端完整字段，否则同样退化。
 // 只读查询使用 {get_only:true}；只有显式点击“生成邀请码”才会传 {get_only:false}，避免后台刷新悄悄消耗邀请机会。
 
 export const XIAODOU_INVITE_HOST = 'https://api-normal.doubao.com';
 export const XIAODOU_INVITE_PATH = '/alice/ug/campaign/onboarding/invite_code/create/';
-export const XIAODOU_INVITE_AID = '1068172';
-export const XIAODOU_INVITE_VERSION_CODE = '16000040';
-export const XIAODOU_INVITE_UA = 'com.larus.doubaom/16000040 (Linux; U; Android 14; zh_CN)';
+export const XIAODOU_INVITE_AID = '482431';
+export const XIAODOU_INVITE_APP_NAME = 'nova_ai';
+export const XIAODOU_INVITE_VERSION_CODE = '16040040';
+export const XIAODOU_INVITE_VERSION_NAME = '16.4.0';
+export const XIAODOU_INVITE_UA = 'com.larus.nova/16040040 (Linux; U; Android 14; zh_CN)';
 export const XIAODOU_INVITE_NO_CODE = 710010101;
+export const XIAODOU_INVITE_NOT_ELIGIBLE = 625002011;
+export const XIAODOU_INVITE_DISABLED_PLACEHOLDER = '------';
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -37,16 +42,26 @@ export function xiaodouInviteQuery(account = {}) {
   const params = new URLSearchParams({
     aid: XIAODOU_INVITE_AID,
     real_aid: XIAODOU_INVITE_AID,
-    device_platform: 'android',
+    app_name: XIAODOU_INVITE_APP_NAME,
     version_code: XIAODOU_INVITE_VERSION_CODE,
+    version_name: XIAODOU_INVITE_VERSION_NAME,
+    manifest_version_code: XIAODOU_INVITE_VERSION_CODE,
+    update_version_code: XIAODOU_INVITE_VERSION_CODE,
+    device_platform: 'android',
+    os: 'android',
     os_version: '14',
+    os_api: '34',
     device_type: 'Linux',
-    app_name: 'com.larus.doubaom',
-    channel: 'googleplay',
+    device_brand: 'Linux',
     language: 'zh',
     region: 'CN',
     sys_region: 'CN',
     pkg_type: 'release_version',
+    channel: 'official',
+    ac: 'wifi',
+    ssmix: 'a',
+    resolution: '1080*2400',
+    dpi: '440',
   });
   if (deviceId) params.set('device_id', deviceId);
   return params.toString();
@@ -57,13 +72,20 @@ export function normalizeXiaodouInviteResponse(json) {
   const root = asObject(json);
   const data = asObject(root.data);
   const summary = asObject(data.rewardSummary ?? data.reward_summary);
+  const rawCode = String(data.code ?? '').trim();
+  const resultCode = String(data.resultCode ?? data.result_code ?? '').trim();
+  // 官方接口用 6 个短横线占位表示该账号当前不下发邀请码（result_code=INVITATION_DISABLED），
+  // 不把占位符当成真实邀请码展示，也不要把它误判为“待生成”。
+  const codeAvailable = Boolean(rawCode) && rawCode !== XIAODOU_INVITE_DISABLED_PLACEHOLDER;
   return {
-    code: String(data.code ?? '').trim(),
+    code: codeAvailable ? rawCode : '',
+    code_available: codeAvailable,
+    invitation_disabled: resultCode === 'INVITATION_DISABLED' || rawCode === XIAODOU_INVITE_DISABLED_PLACEHOLDER,
     expire_at: normalizeExpireAt(data.expireAt ?? data.expire_at),
     icon_url: String(data.iconUrl ?? data.icon_url ?? '').trim(),
     max_uses: numOrNull(data.maxUses ?? data.max_uses),
     remain: numOrNull(data.remain),
-    result_code: String(data.resultCode ?? data.result_code ?? '').trim(),
+    result_code: resultCode,
     points_per_invite: numOrNull(summary.pointsPerInvite ?? summary.points_per_invite),
     total_granted_points: numOrNull(summary.totalGrantedPoints ?? summary.total_granted_points),
     share_title: String(data.shareTitle ?? data.share_title ?? '').trim(),
@@ -96,8 +118,9 @@ export async function fetchXiaodouInvite(account, {
     res = await fetchImpl(url, {
       method: 'POST',
       headers: {
-        Accept: 'application/json',
+        Accept: 'application/json, text/plain, */*',
         'Content-Type': 'application/json',
+        'agw-js-conv': 'str',
         Cookie: cookie,
         'User-Agent': XIAODOU_INVITE_UA,
       },
@@ -115,10 +138,24 @@ export async function fetchXiaodouInvite(account, {
   const apiCode = Number(json.code ?? 0);
   const message = String(json.msg || json.message || '').replace(/\s+/g, ' ').trim();
   if (apiCode === XIAODOU_INVITE_NO_CODE) {
-    return { unavailable: true, api_code: apiCode, message: message || '当前账号暂无可生成的邀请码', invite: null };
+    return { unavailable: true, api_code: apiCode, reason: 'not_enabled', message: message || '当前账号暂无可生成的邀请码', invite: null };
+  }
+  if (apiCode === XIAODOU_INVITE_NOT_ELIGIBLE) {
+    return { unavailable: true, api_code: apiCode, reason: 'not_eligible', message: message || '邀请码功能暂不可用', invite: null };
   }
   if (apiCode !== 0) {
     throw new XiaodouInviteError('XIAODOU_API', message || `小豆邀请接口失败（code ${apiCode}）`);
   }
-  return { unavailable: false, api_code: 0, message: message || 'OK', invite: normalizeXiaodouInviteResponse(json) };
+  const invite = normalizeXiaodouInviteResponse(json);
+  if (invite.invitation_disabled || !invite.code_available) {
+    return {
+      unavailable: true,
+      restricted: true,
+      api_code: 0,
+      reason: 'invitation_disabled',
+      message: message || '正式接口未下发邀请码（INVITATION_DISABLED）',
+      invite,
+    };
+  }
+  return { unavailable: false, api_code: 0, reason: 'ok', message: message || 'OK', invite };
 }
