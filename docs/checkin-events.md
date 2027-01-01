@@ -71,10 +71,15 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
 
 - 接口：`POST https://api-normal.doubao.com/alice/ug/campaign/onboarding/invite_code/create/`。
 - 请求体：`{ "get_only": true }` 只读查询现成邀请码；`{ "get_only": false }` 才申请生成新码。
-- 认证：复用豆包账号池账号的 `cookieHeader`；query 中 `device_id` 使用账号 `identity.deviceId`（缺省回退 `iid`/账号 id），其余为小豆 APK 15.7.0（`version_code=16000040`、`aid=1068172`、`com.larus.doubaom`）的固定参数。
-- 业务码 `710010101`（暂时无法生成邀请码）归一为账号行 `status=no_code`，页面显示“待生成”，并在该行提供 `generate` 动作（带二次确认）。
+- 认证与身份：复用豆包账号池账号的 `cookieHeader`；query 中 `device_id` 使用账号 `identity.deviceId`（缺省回退 `iid`/账号 id），其余字段使用豆包主 App 16.4.0 的 Android 参数（`aid=482431`、`real_aid=482431`、`app_name=nova_ai`、`version_code=16040040`、`version_name=16.4.0`、`manifest_version_code=16040040`、`update_version_code=16040040`、`device_platform=android`、`device_brand=Linux`、`channel=official` 等完整字段）；UA 为 `com.larus.nova/16040040 (Linux; U; Android 14; zh_CN)`，并带 `agw-js-conv: str`。使用小豆独立 App 身份（`aid=1068172` / `com.larus.doubaom`）会全部返回 `710010101`，属于错误身份，不要再回退。
+- 响应归一化：`data.code="------"` 或 `data.result_code="INVITATION_DISABLED"` 视为官方接口当前不下发邀请码，前端不展示占位码，也不标为“待生成”。
+- 账号状态：
+  - `code` 为有效邀请码：`status=active`，显示邀请码与复制；`remain=0` 时显示“名额已用完”。
+  - `code=0` 且返回 `------ / INVITATION_DISABLED`：读取 `remain/max_uses/reward_summary` 展示邀请进度；`remain=0` 显示“名额已用完”，其余显示“已参与活动”，并说明邀请码仅保存在官方 App 本地缓存，不提供生成动作。
+  - 业务码 `625002011`（邀请码功能暂不可用）：`status=no_code`，显示“暂无资格”，不提供生成动作。
+  - 业务码 `710010101`（暂时无法生成邀请码）：`status=no_code`，显示“暂无邀请码”，保留 `generate` 动作（带二次确认）。
 - 活动规则文案：新用户通过邀请码可获得 7,200 小豆体验额度；每成功邀请 1 人获得 2,400 小豆；每位用户最多 3 次邀请奖励机会。
-- 默认刷新**只读**，不会自动生成邀请码；只有点击“生成邀请码”才会调用 `get_only:false`。`get_only:false` 的真实返回格式与是否消耗邀请机会尚未在生产账号上验证，验证前不要批量点击。
+- 默认刷新**只读**（`get_only:true`），不会自动生成邀请码；只有显示“生成邀请码”按钮的账号才会在点击并确认后调用 `get_only:false`，禁止后台批量触发。
 - 账号池中 `enabled=false` 的豆包账号不发起网络请求，直接显示“已停用”。
 
 ### Qoder · 邀请好友计划（`qoder` / `qoder-referral`）
@@ -131,7 +136,7 @@ dcd checkin events action doubao xiaodou-invite generate --account <account-id> 
 
 ## 测试与验收
 
-- `test/cloud-checkin-events.test.mjs`：契约校验/拒绝、格式化、小豆响应归一化与待生成动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
+- `test/cloud-checkin-events.test.mjs`：契约校验/拒绝、格式化、小豆主 App 身份参数、占位码/资格状态与有效邀请码动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
 - `test/cloud-checkin-events-cli.test.mjs`：CLI 列表/筛选/JSON/刷新、动作 `--yes` 确认与分发、`dcd checkin events` 管理 CLI 接入、筛选与 CSV 转义。
 - `scripts/admin-ui-smoke.mjs`：mock 三方活动接口，逐页渲染活动中心、校验三平台卡片/统计卡/筛选/搜索过滤/无结果空态/导出按钮/刷新、WorkBuddy 邀请码复制按钮、390px 移动端无横向溢出。
 - 每个新轮次仍需 `npm test`、`npm run build:admin`、`npm run check:legacy`、`npm run smoke:admin`、`npm run secret:scan`。

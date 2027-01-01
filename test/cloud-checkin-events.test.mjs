@@ -111,7 +111,7 @@ test('活动格式化：整数千分位与长期有效时间归一化', () => {
   assert.match(normalizeLongTermExpiry('2027-06-30T00:00:00Z'), /^2027-06-30/);
 });
 
-test('豆包小豆邀请：响应归一化、查询参数与待生成账号动作', async () => {
+test('豆包小豆邀请：主 App 身份参数、占位码归一化与账号状态', async () => {
   const normalized = normalizeXiaodouInviteResponse({
     data: {
       code: 'XD-CODE', expireAt: 4102444800000, maxUses: 3, remain: 2, resultCode: 'OK',
@@ -119,14 +119,36 @@ test('豆包小豆邀请：响应归一化、查询参数与待生成账号动�
     },
   });
   assert.equal(normalized.code, 'XD-CODE');
+  assert.equal(normalized.code_available, true);
   assert.equal(normalized.max_uses, 3);
   assert.equal(normalized.points_per_invite, 2400);
-  assert.match(xiaodouInviteQuery({ identity: { deviceId: 'device-1' } }), /aid=1068172/);
-  assert.match(xiaodouInviteQuery({ identity: { deviceId: 'device-1' } }), /device_id=device-1/);
+  const query = xiaodouInviteQuery({ identity: { deviceId: 'device-1' } });
+  assert.match(query, /aid=482431/);
+  assert.match(query, /real_aid=482431/);
+  assert.match(query, /app_name=nova_ai/);
+  assert.match(query, /version_code=16040040/);
+  assert.match(query, /version_name=16.4.0/);
+  assert.match(query, /manifest_version_code=16040040/);
+  assert.match(query, /update_version_code=16040040/);
+  assert.match(query, /device_platform=android/);
+  assert.match(query, /device_brand=Linux/);
+  assert.match(query, /device_id=device-1/);
+  assert.doesNotMatch(query, /1068172|doubaom/);
+
+  const placeholder = normalizeXiaodouInviteResponse({
+    data: {
+      code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 3,
+      rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 },
+    },
+  });
+  assert.equal(placeholder.code, '');
+  assert.equal(placeholder.code_available, false);
+  assert.equal(placeholder.invitation_disabled, true);
+  assert.equal(placeholder.remain, 3);
 
   const store = {
-    listAccounts: () => [{ id: 'a1', label: '账号一' }, { id: 'a2', label: '账号二' }, { id: 'a3', label: '停用号', enabled: false }],
-    getAccount: (id) => ({ id, label: id === 'a1' ? '账号一' : (id === 'a3' ? '停用号' : '账号二'), cookieHeader: 'cookie=1', identity: { deviceId: 'd1' }, enabled: id !== 'a3' }),
+    listAccounts: () => [{ id: 'a1', label: '账号一' }, { id: 'a2', label: '账号二' }, { id: 'a3', label: '停用号', enabled: false }, { id: 'a4', label: '完成号' }],
+    getAccount: (id) => ({ id, label: id === 'a1' ? '账号一' : (id === 'a3' ? '停用号' : (id === 'a4' ? '完成号' : '账号二')), cookieHeader: 'cookie=1', identity: { deviceId: 'd1' }, enabled: id !== 'a3' }),
   };
   let calls = 0;
   const events = createDoubaoEvents({
@@ -135,7 +157,9 @@ test('豆包小豆邀请：响应归一化、查询参数与待生成账号动�
       calls += 1;
       const body = JSON.parse(init.body || '{}');
       if (body.get_only === true) {
-        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 710010101, msg: '暂时无法生成邀请码' }) };
+        if (calls === 1) return { ok: true, status: 200, text: async () => JSON.stringify({ code: 625002011, msg: '邀请码功能暂不可用' }) };
+        if (calls === 3) return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } }) };
+        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 0, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 7200 } } }) };
       }
       return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'NEWCODE', rewardSummary: { pointsPerInvite: 2400 } } }) };
     },
@@ -143,15 +167,46 @@ test('豆包小豆邀请：响应归一化、查询参数与待生成账号动�
   const list = await events.list();
   const view = validateEventList(list)[0];
   assert.equal(view.id, XIAODOU_EVENT_ID);
-  assert.equal(view.accounts.length, 3);
+  assert.equal(view.accounts.length, 4);
   assert.equal(view.accounts[0].status, 'no_code');
-  assert.equal(view.accounts[0].actions[0].id, 'generate');
+  assert.equal(view.accounts[0].status_label, '暂无资格');
+  assert.equal(view.accounts[0].actions.length, 0);
+  assert.equal(view.accounts[1].status, 'exhausted');
+  assert.equal(view.accounts[1].status_label, '名额已用完');
+  assert.equal(view.accounts[1].code, '');
+  assert.equal(view.accounts[1].actions.length, 0);
+  assert.match(view.accounts[1].note, /已邀请 3 人/);
   assert.equal(view.accounts[2].status, 'disabled');
-  assert.equal(calls, 2);
-  const action = await events.action({ event_id: XIAODOU_EVENT_ID, action_id: 'generate', account_id: 'a1' });
-  assert.equal(action.ok, true);
+  assert.equal(view.accounts[3].status, 'restricted');
+  assert.match(view.accounts[3].metrics.map((m) => `${m.label}=${m.value}`).join(','), /剩余次数=3\/3/);
   assert.equal(calls, 3);
   await assert.rejects(() => events.action({ event_id: 'x', action_id: 'generate', account_id: 'a1' }), /未知豆包活动/);
+});
+
+test('豆包小豆邀请：服务端返回真实邀请码时展示并可生成', async () => {
+  const store = {
+    listAccounts: () => [{ id: 'a1', label: '账号一' }],
+    getAccount: (id) => ({ id, label: '账号一', cookieHeader: 'cookie=1', identity: { deviceId: 'd1' }, enabled: true }),
+  };
+  let calls = 0;
+  const events = createDoubaoEvents({
+    store,
+    fetchImpl: async (_url, init) => {
+      calls += 1;
+      const body = JSON.parse(init.body || '{}');
+      if (body.get_only === true) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'AB12CD', resultCode: 'OK', maxUses: 3, remain: 2, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 2400 } } }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'NEWCODE', resultCode: 'OK', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } }) };
+    },
+  });
+  const view = validateEventList(await events.list())[0];
+  assert.equal(view.accounts[0].status, 'active');
+  assert.equal(view.accounts[0].status_label, '可邀请');
+  assert.equal(view.accounts[0].code, 'AB12CD');
+  const action = await events.action({ event_id: XIAODOU_EVENT_ID, action_id: 'generate', account_id: 'a1' });
+  assert.equal(action.ok, true);
+  assert.equal(calls, 2);
 });
 
 test('Qoder 与 WorkBuddy 邀请解析器：兼容字段命名与长期有效期', () => {
