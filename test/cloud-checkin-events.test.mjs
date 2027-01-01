@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { normalizeEventView, validateEventList } from '../src/checkin/events/contract.mjs';
 import { formatInt, normalizeLongTermExpiry } from '../src/checkin/events/format.mjs';
-import { normalizeXiaodouInviteResponse, xiaodouInviteQuery } from '../src/cloud/account-invite.mjs';
+import { normalizeXiaodouInviteCodeInput, normalizeXiaodouInviteResponse, redeemXiaodouInvite, xiaodouInviteQuery } from '../src/cloud/account-invite.mjs';
 import { createDoubaoEvents, XIAODOU_EVENT_ID } from '../src/checkin/events/providers/doubao.mjs';
 import { parseQoderInvitationCode, parseQoderInvitationRewards, QODER_EVENT_ID } from '../src/checkin/events/providers/qoder.mjs';
 import { parseWorkBuddyInviteCode, parseWorkBuddyInviteProgress, WORKBUDDY_EVENT_ID } from '../src/checkin/events/providers/workbuddy.mjs';
@@ -100,6 +100,17 @@ test('活动契约：规范化默认字段并拒绝非法枚举/重复活动', (
   assert.throws(() => normalizeEventView(fixtureEvent({ link: { label: 'bad', url: 'ftp://example.com' } })), /http/);
   assert.throws(() => normalizeEventView(fixtureEvent({ accounts: [{ id: 'a' }] })), /不能为空/);
   assert.throws(() => validateEventList([fixtureEvent(), fixtureEvent()]), /重复活动/);
+
+  const withInput = normalizeEventView(fixtureEvent({
+    accounts: [{
+      ...fixtureEvent().accounts[0],
+      actions: [{ id: 'redeem', label: '填写邀请码', kind: 'primary', input: { label: '邀请码', placeholder: '粘贴邀请码', message: '确认兑换', maxLength: 64 } }],
+    }],
+  }));
+  assert.deepEqual(withInput.accounts[0].actions[0].input, { label: '邀请码', placeholder: '粘贴邀请码', message: '确认兑换', maxLength: 64 });
+  assert.throws(() => normalizeEventView(fixtureEvent({
+    accounts: [{ ...fixtureEvent().accounts[0], actions: [{ id: 'redeem', label: '填写', input: {} }] }],
+  })), /input\.label/);
 });
 
 test('活动格式化：整数千分位与长期有效时间归一化', () => {
@@ -170,7 +181,9 @@ test('豆包小豆邀请：主 App 身份参数、占位码归一化与账号状
   assert.equal(view.accounts.length, 4);
   assert.equal(view.accounts[0].status, 'no_code');
   assert.equal(view.accounts[0].status_label, '暂无资格');
-  assert.equal(view.accounts[0].actions.length, 0);
+  assert.equal(view.accounts[0].actions.length, 1);
+  assert.equal(view.accounts[0].actions[0].id, 'redeem');
+  assert.match(view.accounts[0].actions[0].input.placeholder, /邀请码/);
   assert.equal(view.accounts[1].status, 'exhausted');
   assert.equal(view.accounts[1].status_label, '名额已用完');
   assert.equal(view.accounts[1].code, '');
@@ -181,6 +194,74 @@ test('豆包小豆邀请：主 App 身份参数、占位码归一化与账号状
   assert.match(view.accounts[3].metrics.map((m) => `${m.label}=${m.value}`).join(','), /剩余次数=3\/3/);
   assert.equal(calls, 3);
   await assert.rejects(() => events.action({ event_id: 'x', action_id: 'generate', account_id: 'a1' }), /未知豆包活动/);
+});
+
+test('豆包小豆邀请：填写邀请码兑换并兼容分享链接/整段文案', async () => {
+  assert.equal(normalizeXiaodouInviteCodeInput('ab12cd'), 'AB12CD');
+  assert.equal(normalizeXiaodouInviteCodeInput('M-AB12CD'), 'AB12CD');
+  assert.equal(normalizeXiaodouInviteCodeInput('https://activity.doubao.com/ug/invite-share/M-AB12CD'), 'AB12CD');
+  assert.equal(normalizeXiaodouInviteCodeInput('邀请你认识小豆\n邀请码：AB12CD\nhttps://activity.doubao.com/ug/invite-share/M-AB12CD'), 'AB12CD');
+  assert.throws(() => normalizeXiaodouInviteCodeInput(''), /请输入小豆邀请码/);
+  assert.throws(() => normalizeXiaodouInviteCodeInput('AB12'), /6 位字母数字/);
+
+  const account = { id: 'a1', label: '账号一', cookieHeader: 'cookie=1', identity: { deviceId: 'd1' }, enabled: true };
+  const seen = [];
+  const store = {
+    listAccounts: () => [{ id: 'a1', label: '账号一' }],
+    getAccount: () => account,
+  };
+  const events = createDoubaoEvents({
+    store,
+    fetchImpl: async (url, init) => {
+      seen.push({ url, body: JSON.parse(init.body || '{}') });
+      if (!String(url).includes('/invite_code/redeem/')) return { ok: true, status: 200, text: async () => JSON.stringify({ code: 625002011, msg: '邀请码功能暂不可用' }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { success: true, resultCode: 'OK', rewardOfferVisible: true, msg: '兑换成功' } }) };
+    },
+  });
+  const view = validateEventList(await events.list())[0];
+  assert.equal(view.accounts[0].actions[0].id, 'redeem');
+  const result = await events.action({
+    event_id: XIAODOU_EVENT_ID,
+    action_id: 'redeem',
+    account_id: 'a1',
+    input: '邀请码：ab12cd https://activity.doubao.com/ug/invite-share/M-AB12CD',
+  });
+  assert.equal(result.ok, true);
+  assert.match(result.message, /邀请码兑换成功/);
+  const redeemCall = seen.find((call) => call.url.includes('/invite_code/redeem/'));
+  assert.ok(redeemCall, '应调用 redeem 接口');
+  assert.deepEqual(redeemCall.body, { code: 'AB12CD' });
+  assert.match(redeemCall.url, /aid=482431/);
+
+  let failCalls = 0;
+  const failEvents = createDoubaoEvents({
+    store,
+    fetchImpl: async (url) => {
+      failCalls += 1;
+      if (String(url).includes('/invite_code/redeem/')) {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { success: false, resultCode: 'CODE_INVALID', msg: '邀请码无效' } }) };
+      }
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 625002011, msg: '邀请码功能暂不可用' }) };
+    },
+  });
+  await assert.rejects(
+    () => failEvents.action({ event_id: XIAODOU_EVENT_ID, action_id: 'redeem', account_id: 'a1', input: 'ZZZZZZ' }),
+    /邀请码无效/,
+  );
+  assert.equal(failCalls, 1);
+  await assert.rejects(
+    () => events.action({ event_id: XIAODOU_EVENT_ID, action_id: 'redeem', account_id: 'a1', input: '' }),
+    /请输入小豆邀请码/,
+  );
+
+  const direct = await redeemXiaodouInvite(account, 'AB12CD', {
+    fetchImpl: async (_url, init) => {
+      assert.deepEqual(JSON.parse(init.body), { code: 'AB12CD' });
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { success: true, resultCode: 'OK' } }) };
+    },
+  });
+  assert.equal(direct.reward_offer_visible, false);
+  assert.equal(direct.result_code, 'OK');
 });
 
 test('豆包小豆邀请：服务端返回真实邀请码时展示并可生成', async () => {

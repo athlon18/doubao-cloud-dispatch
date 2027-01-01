@@ -27,7 +27,11 @@ function renderAccountActions(event, account) {
   if (!Array.isArray(account.actions) || !account.actions.length) return '<span class="muted">—</span>';
   return `<div class="event-account-actions">${account.actions.map((action) => {
     const cls = action.kind === 'primary' ? 'btn sm primary' : (action.kind === 'danger' ? 'btn sm danger' : 'btn sm');
-    return `<button class="${cls}" type="button" data-event-op="account-action" data-provider="${esc(event.provider)}" data-event-id="${esc(event.id)}" data-action-id="${esc(action.id)}" data-account-id="${esc(account.id)}"${action.confirm ? ` data-confirm="${esc(action.confirm)}"` : ''}>${esc(action.label)}</button>`;
+    const input = action.input && typeof action.input === 'object' ? action.input : null;
+    const inputAttrs = input
+      ? ` data-action-input="1" data-input-label="${esc(input.label || '')}" data-input-placeholder="${esc(input.placeholder || '')}" data-input-message="${esc(input.message || '')}" data-input-max-length="${esc(input.maxLength || 120)}"`
+      : '';
+    return `<button class="${cls}" type="button" data-event-op="account-action" data-provider="${esc(event.provider)}" data-event-id="${esc(event.id)}" data-action-id="${esc(action.id)}" data-account-id="${esc(account.id)}" data-action-label="${esc(action.label)}"${action.confirm ? ` data-confirm="${esc(action.confirm)}"` : ''}${inputAttrs}>${esc(action.label)}</button>`;
   }).join('')}</div>`;
 }
 

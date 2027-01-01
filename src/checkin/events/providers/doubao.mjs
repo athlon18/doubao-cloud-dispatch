@@ -1,6 +1,6 @@
 // 豆包「小豆邀请」活动适配器：把账号池账号的小豆邀请码/奖励摘要映射为通用活动视图。
 // 只允许通过活动中心契约输出，豆包签到页本身不硬编码任何邀请逻辑。
-import { fetchXiaodouInvite } from '../../../cloud/account-invite.mjs';
+import { fetchXiaodouInvite, redeemXiaodouInvite } from '../../../cloud/account-invite.mjs';
 import { formatInt } from '../format.mjs';
 
 export const XIAODOU_EVENT_ID = 'xiaodou-invite';
@@ -10,7 +10,29 @@ export const XIAODOU_EVENT_RULES = Object.freeze([
   Object.freeze({ label: '邀请人奖励', value: '每成功邀请 1 位好友，获得 2,400 小豆额度' }),
   Object.freeze({ label: '奖励机会', value: '每位用户最多 3 次邀请奖励机会' }),
   Object.freeze({ label: '邀请码', value: '由小豆活动接口按账号读取/生成，有效期以接口返回为准' }),
+  Object.freeze({ label: '邀请码兑换', value: '未参与活动的账号可粘贴 6 位邀请码或分享链接完成兑换，兑换后刷新资格与邀请码状态' }),
 ]);
+
+function buildRedeemAction() {
+  return {
+    id: 'redeem',
+    label: '填写邀请码',
+    kind: 'primary',
+    input: {
+      label: '小豆邀请码',
+      placeholder: '粘贴 6 位邀请码或活动分享链接',
+      message: '将使用该邀请码为当前账号完成小豆活动兑换，兑换成功后自动刷新活动状态',
+      maxLength: 200,
+    },
+  };
+}
+
+function buildGenerateAction() {
+  return {
+    id: 'generate', label: '生成邀请码', kind: 'default',
+    confirm: '向小豆活动接口生成该账号的邀请码，确认继续？',
+  };
+}
 
 function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -108,12 +130,9 @@ function buildAccountView(account, result) {
         { label: '每邀奖励', value: '2,400 小豆' },
         { label: '奖励机会', value: '最多 3 次' },
       ],
-      note: result.message || (notEligible ? '该账号暂无小豆邀请活动资格' : '当前账号暂无有效邀请码'),
+      note: result.message || (notEligible ? '该账号暂无小豆邀请活动资格，可填写邀请码完成兑换' : '当前账号暂无有效邀请码'),
       disabled: false,
-      actions: notEligible ? [] : [{
-        id: 'generate', label: '生成邀请码', kind: 'primary',
-        confirm: '向小豆活动接口生成该账号的邀请码，确认继续？',
-      }],
+      actions: notEligible ? [buildRedeemAction()] : [buildRedeemAction(), buildGenerateAction()],
     };
   }
   return {
@@ -162,7 +181,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
         kind: 'limited',
         title: '小豆邀请',
         subtitle: '新用户 7,200 小豆 · 每邀 2,400 小豆 · 最多 3 次机会',
-        description: '豆包账号池的小豆邀请码与奖励进度。默认只读查询官方接口；已参与但接口不再下发邀请码的账号展示邀请进度，不误标为待生成。',
+        description: '豆包账号池的小豆邀请码与奖励进度。默认只读查询官方接口；未参与账号可填写邀请码完成兑换；已参与但接口不再下发邀请码的账号展示邀请进度。',
         status: 'active',
         status_label: '限时活动',
         status_tone: 'warn',
@@ -174,7 +193,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
           { label: '奖励机会', value: '最多 3 次' },
         ],
         rules: XIAODOU_EVENT_RULES.map((rule) => ({ ...rule })),
-        notice: '默认只读查询官方接口，不自动申请新码；只有显示“生成邀请码”按钮的账号才会调用生成接口。',
+        notice: '默认只读查询官方接口；未参与账号可点击“填写邀请码”粘贴邀请码兑换后刷新；仅显示“生成邀请码”的账号会调用生成接口。',
         link: { label: '打开豆包活动页', url: 'https://activity.doubao.com/' },
         accounts: rows,
         actions: [],
@@ -183,13 +202,31 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
         source: '豆包小豆邀请活动接口',
       }];
     },
-    async action({ event_id: eventId = '', action_id: actionId = '', account_id: accountId = '' } = {}) {
+    async action({ event_id: eventId = '', action_id: actionId = '', account_id: accountId = '', input = undefined, code = undefined } = {}) {
       if (String(eventId || '') !== XIAODOU_EVENT_ID) throw Object.assign(new Error(`未知豆包活动：${eventId}`), { statusCode: 404 });
-      if (String(actionId || '') !== 'generate') throw Object.assign(new Error(`未知活动动作：${actionId}`), { statusCode: 400 });
+      const normalizedActionId = String(actionId || '').trim();
+      if (normalizedActionId !== 'generate' && normalizedActionId !== 'redeem') {
+        throw Object.assign(new Error(`未知活动动作：${actionId}`), { statusCode: 400 });
+      }
       const target = String(accountId || '').trim();
       const account = bound.store?.resolveAccountRef?.(target) || bound.store?.getAccount?.(target);
       if (!account) throw Object.assign(new Error(`未找到豆包账号：${target}`), { statusCode: 404 });
-      if (account.enabled === false) throw Object.assign(new Error('账号已停用，无法生成邀请码'), { statusCode: 400 });
+      if (account.enabled === false) throw Object.assign(new Error(`账号已停用，无法${normalizedActionId === 'redeem' ? '兑换邀请码' : '生成邀请码'}`), { statusCode: 400 });
+      if (normalizedActionId === 'redeem') {
+        const redeemInput = input !== undefined ? input : code;
+        try {
+          const res = await redeemXiaodouInvite(account, redeemInput, { fetchImpl });
+          return {
+            ok: true,
+            message: res.message && res.message !== '邀请码兑换成功' ? `邀请码兑换成功：${res.message}` : '邀请码兑换成功，活动状态已刷新',
+            account_id: account.id,
+            event_id: XIAODOU_EVENT_ID,
+            action_id: 'redeem',
+          };
+        } catch (err) {
+          throw Object.assign(new Error(String(err?.message || err)), { statusCode: 400 });
+        }
+      }
       const res = await fetchXiaodouInvite(account, { fetchImpl, getOnly: false });
       if (res.unavailable || !res.invite?.code) {
         throw Object.assign(new Error(res.message || '当前账号暂无法生成邀请码'), { statusCode: 400 });

@@ -161,8 +161,9 @@ async function main() {
   const logger = { log() {}, info() {}, warn() {}, error() {} };
   // WorkBuddy 外部接口在冒烟里用进程内 mock，避免依赖外网与真实账号；登录二维码/轮询/签到流程仍走真实前后端代码。
   let smokeWbChecked = false;
+  let smokeRedeemPayload = null;
   const smokeJson = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
-  const smokeFetch = async (url) => {
+  const smokeFetch = async (url, init = {}) => {
     const pathname = new URL(String(url)).pathname;
     if (pathname === '/v2/plugin/auth/state') {
       return smokeJson({ code: 0, data: { state: `smoke-${Date.now()}`, authUrl: 'https://www.workbuddy.cn/login?state=smoke' } });
@@ -207,7 +208,11 @@ async function main() {
       return smokeJson({ campaign_key: 'smoke', total_invitations: 1, successful_invitations: 1, rewards: { base: 50, milestone: 0, total: 50 } });
     }
     if (pathname === '/alice/ug/campaign/onboarding/invite_code/create/') {
-      return smokeJson({ code: 0, data: { code: 'DB-SMOKE', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } });
+      return smokeJson({ code: 625002011, msg: '邀请码功能暂不可用' });
+    }
+    if (pathname === '/alice/ug/campaign/onboarding/invite_code/redeem/') {
+      try { smokeRedeemPayload = JSON.parse(String(init.body || '{}')); } catch { smokeRedeemPayload = null; }
+      return smokeJson({ code: 0, data: { success: true, resultCode: 'OK', rewardOfferVisible: false, msg: '兑换成功' } });
     }
     return smokeJson({ code: 404, msg: `smoke mock 未覆盖：${pathname}` }, 404);
   };
@@ -542,6 +547,14 @@ async function main() {
         // 为移动端溢出检查预置一个国际版账号（直接走真实管理 API，页面刷新后渲染表格）
         await page.eval(`fetch('/api/admin/checkin/workbuddy/accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'smoke-mobile-wb', region: 'intl', access_token: 'tok-mobile-1234567890' }) }).then((r) => r.status)`);
 
+        // 活动中心：预置一个未参与豆包账号，验证「填写邀请码」输入弹窗与提交流程。
+        const doubaoAddRes = await fetch(`${base}/api/admin/accounts`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie: `dcd_admin=${cookieVal}` },
+          body: JSON.stringify({ label: 'smoke-doubao', cookie: 'sessionid=smoke-session', enabled: true }),
+        });
+        check('活动中心冒烟预置豆包账号', doubaoAddRes.status === 201, `status=${doubaoAddRes.status}`);
+
         // 活动中心：刷新读取 WorkBuddy mock 邀请码，验证复制按钮、平台筛选与移动端之前的桌面渲染
         await page.eval(`document.querySelector('#nav [data-tab="events"]').click()`);
         await waitForTab('events');
@@ -560,6 +573,36 @@ async function main() {
           };
         })()`);
         check('活动中心刷新后展示 WorkBuddy 邀请码与复制按钮', evLive.wbCode === 'WB-SMOKE' && evLive.copy && evLive.accountCount === 1, JSON.stringify(evLive));
+
+        // 活动中心填写邀请码：未参与账号显示「填写邀请码」，点击后弹统一输入框并把输入作为 action input 提交。
+        const redeemBtn = await page.eval(`Boolean(document.querySelector('[data-event-card][data-event-provider="doubao"] [data-event-op="account-action"][data-action-id="redeem"][data-action-input="1"]'))`);
+        check('活动中心未参与账号展示填写邀请码入口', redeemBtn, '缺少 redeem 输入动作按钮');
+        if (redeemBtn) {
+          await page.eval(`document.querySelector('[data-event-card][data-event-provider="doubao"] [data-event-op="account-action"][data-action-id="redeem"]')?.click()`);
+          await settle(250);
+          const promptDiag = await page.eval(`(() => {
+            const d = document.querySelector('dialog[open]');
+            return {
+              open: Boolean(d),
+              label: d?.querySelector('label')?.textContent || '',
+              placeholder: d?.querySelector('input')?.placeholder || '',
+              message: d?.querySelector('.help')?.textContent || '',
+            };
+          })()`);
+          check('活动中心填写邀请码弹出统一输入框', promptDiag.open && promptDiag.label === '小豆邀请码' && promptDiag.placeholder.includes('邀请码'), JSON.stringify(promptDiag));
+          await page.eval(`(() => {
+            const d = document.querySelector('dialog[open]');
+            const i = d?.querySelector('input');
+            if (!d || !i) return false;
+            i.value = '邀请码：ab12cd';
+            i.dispatchEvent(new Event('input', { bubbles: true }));
+            d.querySelector('form').requestSubmit();
+            return true;
+          })()`);
+          await settle(1300);
+          check('活动中心填写邀请码提交归一化后的 input 并触发兑换', smokeRedeemPayload?.code === 'AB12CD', JSON.stringify(smokeRedeemPayload));
+        }
+
         await page.eval(`document.querySelector('[data-events-filter="workbuddy"]')?.click()`);
         await settle(200);
         const evFiltered = await page.eval(`({

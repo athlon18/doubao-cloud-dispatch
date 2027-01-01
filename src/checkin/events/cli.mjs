@@ -87,7 +87,7 @@ export function formatEventsText(data) {
       if (account.note) lines.push(`    备注：${account.note}`);
       const actions = Array.isArray(account.actions) ? account.actions : [];
       if (actions.length) {
-        lines.push(`    可执行动作：${actions.map((action) => `${action.id}(${action.label})`).join('、')}`);
+        lines.push(`    可执行动作：${actions.map((action) => `${action.id}(${action.label}${action.input ? '，需 --input' : ''})`).join('、')}`);
       }
     }
   }
@@ -129,11 +129,13 @@ export async function runEventsCli({ hub, flags = {}, positional = [], stdout = 
       throw new ArgError('activity actions may consume rewards or invite chances; add --yes to confirm');
     }
     const accountId = flagValue(opts, 'account');
+    const input = flagValue(opts, 'input') || flagValue(opts, 'code');
     const result = await hub.eventAction({
       provider,
       event_id: eventId,
       action_id: actionId,
       ...(accountId ? { account_id: accountId } : {}),
+      ...(input ? { input } : {}),
     });
     stdout(opts.json ? JSON.stringify(result, null, 2) : (result?.message || `活动动作已执行：${provider}/${eventId}/${actionId}`));
     return 0;

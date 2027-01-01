@@ -64,6 +64,19 @@ function normalizeKvList(list, where, { maxItems, allowTone = false } = {}) {
   });
 }
 
+function normalizeActionInput(value, where) {
+  if (value === undefined || value === null) return null;
+  const obj = assertObject(value, where);
+  const rawMax = Number(obj.maxLength ?? obj.max_length ?? 120);
+  const maxLength = Number.isInteger(rawMax) && rawMax > 0 && rawMax <= 500 ? rawMax : 120;
+  return {
+    label: readString(obj.label, `${where}.label`, { required: true, max: 80 }),
+    placeholder: readString(obj.placeholder, `${where}.placeholder`, { max: 160 }),
+    message: readString(obj.message, `${where}.message`, { max: 240 }),
+    maxLength,
+  };
+}
+
 function normalizeActions(list, where) {
   return readItems(list, where, 8).map((raw, index) => {
     const item = assertObject(raw, `${where}[${index}]`);
@@ -74,6 +87,8 @@ function normalizeActions(list, where) {
     };
     const confirm = readString(item.confirm, `${where}[${index}].confirm`, { max: 240 });
     if (confirm) out.confirm = confirm;
+    const input = normalizeActionInput(item.input, `${where}[${index}].input`);
+    if (input) out.input = input;
     return out;
   });
 }

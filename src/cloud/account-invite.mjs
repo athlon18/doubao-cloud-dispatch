@@ -5,6 +5,7 @@
 
 export const XIAODOU_INVITE_HOST = 'https://api-normal.doubao.com';
 export const XIAODOU_INVITE_PATH = '/alice/ug/campaign/onboarding/invite_code/create/';
+export const XIAODOU_INVITE_REDEEM_PATH = '/alice/ug/campaign/onboarding/invite_code/redeem/';
 export const XIAODOU_INVITE_AID = '482431';
 export const XIAODOU_INVITE_APP_NAME = 'nova_ai';
 export const XIAODOU_INVITE_VERSION_CODE = '16040040';
@@ -103,13 +104,33 @@ export class XiaodouInviteError extends Error {
   }
 }
 
-// 拉取/生成小豆邀请码。默认 getOnly=true 只读查询；返回 unavailable 表示当前账号暂无可生成邀请码。
-export async function fetchXiaodouInvite(account, {
-  fetchImpl = globalThis.fetch, getOnly = true, timeoutMs = 20000,
-} = {}) {
+// 从粘贴内容提取 6 位小豆邀请码：兼容纯邀请码、M- 分享 ID、官方分享链接与整段分享文案。
+export function normalizeXiaodouInviteCodeInput(value) {
+  const text = String(value ?? '').trim();
+  if (!text) throw new XiaodouInviteError('XIAODOU_CODE_INVALID', '请输入小豆邀请码');
+  let candidate = '';
+  const urlMatch = text.match(/activity\.doubao\.com\/ug\/invite-share\/([A-Za-z0-9-]+)/i);
+  if (urlMatch) candidate = urlMatch[1];
+  if (!candidate && /^[A-Za-z0-9-]{6,20}$/.test(text)) candidate = text;
+  if (!candidate) {
+    const labelled = text.match(/(?:邀请码|invite\s*code)\s*[:：]?\s*([A-Za-z0-9-]{6,20})/i);
+    if (labelled) candidate = labelled[1];
+  }
+  if (!candidate) {
+    const bare = text.match(/(?<![A-Za-z0-9])(?:M-)?([A-Za-z0-9]{6})(?![A-Za-z0-9])/);
+    if (bare) candidate = bare[1];
+  }
+  const code = String(candidate || '').trim().replace(/^M-/i, '').toUpperCase();
+  if (!/^[A-Z0-9]{6}$/.test(code)) {
+    throw new XiaodouInviteError('XIAODOU_CODE_INVALID', '邀请码格式不正确，应为 6 位字母数字');
+  }
+  return code;
+}
+
+async function postXiaodouInviteJson(account, { path, body, fetchImpl = globalThis.fetch, timeoutMs = 20000 } = {}) {
   const cookie = String(account?.cookieHeader || '').trim();
   if (!cookie) throw new XiaodouInviteError('XIAODOU_COOKIE_MISSING', '账号缺少豆包登录 Cookie，请重新登录账号');
-  const url = `${XIAODOU_INVITE_HOST}${XIAODOU_INVITE_PATH}?${xiaodouInviteQuery(account)}`;
+  const url = `${XIAODOU_INVITE_HOST}${path}?${xiaodouInviteQuery(account)}`;
   const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(Math.max(1000, Number(timeoutMs) || 20000))
     : undefined;
@@ -124,7 +145,7 @@ export async function fetchXiaodouInvite(account, {
         Cookie: cookie,
         'User-Agent': XIAODOU_INVITE_UA,
       },
-      body: JSON.stringify({ get_only: getOnly !== false }),
+      body: JSON.stringify(body),
       ...(signal ? { signal } : {}),
     });
   } catch (err) {
@@ -135,6 +156,19 @@ export async function fetchXiaodouInvite(account, {
   try { json = text ? JSON.parse(text) : null; } catch { /* 非 JSON */ }
   if (!res.ok) throw new XiaodouInviteError('XIAODOU_HTTP', `小豆邀请接口 HTTP ${res.status}`);
   if (!json || typeof json !== 'object') throw new XiaodouInviteError('XIAODOU_BAD_RESPONSE', '小豆邀请接口返回无法解析');
+  return json;
+}
+
+// 拉取/生成小豆邀请码。默认 getOnly=true 只读查询；返回 unavailable 表示当前账号暂无可生成邀请码。
+export async function fetchXiaodouInvite(account, {
+  fetchImpl = globalThis.fetch, getOnly = true, timeoutMs = 20000,
+} = {}) {
+  const json = await postXiaodouInviteJson(account, {
+    path: XIAODOU_INVITE_PATH,
+    body: { get_only: getOnly !== false },
+    fetchImpl,
+    timeoutMs,
+  });
   const apiCode = Number(json.code ?? 0);
   const message = String(json.msg || json.message || '').replace(/\s+/g, ' ').trim();
   if (apiCode === XIAODOU_INVITE_NO_CODE) {
@@ -158,4 +192,36 @@ export async function fetchXiaodouInvite(account, {
     };
   }
   return { unavailable: false, api_code: 0, reason: 'ok', message: message || 'OK', invite };
+}
+
+// 使用他人邀请码完成小豆 onboarding 兑换；成功后重新查询活动接口即可看到本账号的最新资格/邀请码状态。
+export async function redeemXiaodouInvite(account, codeInput, {
+  fetchImpl = globalThis.fetch, timeoutMs = 20000,
+} = {}) {
+  const code = normalizeXiaodouInviteCodeInput(codeInput);
+  const json = await postXiaodouInviteJson(account, {
+    path: XIAODOU_INVITE_REDEEM_PATH,
+    body: { code },
+    fetchImpl,
+    timeoutMs,
+  });
+  const apiCode = Number(json.code ?? 0);
+  const rootMessage = String(json.msg || json.message || '').replace(/\s+/g, ' ').trim();
+  if (apiCode !== 0) {
+    throw new XiaodouInviteError('XIAODOU_REDEEM_API', rootMessage || `小豆邀请码兑换失败（code ${apiCode}）`);
+  }
+  const data = asObject(json.data);
+  const success = data.success === true;
+  const resultCode = String(data.resultCode ?? data.result_code ?? '').trim();
+  const message = String(data.msg || data.message || rootMessage || '').replace(/\s+/g, ' ').trim();
+  if (!success) {
+    throw new XiaodouInviteError('XIAODOU_REDEEM_FAILED', message || `小豆邀请码兑换失败${resultCode ? `（${resultCode}）` : ''}`);
+  }
+  return {
+    ok: true,
+    code,
+    result_code: resultCode || 'OK',
+    reward_offer_visible: data.rewardOfferVisible === true || data.reward_offer_visible === true,
+    message: message || '邀请码兑换成功',
+  };
 }

@@ -4,6 +4,20 @@
 
 ## [Unreleased]
 
+## [0.22.1] - 2027-01-02
+
+### 新增
+- **活动中心「小豆邀请」支持填写/兑换邀请码**：活动契约 `actions[]` 新增可选 `input` 元数据 `{ label, placeholder?, message?, maxLength? }`；前端账号级动作遇到 `input` 先弹统一输入框并把它作为 `input` 字段提交，CLI `dcd checkin events action ... --input <value>` 透传同名字段。
+- **豆包小豆邀请兑换能力**：`src/cloud/account-invite.mjs` 新增 `normalizeXiaodouInviteCodeInput`（兼容纯 6 位码、`M-` 前缀、`invite-share` 分享链接、带「邀请码：」的整段文案）与 `redeemXiaodouInvite`（`POST /alice/ug/campaign/onboarding/invite_code/redeem/`，body `{ code }`，按 `success/resultCode/rewardOfferVisible/msg` 归一化）。未参与账号（业务码 `625002011`）此前没有可执行动作，现在提供「填写邀请码」按钮；`710010101` 账号同时保留填写与生成动作；兑换成功后自动刷新活动列表。
+- **实测**：用未参与账号与随机无效码请求生产 redeem 接口，服务端返回业务提示「邀测名额已满，暂无法使用邀请码」，确认路径、请求体与错误提示链路生效（未消耗真实邀请码）。
+
+### 测试与验证
+- 更新/新增 `test/cloud-checkin-events.test.mjs`：`actions[].input` 契约校验、输入归一化、redeem 成功/业务失败/空输入与请求体断言、前端 `promptAction`/`data-action-input` 静态检查。
+- 更新 `test/cloud-checkin-events-cli.test.mjs`：`--input` 透传到 `hub.eventAction`。
+
+### 版本
+- **版本**：`0.22.0` → `0.22.1`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.22.0] - 2027-01-02
 
 ### 新增

@@ -14,7 +14,7 @@ src/checkin/events/
     ├── qoder.mjs             # Qoder 邀请计划适配器
     └── workbuddy.mjs         # WorkBuddy 邀请好友适配器
 
-src/cloud/account-invite.mjs  # 豆包小豆邀请接口客户端（查询/生成邀请码）
+src/cloud/account-invite.mjs  # 豆包小豆邀请接口客户端（查询/生成/兑换邀请码）
 
 src/checkin/hub.mjs           # events() 聚合 + 60s 短缓存 + eventAction() 动作分发
 src/checkin/providers/*.mjs   # 提供方声明 createEvents({ ..., service })，hub 自动挂载 service.events
@@ -34,7 +34,7 @@ src/admin/web/styles/events.css # 通用活动中心样式（桌面 + ≤760px �
 createEvents({ configDir, logger, fetchImpl, store, service, now }) {
   return {
     async list() { return [/* 活动视图（schema v1） */]; },
-    async action({ event_id, action_id, account_id }) { /* 可选：平台动作 */ },
+    async action({ event_id, action_id, account_id, input }) { /* 可选：平台动作，input 为前端 / CLI 传入的文本 */ },
   };
 }
 ```
@@ -42,7 +42,7 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
 - `hub.events({ refresh })` 遍历所有已挂载 `service.events` 的提供方，逐个调用 `list()`，经 `validateEventList()` 强校验后聚合返回 `{ schema_version: 1, events, providers, updated_at, from_cache }`。
 - 单个提供方抛错不会拖垮整页：hub 会把它降级为一条 `status=unknown` 的“活动数据暂时不可用”卡片，并带上截断后的错误说明。
 - 默认缓存 60 秒；`?refresh=1`、`POST /api/admin/checkin/events/refresh` 或动作执行后立即失效缓存。
-- 动作统一走 `hub.eventAction({ provider, event_id, action_id, account_id })`：核心路由只按 `provider` 找提供方并调用其 `events.action`，新增动作不需要改核心路由。
+- 动作统一走 `hub.eventAction({ provider, event_id, action_id, account_id, input? })`：核心路由只按 `provider` 找提供方并调用其 `events.action`，`input` 原样透传，新增动作不需要改核心路由。
 
 ## 活动契约（schema v1）
 
@@ -63,23 +63,25 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
 | `actions[]` | 活动级预留动作（当前页面主要使用账号级 `accounts[].actions[]`） |
 | `empty_text` / `updated_at` / `source` | 空态文案、更新时间与数据来源 |
 
-账号级动作字段：`{ id, label, kind: 'primary'|'default'|'danger', confirm? }`。前端遇到带 `confirm` 的动作会先弹统一确认框，再 POST `/api/admin/checkin/events/action`。
+账号级动作字段：`{ id, label, kind: 'primary'|'default'|'danger', confirm?, input? }`；`input` 为可选文本输入描述 `{ label, placeholder?, message?, maxLength? }`（`maxLength` 1–500，默认 120）。前端遇到带 `input` 的动作先弹统一输入框，把输入值作为 `input` 提交；带 `confirm` 的动作再弹确认框；最后 POST `/api/admin/checkin/events/action`。
 
 ## 已接入平台
 
 ### 豆包 · 小豆邀请（`doubao` / `xiaodou-invite`）
 
-- 接口：`POST https://api-normal.doubao.com/alice/ug/campaign/onboarding/invite_code/create/`。
-- 请求体：`{ "get_only": true }` 只读查询现成邀请码；`{ "get_only": false }` 才申请生成新码。
+- 接口：`POST https://api-normal.doubao.com/alice/ug/campaign/onboarding/invite_code/create/` 查询/生成邀请码；`POST .../invite_code/redeem/` 兑换邀请码（来自豆包主 App `OnboardingApi.redeemInviteCode`）。
+- 请求体：create 接口 `{ "get_only": true }` 只读查询现成邀请码，`{ "get_only": false }` 才申请生成新码；redeem 接口 `{ "code": "<6 位邀请码>" }`。
+- 邀请码输入归一化：支持纯 6 位字母数字、`M-XXXXXX`、`https://activity.doubao.com/ug/invite-share/...` 分享链接，以及包含「邀请码：XXXXXX」的整段分享文案；统一去 `M-` 并转大写，非法输入在发请求前直接报错。
 - 认证与身份：复用豆包账号池账号的 `cookieHeader`；query 中 `device_id` 使用账号 `identity.deviceId`（缺省回退 `iid`/账号 id），其余字段使用豆包主 App 16.4.0 的 Android 参数（`aid=482431`、`real_aid=482431`、`app_name=nova_ai`、`version_code=16040040`、`version_name=16.4.0`、`manifest_version_code=16040040`、`update_version_code=16040040`、`device_platform=android`、`device_brand=Linux`、`channel=official` 等完整字段）；UA 为 `com.larus.nova/16040040 (Linux; U; Android 14; zh_CN)`，并带 `agw-js-conv: str`。使用小豆独立 App 身份（`aid=1068172` / `com.larus.doubaom`）会全部返回 `710010101`，属于错误身份，不要再回退。
 - 响应归一化：`data.code="------"` 或 `data.result_code="INVITATION_DISABLED"` 视为官方接口当前不下发邀请码，前端不展示占位码，也不标为“待生成”。
 - 账号状态：
   - `code` 为有效邀请码：`status=active`，显示邀请码与复制；`remain=0` 时显示“名额已用完”。
   - `code=0` 且返回 `------ / INVITATION_DISABLED`：读取 `remain/max_uses/reward_summary` 展示邀请进度；`remain=0` 显示“名额已用完”，其余显示“已参与活动”，并说明邀请码仅保存在官方 App 本地缓存，不提供生成动作。
-  - 业务码 `625002011`（邀请码功能暂不可用）：`status=no_code`，显示“暂无资格”，不提供生成动作。
-  - 业务码 `710010101`（暂时无法生成邀请码）：`status=no_code`，显示“暂无邀请码”，保留 `generate` 动作（带二次确认）。
+  - 业务码 `625002011`（邀请码功能暂不可用）：`status=no_code`，显示“暂无资格”，提供 `redeem`「填写邀请码」动作（粘贴邀请码兑换后刷新活动状态），不提供 `generate`。
+  - 业务码 `710010101`（暂时无法生成邀请码）：`status=no_code`，显示“暂无邀请码”，提供 `redeem`「填写邀请码」与 `generate`「生成邀请码」动作（`generate` 带二次确认）。
+  - redeem 接口响应归一化：根 `code=0` 且 `data.success=true` 视为兑换成功，返回 `{ ok, code, result_code, reward_offer_visible, message }`；业务失败或 `success=false` 抛出接口 `msg`；实测未参与账号用随机无效码请求会返回业务提示“邀测名额已满，暂无法使用邀请码”，请求路径与请求体已被服务端正确处理。
 - 活动规则文案：新用户通过邀请码可获得 7,200 小豆体验额度；每成功邀请 1 人获得 2,400 小豆；每位用户最多 3 次邀请奖励机会。
-- 默认刷新**只读**（`get_only:true`），不会自动生成邀请码；只有显示“生成邀请码”按钮的账号才会在点击并确认后调用 `get_only:false`，禁止后台批量触发。
+- 默认刷新**只读**（`get_only:true`），不会自动生成邀请码；只有显示“生成邀请码”按钮的账号才会在点击并确认后调用 `get_only:false`，禁止后台批量触发；`填写邀请码` 仅在用户输入并确认后调用 redeem 接口，成功后 hub 自动清缓存并刷新列表。
 - 账号池中 `enabled=false` 的豆包账号不发起网络请求，直接显示“已停用”。
 
 ### Qoder · 邀请好友计划（`qoder` / `qoder-referral`）
@@ -102,7 +104,7 @@ createEvents({ configDir, logger, fetchImpl, store, service, now }) {
 - `GET /api/admin/checkin/events`：聚合活动列表；`?refresh=1` 强制刷新。
 - `GET /api/admin/checkin/events?refresh=0`（默认）：允许命中 60 秒缓存。
 - `POST /api/admin/checkin/events/refresh`：强制刷新并返回最新列表。
-- `POST /api/admin/checkin/events/action`：body `{ provider, event_id, action_id, account_id? }`，由对应提供方插件执行并返回 `{ ok: true, provider, ...result }`。
+- `POST /api/admin/checkin/events/action`：body `{ provider, event_id, action_id, account_id?, input? }`，由对应提供方插件执行并返回 `{ ok: true, provider, ...result }`。
 - 所有路由都需要管理员会话；平台动作错误统一映射为 400/404，未知提供方 404。
 
 ## CLI 命令
@@ -119,6 +121,8 @@ dcd checkin events --event xiaodou-invite --refresh --json
 
 # 执行账号级动作：带副作用的操作必须显式加 --yes
 dcd checkin events action doubao xiaodou-invite generate --account <account-id> --yes
+# 填写/兑换邀请码：--input 支持 6 位码、M- 前缀、分享链接或整段分享文案
+dcd checkin events action doubao xiaodou-invite redeem --account <account-id> --input <code-or-share-text> --yes
 ```
 
 - 文本输出按活动列出状态、指标、奖励、时间、入口与逐账号邀请码/有效期/进度/备注/可执行动作。
@@ -131,12 +135,12 @@ dcd checkin events action doubao xiaodou-invite generate --account <account-id> 
 - 顶部 4 张统计卡：进行中活动、已连接账号、可用邀请码、最近刷新；下方为平台筛选 chips、账号/邀请码搜索框、「导出 CSV」与「刷新全部」。
 - 搜索与平台筛选可叠加：搜索只隐藏不匹配的账号行，没有匹配账号的活动卡片隐藏并展示统一空态；导出 CSV 按当前筛选/搜索条件导出（带 BOM、标准引号/换行转义）。
 - 活动卡片统一包含：平台图标、标题、状态/平台/类型徽标、说明、指标、奖励条、账号表格（账号 / 邀请码 / 状态 / 活动进度 / 操作）、规则折叠区、数据来源与更新时间。
-- 邀请码支持一键复制；链接按钮新窗口打开；账号动作按钮读取契约 `actions[]` 并在 `confirm` 存在时先弹确认框，提交后自动强制刷新列表。
+- 邀请码支持一键复制；链接按钮新窗口打开；账号动作按钮读取契约 `actions[]`，`input` 动作先弹统一输入框并把值放入 `input` 提交，`confirm` 动作再弹确认框，提交后自动强制刷新列表。
 - ≤760px 时账号表折叠为逐账号卡片；搜索框独占一行、导出/刷新按钮等宽排布；长邀请码允许换行，不横向溢出。
 
 ## 测试与验收
 
-- `test/cloud-checkin-events.test.mjs`：契约校验/拒绝、格式化、小豆主 App 身份参数、占位码/资格状态与有效邀请码动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
-- `test/cloud-checkin-events-cli.test.mjs`：CLI 列表/筛选/JSON/刷新、动作 `--yes` 确认与分发、`dcd checkin events` 管理 CLI 接入、筛选与 CSV 转义。
-- `scripts/admin-ui-smoke.mjs`：mock 三方活动接口，逐页渲染活动中心、校验三平台卡片/统计卡/筛选/搜索过滤/无结果空态/导出按钮/刷新、WorkBuddy 邀请码复制按钮、390px 移动端无横向溢出。
+- `test/cloud-checkin-events.test.mjs`：契约校验/拒绝（含 `actions[].input`）、格式化、小豆主 App 身份参数、占位码/资格状态、兑换邀请码输入归一化/成功/失败/无效请求与有效邀请码动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
+- `test/cloud-checkin-events-cli.test.mjs`：CLI 列表/筛选/JSON/刷新、动作 `--yes` 确认与 `--input` 分发、`dcd checkin events` 管理 CLI 接入、筛选与 CSV 转义。
+- `scripts/admin-ui-smoke.mjs`：mock 三方活动接口，逐页渲染活动中心、校验三平台卡片/统计卡/筛选/搜索过滤/无结果空态/导出按钮/刷新、WorkBuddy 邀请码复制按钮、未参与豆包账号「填写邀请码」输入弹窗与提交 `input`、390px 移动端无横向溢出。
 - 每个新轮次仍需 `npm test`、`npm run build:admin`、`npm run check:legacy`、`npm run smoke:admin`、`npm run secret:scan`。
