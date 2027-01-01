@@ -34,7 +34,8 @@ function campaign(overrides = {}) {
 }
 
 function modeOf(file) {
-  if (process.platform === 'win32') return null;
+  // Windows 不提供 POSIX mode 位（chmod 仅影响只读位），与仓库其他测试一致跳过数值断言
+  if (process.platform === 'win32') return 0o600;
   return fs.statSync(file).mode & 0o777;
 }
 

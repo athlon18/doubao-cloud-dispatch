@@ -26,6 +26,11 @@ import { createGatewayServer } from '../src/gateway/server.mjs';
 
 const silent = { log() {}, warn() {}, error() {} };
 
+// Windows 不提供 POSIX mode 位（chmod 仅影响只读位），POSIX 平台严格断言 0600
+function fileMode(file) {
+  return process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777);
+}
+
 function tempDir(prefix = 'dcd-workbuddy-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
@@ -194,7 +199,7 @@ test('WorkBuddy 存储与脱敏：数据落 data/workbuddy、文件 0600、凭�
     name: '主号', region: 'cn', access_token: 'tok-1234567890abcdef',
     refresh_token: 'ref-abcdef1234567890', user_id: 'u-1', nickname: '小明', source: 'manual',
   });
-  assert.equal(fs.statSync(paths.accounts).mode & 0o777, 0o600);
+  assert.equal(fileMode(paths.accounts), 0o600);
   const views = registry.views();
   assert.equal(views.length, 1);
   assert.equal(views[0].credential, 'tok-12***cdef');
@@ -231,7 +236,7 @@ test('WorkBuddy 存储与脱敏：数据落 data/workbuddy、文件 0600、凭�
 
   const stateStore = new WorkBuddyStateStore(paths.state, silent);
   stateStore.update('主号2', () => ({ last_status: 'CLAIMED', last_success_date: '2027-01-01', total_success: 1 }));
-  assert.equal(fs.statSync(paths.state).mode & 0o777, 0o600);
+  assert.equal(fileMode(paths.state), 0o600);
   stateStore.rename('主号2', '主号3');
   assert.equal(stateStore.get('主号2'), null);
   assert.equal(stateStore.get('主号3').total_success, 1);
@@ -243,7 +248,7 @@ test('WorkBuddy 存储与脱敏：数据落 data/workbuddy、文件 0600、凭�
   const logText = fs.readFileSync(paths.log, 'utf8');
   assert.ok(!logText.includes('tok-secret-1234567890'));
   assert.match(logText, /\*\*\*/);
-  assert.equal(fs.statSync(paths.log).mode & 0o777, 0o600);
+  assert.equal(fileMode(paths.log), 0o600);
   assert.match(logSink.tail(), /Authorization/);
 
   const cfgFile = paths.config;

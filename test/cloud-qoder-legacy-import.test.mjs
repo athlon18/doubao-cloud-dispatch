@@ -11,8 +11,10 @@ function mkTemp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function modeOf(p) {
-  return fs.statSync(p).mode & 0o777;
+// Windows 不提供 POSIX mode 位（chmod 仅影响只读位），POSIX 平台严格断言
+function assertMode(p, expected, msg = '') {
+  if (process.platform === 'win32') return;
+  assert.equal(fs.statSync(p).mode & 0o777, expected, msg);
 }
 
 function writeLegacyFixture(root, { orphan = true } = {}) {
@@ -161,7 +163,7 @@ test('旧版数据迁移：令牌以 state 新鲜值为准、孤儿状态丢弃�
   assert.equal(config.notify.enabled, false, '空 webhook 时必须关闭通知');
 
   for (const rel of ['config.json', 'accounts.json', 'state.json', 'checkin.log']) {
-    assert.equal(modeOf(path.join(dir, rel)), 0o600, rel + ' 应为 0600');
+    assertMode(path.join(dir, rel), 0o600, rel + ' 应为 0600');
   }
   const logText = fs.readFileSync(path.join(dir, 'checkin.log'), 'utf8');
   const logLines = logText.trim().split('\n');
@@ -172,12 +174,12 @@ test('旧版数据迁移：令牌以 state 新鲜值为准、孤儿状态丢弃�
   assert.ok(!logText.includes('dt-logsecret1234567890'));
 
   const profilesDir = path.join(dir, 'profiles');
-  assert.equal(modeOf(profilesDir), 0o700);
+  assertMode(profilesDir, 0o700);
   assert.deepEqual(fs.readdirSync(profilesDir).sort(), ['acc-b-20261212-143334', '当前登录-acc-a-20261209-115657'].sort());
   const cookieFile = path.join(profilesDir, 'acc-b-20261212-143334', 'Cookies', 'auth.v1.dat');
-  assert.equal(modeOf(cookieFile), 0o600);
+  assertMode(cookieFile, 0o600);
   assert.equal(fs.existsSync(path.join(profilesDir, 'acc-b-20261212-143334', '._manifest.json')), false);
-  assert.equal(modeOf(path.join(profilesDir, 'acc-b-20261212-143334')), 0o700);
+  assertMode(path.join(profilesDir, 'acc-b-20261212-143334'), 0o700);
 
   const summaryText = JSON.stringify(result.summary);
   for (const secret of ['dt-freshtokenaaaaaaaaaaaa1111', 'drt-freshrefreshaaaaaaaa1111', 'dt-oldtokenaaaaaaaaaaaa1111', 'dt-logsecret1234567890', 'dt-orphantokenxxxxxxxxxxxx9999', 'FAKE-LOGIN-STATE']) {
@@ -197,7 +199,7 @@ test('旧版数据迁移：令牌以 state 新鲜值为准、孤儿状态丢弃�
   assert.ok(second.summary.backupDir);
   assert.equal(fs.existsSync(path.join(second.summary.backupDir, 'accounts.json')), true);
   assert.equal(fs.existsSync(path.join(second.summary.backupDir, 'profiles', 'acc-b-20261212-143334', 'manifest.json')), true);
-  assert.equal(modeOf(second.summary.backupDir), 0o700);
+  assertMode(second.summary.backupDir, 0o700);
 });
 
 test('旧版数据迁移：缺失 accounts.yaml 或空列表报错且不创建目标', () => {
