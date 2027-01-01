@@ -262,7 +262,7 @@ export async function fetchWorkBuddyBalance(product, credential, opts = {}) {
       });
     }
   }
-  return { remaining, total, count: list.length, totalDosage, packages: packages.slice(0, 12) };
+  return { remaining, total, count: list.length, totalDosage, packages };
 }
 
 export async function claimWorkBuddyCheckin(product, credential, opts = {}) {

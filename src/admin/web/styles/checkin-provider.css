@@ -41,4 +41,25 @@
 @media (max-width:760px){
   .checkin-provider-page .checkin-actions{min-width:0}
   .checkin-fact-grid{grid-template-columns:1fr 1fr}
+  /* 移动端把签到账号/结果表格折叠成逐行卡片，避免七列表格被横向裁切 */
+  .checkin-provider-page .checkin-accounts-table,
+  .checkin-provider-page .checkin-results-table{display:block;width:100%;min-width:0}
+  .checkin-provider-page .checkin-accounts-table thead,
+  .checkin-provider-page .checkin-results-table thead{display:none}
+  .checkin-provider-page .checkin-accounts-table tbody,
+  .checkin-provider-page .checkin-results-table tbody{display:block}
+  .checkin-provider-page .checkin-accounts-table tr,
+  .checkin-provider-page .checkin-results-table tr{display:block;border-bottom:1px solid var(--line);padding:4px 0}
+  .checkin-provider-page .checkin-accounts-table tbody tr:last-child,
+  .checkin-provider-page .checkin-results-table tbody tr:last-child{border-bottom:0}
+  .checkin-provider-page .checkin-accounts-table td,
+  .checkin-provider-page .checkin-results-table td{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;align-items:start;padding:6px 12px;border-bottom:0;min-width:0!important;white-space:normal!important}
+  .checkin-provider-page .checkin-accounts-table td::before,
+  .checkin-provider-page .checkin-results-table td::before{content:attr(data-label);grid-column:1;color:var(--muted);font-size:11px;font-weight:600;line-height:1.6;padding-top:2px}
+  .checkin-provider-page .checkin-accounts-table td > *,
+  .checkin-provider-page .checkin-results-table td > *{grid-column:2;min-width:0}
+  .checkin-provider-page .checkin-detail-row{display:block;border-bottom:1px solid var(--line);padding:0 10px 10px;background:var(--bg)}
+  .checkin-provider-page .checkin-detail-row td{display:block;padding:0!important}
+  .checkin-provider-page .checkin-detail-row td::before{display:none}
+  .checkin-provider-page .checkin-detail-row td > *{grid-column:auto}
 }
