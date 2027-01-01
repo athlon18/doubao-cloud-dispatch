@@ -33,6 +33,16 @@ function cleanText(value, max = 300) {
   return String(value ?? '').trim().slice(0, max);
 }
 
+function cleanLocalTime(value, timezone) {
+  const text = cleanText(value, 80);
+  if (!text) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(text)) {
+    const ms = Date.parse(text);
+    if (Number.isFinite(ms)) return formatCheckinLocalDateTime(ms, timezone || 'Asia/Shanghai');
+  }
+  return text;
+}
+
 function numberOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
   const n = Number(value);
@@ -66,6 +76,7 @@ function standardizeFacts(list) {
 
 export function standardizeCheckinAccount(raw, { ui, schedule } = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
+  const timezone = schedule?.timezone || 'Asia/Shanghai';
   const id = cleanText(src.id || src.name || src.label, 120) || 'account';
   const name = cleanText(src.name || src.label || id, 120) || id;
   const disabled = src.disabled === true || src.enabled === false;
@@ -81,7 +92,7 @@ export function standardizeCheckinAccount(raw, { ui, schedule } = {}) {
   const credential = cleanText(src.credential, 120) || '-';
   const rewardUnit = cleanText(src.reward_unit, 20) || ui?.reward_unit || '积分';
   const facts = standardizeFacts(src.facts);
-  const nextAttempt = cleanText(src.next_attempt_at || '', 80);
+  const nextAttempt = cleanLocalTime(src.next_attempt_at || '', timezone);
   if (nextAttempt && !facts.some((f) => f.label === '下次检查')) facts.push({ label: '下次检查', value: nextAttempt });
   const quotaText = cleanText(src.quota_text || src.last_quota || '', 160);
   if (quotaText && !facts.some((f) => f.label === '套餐剩余')) facts.push({ label: '套餐剩余', value: quotaText });
@@ -96,7 +107,7 @@ export function standardizeCheckinAccount(raw, { ui, schedule } = {}) {
     disabled, enabled, today_done: todayDone,
     status_code: statusCode, status_label: meta.label, status_tone: meta.tone,
     status_message: cleanText(src.status_message || src.message || '', 300),
-    last_attempt: cleanText(src.last_attempt || state.last_attempt || '', 80),
+    last_attempt: cleanLocalTime(src.last_attempt || state.last_attempt || '', timezone),
     next_attempt_at: nextAttempt,
     last_reward: numberOrNull(src.last_reward ?? src.reward_amount),
     reward_unit: rewardUnit,
@@ -115,7 +126,7 @@ export function standardizeCheckinAccount(raw, { ui, schedule } = {}) {
   };
 }
 
-export function standardizeCheckinResult(raw, { ui } = {}) {
+export function standardizeCheckinResult(raw, { ui, timezone } = {}) {
   const src = raw && typeof raw === 'object' ? raw : {};
   const account = cleanText(src.account || src.label || src.account_id || src.accountId || src.id, 120) || '-';
   const statusCode = cleanText(src.status_code || src.status || src.state || src.code, 60)
@@ -144,16 +155,17 @@ export function standardizeCheckinResult(raw, { ui } = {}) {
     reward_unit: rewardUnit,
     credit: reward,
     balance: numberOrNull(src.balance),
-    at: cleanText(src.at, 80),
+    at: cleanLocalTime(src.at, timezone),
     refreshed: src.refreshed === true,
     ok: typeof src.ok === 'boolean' ? src.ok : !['FAILED', 'failed', 'error'].includes(statusCode),
   };
 }
 
-function standardizeRound(round, ui) {
+function standardizeRound(round, ui, timezone) {
   if (!round || typeof round !== 'object' || Array.isArray(round)) return null;
   const out = { ...round };
-  if (Array.isArray(round.results)) out.results = round.results.map((r) => standardizeCheckinResult(r, { ui }));
+  if (typeof round.at === 'string') out.at = cleanLocalTime(round.at, timezone);
+  if (Array.isArray(round.results)) out.results = round.results.map((r) => standardizeCheckinResult(r, { ui, timezone }));
   return out;
 }
 
@@ -195,8 +207,9 @@ export function buildCheckinStatusView({
     id: provider, title, short_title: short_title || title, description, icon, capabilities: caps,
   });
   const normSchedule = normalizeCheckinSchedule(schedule, provider);
-  const stdAccounts = (Array.isArray(accounts) ? accounts : []).map((a) => standardizeCheckinAccount(a, { ui: normUi, schedule: normSchedule }));
-  const stdResults = (Array.isArray(results) ? results : []).map((r) => standardizeCheckinResult(r, { ui: normUi }));
+  const tz = cleanText(timezone || normSchedule.timezone || 'Asia/Shanghai', 64);
+  const stdAccounts = (Array.isArray(accounts) ? accounts : []).map((a) => standardizeCheckinAccount(a, { ui: normUi, schedule: { ...normSchedule, timezone: tz } }));
+  const stdResults = (Array.isArray(results) ? results : []).map((r) => standardizeCheckinResult(r, { ui: normUi, timezone: tz }));
   const computed = computeCheckinStats(stdAccounts);
   const extraStatsSafe = {};
   if (extraStats && typeof extraStats === 'object') {
@@ -211,7 +224,6 @@ export function buildCheckinStatusView({
   ]);
   const extraSafe = {};
   for (const [k, v] of Object.entries(extra)) if (!reserved.has(k)) extraSafe[k] = v;
-  const tz = cleanText(timezone || normSchedule.timezone || 'Asia/Shanghai', 64);
   return {
     ...extraSafe,
     schema_version: CHECKIN_STATUS_SCHEMA_VERSION,
@@ -231,7 +243,7 @@ export function buildCheckinStatusView({
     stats: { ...computed, ...extraStatsSafe },
     accounts: stdAccounts,
     results: stdResults,
-    last_manual: standardizeRound(last_manual, normUi),
-    last_scheduled: standardizeRound(last_scheduled, normUi),
+    last_manual: standardizeRound(last_manual, normUi, tz),
+    last_scheduled: standardizeRound(last_scheduled, normUi, tz),
   };
 }
