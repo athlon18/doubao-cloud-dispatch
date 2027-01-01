@@ -56,6 +56,7 @@ export function renderAccountCard(a, { index, total, checked }) {
         <div><div class="k">最近使用</div><div class="v">${a.stats?.lastUsedAt ? esc(fmtTime(a.stats.lastUsedAt)) : '尚未调用'}</div></div>
       </div>
       <div class="route-list" title="从上到下依次尝试；单条线路失败/冷却会自动切下一条及下一个账号">${renderRoutes(a)}</div>
+      <div class="route-add-row"><button class="btn sm soft route-add-btn" type="button" data-action="add-route" data-id="${esc(a.id)}">+ 添加线路</button><span class="muted small">可为该账号添加 iOS / Android 离线通道或已绑定端的官方通道</span></div>
       ${quota.html}
       <div class="acc-note">${esc(statLine(a.stats))}${a.stats?.lastError ? ' · 最近错误：' + esc(a.stats.lastError) : ''}${cooldownHtml}</div>
       <div class="acc-usage-brief"><span>Token 消耗（估算）</span><b>${fmtInt(a.usage?.totals?.totalTokens || 0)}</b><small>${fmtInt(a.usage?.totals?.requests || 0)} 次成功请求</small></div>

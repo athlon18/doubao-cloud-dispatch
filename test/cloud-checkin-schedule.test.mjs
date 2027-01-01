@@ -176,10 +176,10 @@ test('豆包签到提供方适配器：汇总账号池签到快照/脱敏，手�
   assert.equal(view0.schedule.driver, 'gateway');
   assert.equal(view0.scheduler.available, false);
   assert.equal(view0.stats.total, 3);
-  assert.equal(view0.stats.enabled, 2);
+  assert.equal(view0.stats.enabled, 3);
   assert.equal(view0.stats.signed, 1);
   assert.equal(view0.stats.failed, 1);
-  assert.equal(view0.stats.pending, 1);
+  assert.equal(view0.stats.pending, 2);
   assert.equal(view0.accounts[0].label, '豆包A');
   assert.equal(view0.accounts[0].today_done, true);
   assert.equal(view0.accounts[0].reward_amount, 200);
@@ -187,8 +187,11 @@ test('豆包签到提供方适配器：汇总账号池签到快照/脱敏，手�
   assert.equal(view0.accounts[1].status_code, 'failed');
   assert.equal(view0.accounts[1].state.status, 'failed');
   assert.equal(view0.accounts[1].failed, true);
-  assert.equal(view0.accounts[2].enabled, false);
+  assert.equal(view0.accounts[2].enabled, true);
+  assert.equal(view0.accounts[2].gateway_enabled, false);
+  assert.equal(view0.accounts[2].gateway_disabled, true);
   assert.equal(view0.accounts[2].status_code, 'pending');
+  assert.ok(view0.accounts[2].facts.some((f) => f.label === '网关通道' && /停用/.test(f.value)));
   for (const a of view0.accounts) {
     const keys = Object.keys(a);
     assert.ok(!keys.some((k) => /cookie|secret/i.test(k)), `不应暴露凭据原值：${keys.join(',')}`);

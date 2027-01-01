@@ -48,7 +48,8 @@ export function renderRouteGuide(accounts = []) {
       <div class="route-guide-col">
         <div class="route-guide-title">账号池里的线路（本页）</div>
         <p><b>iOS 离线通道</b>：用该账号独立的 iOS 离线会话包（<span class="mono">mobile-ios*.json</span>）走移动端协议，不要求手机在线；脱机包缺失或过期时该线路不可用。<b>Mac 官方通道</b>：用账号绑定的 Mac 官方客户端身份走桌面 Samantha 协议。</p>
-        <p>线路来自账号自身的 <span class="mono">routes</span> 配置，不是全局开关生成的。卡片里从上到下就是尝试顺序：某条线路冷却/失败会自动尝试该账号下一条线路，再轮到下个账号；每条线路独立冷却，不整号熔断。可在每条线路上直接启用/停用，至少保留一条。</p>
+        <p>线路来自账号自身的 <span class="mono">routes</span> 配置，不是全局开关生成的。卡片里从上到下就是尝试顺序：某条线路冷却/失败会自动尝试该账号下一条线路，再轮到下个账号；每条线路独立冷却，不整号熔断。可在每条线路上直接启用/停用，至少保留一条；也可点「+ 添加线路」从已导入的 iOS/Android 脱机会话包中选择，或补加账号已绑定端的官方通道。</p>
+        <p><b>停用线路或停用账号只停止网关转发</b>：后台自动签到走账号自身 Cookie/身份的纯 HTTP 脱机签名，照常执行，并继续在账号池卡片和「签到中心 → 豆包签到」共享同一份状态；不会因为不走通道就让账号变空或停止签到。</p>
       </div>
       <div class="route-guide-col">
         <div class="route-guide-title">网关配置「模型与路由」</div>

@@ -181,3 +181,53 @@ test('admin 后台：账号线路可启停且保留停用线路展示，不覆�
     await new Promise((r) => server.close(r));
   }
 });
+
+test('admin 后台：账号可添加 iOS/Android 离线线路，离线包校验、过期与跨账号占用拦截', () => {
+  const dir = tempDir();
+  const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
+  const bundle = (file, profile, expiresAt, extra = {}) => fs.writeFileSync(path.join(dir, file), JSON.stringify({
+    version: 1, profile, capturedAt: '2027-01-01T00:00:00.000Z', expiresAt,
+    identity: { uid: 'uid-secret-1234', deviceId: `dev-${profile}-secret`, iid: 'iid-secret' },
+    headers: { Cookie: 'sessionid=top-secret; a=1', 'User-Agent': 'TestApp/1.0' },
+    ...extra,
+  }));
+  bundle('mobile-ios-acc-alice.json', 'ios', '2099-01-01T00:00:00.000Z');
+  bundle('mobile-android-acc-alice.json', 'android', '2099-01-01T00:00:00.000Z');
+  bundle('mobile-ios-old.json', 'ios', '2020-01-01T00:00:00.000Z');
+
+  const alice = store.addAccount({ label: 'Alice', cookie: 'sessionid=alice-secret', profile: 'mac' });
+  const bob = store.addAccount({ label: 'Bob', cookie: 'sessionid=bob-secret', profile: 'mac' });
+
+  const listed = store.listMobileOfflineBundles();
+  assert.equal(listed.length, 3);
+  assert.equal(JSON.stringify(listed).includes('top-secret'), false);
+  assert.equal(JSON.stringify(listed).includes('dev-ios-secret'), false);
+  const old = listed.find((b) => b.file === 'mobile-ios-old.json');
+  assert.equal(old.expired, true);
+
+  const added = store.updateAccount(alice.id, { routeAdd: { profile: 'ios', offlineFile: 'mobile-ios-acc-alice.json' } });
+  assert.deepEqual(added.routes.map((r) => r.profile), ['mac', 'ios']);
+  const ios = added.routes.find((r) => r.profile === 'ios');
+  assert.equal(ios.label, 'iOS 离线通道');
+  assert.equal(ios.offlineConfigured, true);
+  assert.equal(ios.enabled, true);
+  assert.equal(JSON.stringify(added).includes('top-secret'), false);
+  assert.equal(JSON.stringify(added).includes('alice-secret'), false);
+  const raw = store.getAccount(alice.id);
+  assert.equal(raw.routes.find((r) => r.profile === 'ios').offlineFile, 'mobile-ios-acc-alice.json');
+  assert.equal(raw.routes.find((r) => r.profile === 'ios').identity.profile, 'ios');
+
+  assert.throws(() => store.updateAccount(alice.id, { routeAdd: { profile: 'ios', offlineFile: 'mobile-ios-acc-alice.json' } }), /已配置/);
+  assert.throws(() => store.updateAccount(bob.id, { routeAdd: { profile: 'ios', offlineFile: 'mobile-ios-acc-alice.json' } }), /已用于账号/);
+  assert.throws(() => store.updateAccount(bob.id, { routeAdd: { profile: 'ios', offlineFile: 'mobile-ios-old.json' } }), /已过期/);
+  assert.throws(() => store.updateAccount(bob.id, { routeAdd: { profile: 'ios', offlineFile: '../mobile-ios-acc-alice.json' } }), /文件名/);
+  assert.throws(() => store.updateAccount(bob.id, { routeAdd: { profile: 'ios', offlineFile: 'missing.json' } }), /不存在/);
+  assert.throws(() => store.updateAccount(bob.id, { routeAdd: { profile: 'desktop' } }), /不能直接添加/);
+  assert.throws(() => store.updateAccount(bob.id, { routeAdd: { profile: 'android', offlineFile: 'mobile-ios-acc-alice.json' } }), /不存在|无效/);
+
+  const addedAndroid = store.updateAccount(bob.id, { routeAdd: { profile: 'android', offlineFile: 'mobile-android-acc-alice.json' } });
+  assert.deepEqual(addedAndroid.routes.map((r) => r.profile), ['mac', 'android']);
+  const android = addedAndroid.routes.find((r) => r.profile === 'android');
+  assert.equal(android.label, 'Android 离线通道');
+  assert.equal(android.offlineConfigured, true);
+});

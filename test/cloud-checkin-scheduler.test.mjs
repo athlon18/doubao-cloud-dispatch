@@ -99,42 +99,23 @@ test('自动签到：已签到账号只记状态，绝不重复领取', async ()
   assert.equal(v.checkinPending, false);
 });
 
-test('签到刷新：账号整体冷却时延后查询，冷却恢复后重查', async () => {
+test('签到刷新：线路冷却/通道停用不影响纯 HTTP 脱机签到，照常查询并领取', async () => {
   const h = makeCache();
-  const account = { id: 'acc_cool', enabled: true };
+  const account = { id: 'acc_cool', enabled: false, routes: [{ profile: 'ios', enabled: false }] };
   h.setCooling(true);
-  const paused = await h.cache.syncCheckin(account, { nowMs: BASE });
-  assert.equal(paused.ok, false);
-  assert.equal(paused.deferred, true);
-  assert.equal(paused.state, 'paused');
-  assert.equal(paused.reason, 'account_cooling');
-  assert.equal(paused.pending, true);
-  assert.equal(h.calls.checkin, 0);
-  assert.equal(h.calls.claim, 0);
-  const v1 = h.cache.peek('acc_cool');
-  assert.equal(v1.checkinPending, true);
-  assert.equal(v1.checkinPausedReason, 'account_cooling');
-  assert.equal(v1.checkinAuto.state, 'paused');
-  const retryAt = Date.parse(v1.checkinAuto.nextAttemptAt);
-  assert.equal(retryAt, BASE + 2 * MIN);
-
-  // 还在退避窗口内：不请求上游
-  const early = await h.cache.syncCheckin(account, { nowMs: BASE + 30 * 1000 });
-  assert.equal(early.skipped, true);
-  assert.equal(early.state, 'paused');
-  assert.equal(h.calls.checkin, 0);
-
-  // 冷却恢复，退避到期：自动补领
-  h.setCooling(false);
-  const recovered = await h.cache.syncCheckin(account, { nowMs: retryAt + 1000 });
-  assert.equal(recovered.ok, true);
-  assert.equal(recovered.state, 'signed');
-  assert.equal(recovered.pending, false);
+  const out = await h.cache.syncCheckin(account, { nowMs: BASE });
+  assert.equal(out.ok, true);
+  assert.equal(out.state, 'signed');
+  assert.equal(out.pending, false);
+  assert.equal(h.calls.checkin, 2);
   assert.equal(h.calls.claim, 1);
-  const v2 = h.cache.peek('acc_cool');
-  assert.equal(v2.checkin.checkedInToday, true);
-  assert.equal(v2.checkinPending, false);
-  assert.equal(v2.checkinPausedReason, '');
+  assert.equal(h.calls.quota, 1);
+  const v = h.cache.peek('acc_cool');
+  assert.equal(v.checkin.checkedInToday, true);
+  assert.equal(v.checkinPending, false);
+  assert.equal(v.checkinAuto.state, 'signed');
+  assert.equal(v.checkinPausedReason, '');
+  assert.equal(Date.parse(v.checkinNextAttemptAt), nextChinaDayStartMs(BASE));
 });
 
 test('自动签到：无签到活动/登录失效记结论并退避，不重复请求', async () => {

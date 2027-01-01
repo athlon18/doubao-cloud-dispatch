@@ -4,6 +4,7 @@ import { confirmAction } from '../../core/dialog.js';
 import { openQrDialog } from '../../dialogs/qr.js';
 import { openAccountEditDialog } from '../../dialogs/account-edit.js';
 import { openAccountUsageDialog, triggerCheckinNow } from '../../dialogs/account-usage.js';
+import { openAddRouteDialog } from '../../dialogs/account-route-add.js';
 
 export function bindAccountEvents(c, repaint, updateSelectionUI) {
     const addBtn = $('#qrAddBtn', c); if (addBtn) addBtn.addEventListener('click', () => openQrDialog({}));
@@ -43,6 +44,7 @@ export function bindAccountEvents(c, repaint, updateSelectionUI) {
         return;
       }
       if (action === 'edit') { const acc = state.accounts.find((a) => a.id === id); if (acc) openAccountEditDialog(acc); return; }
+      if (action === 'add-route') { const acc = state.accounts.find((a) => a.id === id); if (acc) await openAddRouteDialog(acc); return; }
       if (action === 'move-up' || action === 'move-down') {
         const list = state.accounts.map((a) => a.id); const i = list.indexOf(id); const j = action === 'move-up' ? i - 1 : i + 1;
         if (i < 0 || j < 0 || j >= list.length) return;
