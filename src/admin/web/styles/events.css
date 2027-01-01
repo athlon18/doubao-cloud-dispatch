@@ -1,0 +1,96 @@
+/* 活动中心：统一活动卡片、指标、奖励条、邀请码与响应式账号表，三平台共用同一套样式契约。 */
+.events-page{gap:16px}
+.events-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.events-filter{display:flex;gap:8px;flex-wrap:wrap}
+.events-filter-chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-size:12px;font-weight:600;color:var(--muted);transition:background .15s,color .15s,border-color .15s}
+.events-filter-chip:hover{color:var(--text);border-color:var(--line-strong)}
+.events-filter-chip span{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bg);color:var(--muted);font-size:10.5px;font-weight:700}
+.events-filter-chip.active{background:var(--brand);border-color:var(--brand);color:#fff}
+.events-filter-chip.active span{background:rgba(255,255,255,.2);color:#fff}
+.events-list{display:grid;gap:16px}
+.event-card{padding:18px 20px;box-shadow:var(--shadow-sm)}
+.event-card.hidden{display:none}
+.event-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.event-brand{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.event-brand-icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand);flex:0 0 auto}
+.event-brand-text{min-width:0}
+.event-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.event-title-row h3{margin:0;font-size:17px;line-height:1.3;letter-spacing:-.2px;font-weight:700}
+.event-subtitle{margin:4px 0 0;color:var(--muted);font-size:12.5px;line-height:1.55}
+.event-head-actions{display:flex;gap:8px;flex-wrap:wrap}
+.event-desc{margin:12px 0 0;color:var(--text);font-size:13px;line-height:1.65}
+.event-metrics{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.event-metric{display:inline-flex;flex-direction:column;gap:2px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);min-width:104px}
+.event-metric span{font-size:10.5px;color:var(--muted);line-height:1.4}
+.event-metric b{font-size:13px;font-weight:650;color:var(--text);line-height:1.35;word-break:break-word}
+.event-metric.ok b{color:var(--ok)}
+.event-metric.brand b{color:var(--brand)}
+.event-metric.warn b{color:var(--warn)}
+.event-reward-bar{margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:var(--brand-soft);border:1px solid rgba(37,99,235,.16)}
+.event-reward-main{display:inline-flex;align-items:center;gap:8px;font-weight:700;color:var(--brand);font-size:13px;line-height:1.5}
+.event-window{font-size:12px;color:var(--muted)}
+.event-table-wrap{margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:auto;background:var(--panel)}
+.event-account-table{width:100%;border-collapse:collapse;table-layout:fixed;min-width:820px}
+.event-account-table th{padding:9px 12px;text-align:left;font-size:11px;font-weight:700;color:var(--muted);background:var(--bg);border-bottom:1px solid var(--line);white-space:nowrap}
+.event-account-table th:nth-child(1){width:19%}
+.event-account-table th:nth-child(2){width:22%}
+.event-account-table th:nth-child(3){width:16%}
+.event-account-table th:nth-child(4){width:27%}
+.event-account-table th:nth-child(5){width:16%}
+.event-account-table td{padding:11px 12px;vertical-align:top;border-bottom:1px solid var(--line);font-size:12.5px;min-width:0}
+.event-account-table tbody tr:last-child td{border-bottom:0}
+.event-account-row.event-account-off td{background:var(--bg);color:var(--muted)}
+.event-account-row.event-account-off .event-account-name b{color:var(--muted)}
+.event-account-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.event-account-name b{font-size:13px;font-weight:650;word-break:break-word}
+.event-account-tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:var(--bg);border:1px solid var(--line);color:var(--muted);font-size:10.5px;font-weight:600;white-space:nowrap}
+.event-account-meta{margin-top:3px;font-size:11px;color:var(--muted);line-height:1.5;word-break:break-word}
+.event-code-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.event-code{display:inline-flex;align-items:center;padding:3px 8px;border-radius:7px;background:var(--brand-soft);border:1px solid rgba(37,99,235,.14);color:var(--brand);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;font-weight:700;letter-spacing:.4px;white-space:nowrap;word-break:break-all}
+.event-code-line .btn.sm{height:26px;padding:0 7px;font-size:11px;border-radius:7px;gap:4px}
+.event-code-expiry{margin-top:5px;font-size:10.5px;color:var(--muted);line-height:1.5}
+.event-account-note{margin-top:5px;font-size:11px;color:var(--muted);line-height:1.55;word-break:break-word}
+.event-account-metrics{display:flex;flex-wrap:wrap;gap:5px 6px}
+.event-account-metric{display:inline-flex;flex-direction:column;gap:1px;padding:5px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);min-width:0}
+.event-account-metric em{font-style:normal;font-size:10px;color:var(--muted);line-height:1.4;white-space:nowrap}
+.event-account-metric b{font-size:11.5px;font-weight:650;color:var(--text);line-height:1.4;word-break:break-word}
+.event-account-metric.ok b{color:var(--ok)}
+.event-account-metric.brand b{color:var(--brand)}
+.event-account-metric.warn b{color:var(--warn)}
+.event-account-actions{display:flex;flex-wrap:wrap;gap:6px}
+.event-account-actions .btn.sm{height:28px;padding:0 10px;font-size:11.5px;border-radius:7px}
+.event-rules{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}
+.event-rules summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--muted);outline:none}
+.event-rules summary:hover{color:var(--text)}
+.event-rule-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px 10px;margin-top:8px}
+.event-rule{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border-radius:8px;background:var(--bg);border:1px solid var(--line);font-size:11px;line-height:1.5}
+.event-rule span{color:var(--muted)}
+.event-rule b{font-weight:600;color:var(--text);word-break:break-word}
+.event-notice{margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.65}
+.event-empty{margin-top:14px;border:1px dashed var(--line);border-radius:12px}
+.event-foot{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+@media (max-width:760px){
+  .events-toolbar{align-items:flex-start}
+  .event-card{padding:14px}
+  .event-brand{gap:10px}
+  .event-brand-icon{width:36px;height:36px;border-radius:10px}
+  .event-title-row h3{font-size:15.5px}
+  .event-metric{flex:1 1 calc(50% - 4px);min-width:0}
+  .event-reward-bar{align-items:flex-start}
+  .event-rule-list{grid-template-columns:1fr}
+  /* 移动端把五列活动账号表折叠为逐账号卡片，避免横向溢出 */
+  .event-table-wrap{border:0;border-radius:0;overflow:visible;background:transparent}
+  .event-account-table{display:block;width:100%;min-width:0;table-layout:auto}
+  .event-account-table thead{display:none}
+  .event-account-table tbody{display:block}
+  .event-account-table tr{display:block;border:1px solid var(--line);border-radius:10px;padding:4px 0;margin-bottom:8px;background:var(--panel)}
+  .event-account-table tbody tr:last-child{margin-bottom:0}
+  .event-account-table td,.event-account-table td:nth-child(n){display:grid;grid-template-columns:70px minmax(0,1fr);gap:8px;align-items:start;width:auto;padding:6px 10px;border-bottom:0;min-width:0;white-space:normal}
+  .event-account-table td::before{content:attr(data-label);grid-column:1;color:var(--muted);font-size:11px;font-weight:600;line-height:1.6;padding-top:2px}
+  .event-account-table td > *{grid-column:2;min-width:0}
+  .event-account-table td > .badge{justify-self:start}
+  .event-account-row.event-account-off td{background:transparent}
+  .event-code-line{gap:5px}
+  .event-code-line .btn.sm{height:28px}
+  .event-foot{margin-top:10px}
+}

@@ -19,6 +19,29 @@ export async function handleCheckinAdminRequest({ checkinHub, req, res, sub, url
   if (sub.startsWith('/checkin/')) rest = sub.slice('/checkin/'.length);
   else if (sub === '/qoder' || sub.startsWith('/qoder/')) rest = `qoder${sub.slice('/qoder'.length)}`;
   else return fail(sendJson, res, 404, 'not found');
+  // 活动中心：统一汇总各签到提供方的限时活动/邀请码数据，动作按 provider 插件分发，核心路由不写平台分支。
+  if (rest === 'events' || rest.startsWith('events/')) {
+    const eventSub = rest.slice('events'.length);
+    try {
+      if (eventSub === '' && method === 'GET') {
+        const data = await checkinHub.events({ refresh: url.searchParams.get('refresh') === '1' });
+        return sendJson(res, 200, { ok: true, ...data });
+      }
+      if (eventSub === '/refresh' && method === 'POST') {
+        const data = await checkinHub.events({ refresh: true });
+        return sendJson(res, 200, { ok: true, ...data });
+      }
+      if (eventSub === '/action' && method === 'POST') {
+        const body = (await readBody(req)) || {};
+        const result = await checkinHub.eventAction(body);
+        return sendJson(res, 200, result);
+      }
+      if (eventSub === '' || eventSub === '/refresh' || eventSub === '/action') return methodNotAllowed(sendJson, res);
+      return fail(sendJson, res, 404, 'not found');
+    } catch (err) {
+      return fail(sendJson, res, err?.statusCode || 400, String(err?.message || err));
+    }
+  }
   const slash = rest.indexOf('/');
   const id = slash < 0 ? rest : rest.slice(0, slash);
   const suffix = slash < 0 ? '' : rest.slice(slash);

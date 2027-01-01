@@ -1,0 +1,113 @@
+# 活动中心（签到限时活动与邀请）
+
+活动中心是签到体系（`src/checkin/`）之上的**通用活动展示与动作层**，用于承载各平台的限时活动、邀请码、奖励进度与动态运营内容。Qoder 邀请、豆包小豆邀请、WorkBuddy 邀请等能力都通过同一份活动契约（schema v1）接入，页面与路由不写平台分支；后续新增平台活动只需新增适配器并在提供方上声明 `createEvents`。
+
+## 架构
+
+```text
+src/checkin/events/
+├── contract.mjs              # 活动契约 schema v1：活动 / 账号 / 指标 / 规则 / 链接 / 动作校验
+├── format.mjs                # 千分位整数、长期有效时间戳归一化
+└── providers/
+    ├── doubao.mjs            # 豆包「小豆邀请」活动适配器
+    ├── qoder.mjs             # Qoder 邀请计划适配器
+    └── workbuddy.mjs         # WorkBuddy 邀请好友适配器
+
+src/cloud/account-invite.mjs  # 豆包小豆邀请接口客户端（查询/生成邀请码）
+
+src/checkin/hub.mjs           # events() 聚合 + 60s 短缓存 + eventAction() 动作分发
+src/checkin/providers/*.mjs   # 提供方声明 createEvents({ ..., service })，hub 自动挂载 service.events
+
+src/admin/checkin-api.mjs     # /api/admin/checkin/events* 路由
+src/admin/web/pages/events.js # 活动中心页面（通用控制器）
+src/admin/web/components/events/event-card.js  # 活动卡片纯渲染组件
+src/admin/web/styles/events.css # 通用活动中心样式（桌面 + ≤760px 卡片化）
+```
+
+### 提供方扩展点
+
+签到提供方仍只声明自己的签到能力；如需参与活动中心，在提供方定义上添加：
+
+```js
+createEvents({ configDir, logger, fetchImpl, store, service, now }) {
+  return {
+    async list() { return [/* 活动视图（schema v1） */]; },
+    async action({ event_id, action_id, account_id }) { /* 可选：平台动作 */ },
+  };
+}
+```
+
+- `hub.events({ refresh })` 遍历所有已挂载 `service.events` 的提供方，逐个调用 `list()`，经 `validateEventList()` 强校验后聚合返回 `{ schema_version: 1, events, providers, updated_at, from_cache }`。
+- 单个提供方抛错不会拖垮整页：hub 会把它降级为一条 `status=unknown` 的“活动数据暂时不可用”卡片，并带上截断后的错误说明。
+- 默认缓存 60 秒；`?refresh=1`、`POST /api/admin/checkin/events/refresh` 或动作执行后立即失效缓存。
+- 动作统一走 `hub.eventAction({ provider, event_id, action_id, account_id })`：核心路由只按 `provider` 找提供方并调用其 `events.action`，新增动作不需要改核心路由。
+
+## 活动契约（schema v1）
+
+单个活动对象字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `provider` / `provider_name` / `brand` / `icon` | 所属签到提供方与展示信息 |
+| `id` | 活动唯一标识（同一提供方内唯一） |
+| `kind` | `limited`（限时活动）/ `invite`（邀请活动）/ `campaign`（运营活动） |
+| `title` / `subtitle` / `description` | 活动标题、副标题与说明 |
+| `status` / `status_label` / `status_tone` | `active/upcoming/ended/paused/unknown`，展示标签与语气（`''/ok/warn/danger`） |
+| `window_text` / `reward_text` | 活动窗口与奖励摘要 |
+| `metrics[]` / `rules[]` | `{ label, value, tone? }`，分别用于顶部指标与规则说明 |
+| `notice` | 活动补充提示 |
+| `link` | `{ label, url }`，必须是 http(s) |
+| `accounts[]` | 账号活动行：`id/name/label/meta/status/status_label/status_tone/code/code_label/code_expires_at/link/metrics/note/disabled/actions` |
+| `actions[]` | 活动级预留动作（当前页面主要使用账号级 `accounts[].actions[]`） |
+| `empty_text` / `updated_at` / `source` | 空态文案、更新时间与数据来源 |
+
+账号级动作字段：`{ id, label, kind: 'primary'|'default'|'danger', confirm? }`。前端遇到带 `confirm` 的动作会先弹统一确认框，再 POST `/api/admin/checkin/events/action`。
+
+## 已接入平台
+
+### 豆包 · 小豆邀请（`doubao` / `xiaodou-invite`）
+
+- 接口：`POST https://api-normal.doubao.com/alice/ug/campaign/onboarding/invite_code/create/`。
+- 请求体：`{ "get_only": true }` 只读查询现成邀请码；`{ "get_only": false }` 才申请生成新码。
+- 认证：复用豆包账号池账号的 `cookieHeader`；query 中 `device_id` 使用账号 `identity.deviceId`（缺省回退 `iid`/账号 id），其余为小豆 APK 15.7.0（`version_code=16000040`、`aid=1068172`、`com.larus.doubaom`）的固定参数。
+- 业务码 `710010101`（暂时无法生成邀请码）归一为账号行 `status=no_code`，页面显示“待生成”，并在该行提供 `generate` 动作（带二次确认）。
+- 活动规则文案：新用户通过邀请码可获得 7,200 小豆体验额度；每成功邀请 1 人获得 2,400 小豆；每位用户最多 3 次邀请奖励机会。
+- 默认刷新**只读**，不会自动生成邀请码；只有点击“生成邀请码”才会调用 `get_only:false`。`get_only:false` 的真实返回格式与是否消耗邀请机会尚未在生产账号上验证，验证前不要批量点击。
+- 账号池中 `enabled=false` 的豆包账号不发起网络请求，直接显示“已停用”。
+
+### Qoder · 邀请好友计划（`qoder` / `qoder-referral`）
+
+- 接口：`GET https://openapi.qoder.com.cn/sash/api/v1/me/invitationCode` 与 `GET .../sash/api/v1/me/invitationRewards`。
+- 认证：复用 Qoder 现有 PAT/设备令牌解析器，设备令牌轮换时按既有逻辑回写；请求头与签到保持一致。
+- 数据：每账号邀请码、有效期、累计邀请、成功邀请与累计奖励积分；远期时间戳（>2100 年）归一为“长期有效”。
+- 只读，无服务端动作；活动页链接指向 `https://qoder.com.cn/referral`（邀请链接参数 `referral_code` 来自 Web bundle 推断，尚未真机验证）。
+- 没有昵称的邮箱型账号在活动页只展示脱敏后的名称（如 `at***@126.com`）。
+
+### WorkBuddy · 邀请好友（`workbuddy` / `workbuddy-invite`）
+
+- 接口：`GET /activity/workbuddy/invitation/v2/my-code`、`GET /activity/workbuddy/invitation/v2/my-progress`（按国内/国际版域名拼接）。
+- 认证：复用 WorkBuddy 账号令牌与请求头；401/403 时按现有刷新令牌流程续期并回写账号库。
+- 数据：邀请码、有效期（`never` 归一为“长期有效”）、累计邀请/有效邀请、累计积分、每邀奖励、奖励上限（`cap_value`）。
+- 只读，无服务端动作；邀请链接格式尚未确认，当前只展示邀请码。
+
+## 管理接口
+
+- `GET /api/admin/checkin/events`：聚合活动列表；`?refresh=1` 强制刷新。
+- `GET /api/admin/checkin/events?refresh=0`（默认）：允许命中 60 秒缓存。
+- `POST /api/admin/checkin/events/refresh`：强制刷新并返回最新列表。
+- `POST /api/admin/checkin/events/action`：body `{ provider, event_id, action_id, account_id? }`，由对应提供方插件执行并返回 `{ ok: true, provider, ...result }`。
+- 所有路由都需要管理员会话；平台动作错误统一映射为 400/404，未知提供方 404。
+
+## 前端页面
+
+- 主导航「活动中心」（`#/events`），页面 `pages/events.js` 只做取数、筛选、刷新、复制与动作提交；卡片结构全部由 `components/events/event-card.js` 按契约渲染。
+- 顶部 4 张统计卡：进行中活动、已连接账号、可用邀请码、最近刷新；下方为平台筛选 chips 与「刷新全部」。
+- 活动卡片统一包含：平台图标、标题、状态/平台/类型徽标、说明、指标、奖励条、账号表格（账号 / 邀请码 / 状态 / 活动进度 / 操作）、规则折叠区、数据来源与更新时间。
+- 邀请码支持一键复制；链接按钮新窗口打开；账号动作按钮读取契约 `actions[]` 并在 `confirm` 存在时先弹确认框，提交后自动强制刷新列表。
+- ≤760px 时账号表折叠为逐账号卡片；长邀请码允许换行，不横向溢出。
+
+## 测试与验收
+
+- `test/cloud-checkin-events.test.mjs`：契约校验/拒绝、格式化、小豆响应归一化与待生成动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
+- `scripts/admin-ui-smoke.mjs`：mock 三方活动接口，逐页渲染活动中心、校验三平台卡片/统计卡/筛选/刷新、WorkBuddy 邀请码复制按钮、390px 移动端无横向溢出。
+- 每个新轮次仍需 `npm test`、`npm run build:admin`、`npm run check:legacy`、`npm run smoke:admin`、`npm run secret:scan`。

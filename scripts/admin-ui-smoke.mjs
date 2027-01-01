@@ -193,6 +193,22 @@ async function main() {
       smokeWbChecked = true;
       return smokeJson({ code: 0, data: { credit: 10, streak_days: 1 } });
     }
+    // 活动中心三方接口 mock：保证活动页真实渲染不依赖外网与真实账号。
+    if (pathname === '/activity/workbuddy/invitation/v2/my-code') {
+      return smokeJson({ code: 0, data: { invite_code: 'WB-SMOKE', expires_at: 'never' } });
+    }
+    if (pathname === '/activity/workbuddy/invitation/v2/my-progress') {
+      return smokeJson({ code: 0, data: { invite_code: 'WB-SMOKE', invite_count: 1, valid_invite_count: 1, total_credits: 50, inviter_reward_credits: 50, max_invite_count: 15, cap_value: 30000, cap_reached: false } });
+    }
+    if (pathname.endsWith('/me/invitationCode')) {
+      return smokeJson({ code: 'QD-SMOKE', expires_at: 4900000000000, campaign_key: 'smoke' });
+    }
+    if (pathname.endsWith('/me/invitationRewards')) {
+      return smokeJson({ campaign_key: 'smoke', total_invitations: 1, successful_invitations: 1, rewards: { base: 50, milestone: 0, total: 50 } });
+    }
+    if (pathname === '/alice/ug/campaign/onboarding/invite_code/create/') {
+      return smokeJson({ code: 0, data: { code: 'DB-SMOKE', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } });
+    }
     return smokeJson({ code: 404, msg: `smoke mock 未覆盖：${pathname}` }, 404);
   };
   const smokeHub = createCheckinHub({ configDir: dataDir, logger, fetchImpl: smokeFetch, context: { store } });
@@ -225,6 +241,7 @@ async function main() {
     check('GET /api/admin/ui.js 返回 200', jsRes.status === 200, `status=${jsRes.status}`);
     check('ui.js 含组件化入口与版本中心页面', jsBody.includes('版本中心') && jsBody.includes('dcd_admin_theme'));
     check('ui.js 含 WorkBuddy 签到页与弹窗组件', jsBody.includes('WorkBuddy 签到') && jsBody.includes('workbuddyAccountDialogTitle') && jsBody.includes('workbuddyLoginDialogTitle'));
+    check('ui.js 含通用活动中心页面与事件卡片组件', jsBody.includes('活动中心') && jsBody.includes('data-event-card') && jsBody.includes('data-events-filter'));
     check('ui.js 含命令面板、哈希路由与骨架屏', jsBody.includes('commandDialog') && jsBody.includes('skeleton-page') && jsBody.includes('command-index'));
 
     const cssRes = await fetch(`${base}/api/admin/ui.css`);
@@ -298,6 +315,7 @@ async function main() {
           ['versions', '版本中心'],
           ['accounts', '账号池'],
           ['checkin', '自动签到'],
+          ['events', '活动中心'],
           ['keys', 'API 密钥'],
           ['config', '网关配置'],
           ['models', '模型目录'],
@@ -318,6 +336,16 @@ async function main() {
             const expected = ['desktop-adapters-panel', 'client-versions-panel', 'client-packs-panel', 'version-monitor-panel'];
             const missing = expected.filter((cls) => !diag.panels.some((p) => p.includes(cls)));
             check('版本中心挂载四个子面板', missing.length === 0, missing.join(','));
+          }
+          if (tab === 'events') {
+            const ev = await page.eval(`({
+              cards: document.querySelectorAll('[data-event-card]').length,
+              stats: document.querySelectorAll('[data-events-stats] .stat-card').length,
+              chips: document.querySelectorAll('[data-events-filter]').length,
+              refresh: Boolean(document.querySelector('[data-events-refresh]')),
+              text: document.querySelector('[data-events-page]')?.innerText || '',
+            })`);
+            check('活动中心三平台活动卡片与统计卡渲染完整', ev.cards === 3 && ev.stats === 4 && ev.chips === 4 && ev.refresh && ev.text.includes('小豆邀请') && ev.text.includes('邀请好友计划'), JSON.stringify({ cards: ev.cards, stats: ev.stats, chips: ev.chips, refresh: ev.refresh }));
           }
         }
 
@@ -511,6 +539,33 @@ async function main() {
         check('WorkBuddy 账号可删除并回到空态', wbDeleted);
         // 为移动端溢出检查预置一个国际版账号（直接走真实管理 API，页面刷新后渲染表格）
         await page.eval(`fetch('/api/admin/checkin/workbuddy/accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'smoke-mobile-wb', region: 'intl', access_token: 'tok-mobile-1234567890' }) }).then((r) => r.status)`);
+
+        // 活动中心：刷新读取 WorkBuddy mock 邀请码，验证复制按钮、平台筛选与移动端之前的桌面渲染
+        await page.eval(`document.querySelector('#nav [data-tab="events"]').click()`);
+        await waitForTab('events');
+        await settle(700);
+        await page.eval(`document.querySelector('[data-events-refresh]')?.click()`);
+        await settle(1200);
+        const evLive = await page.eval(`(() => {
+          const wb = document.querySelector('[data-event-card][data-event-provider="workbuddy"]');
+          const copyBtn = wb?.querySelector('[data-event-op="copy"]');
+          return {
+            wbCode: wb?.querySelector('.event-code')?.textContent?.trim() || '',
+            copy: Boolean(copyBtn),
+            accountCount: wb ? wb.querySelectorAll('[data-event-account]').length : 0,
+            chips: [...document.querySelectorAll('[data-events-filter]')].map((b) => b.dataset.eventsFilter),
+            filterButtons: document.querySelectorAll('[data-events-filter]').length,
+          };
+        })()`);
+        check('活动中心刷新后展示 WorkBuddy 邀请码与复制按钮', evLive.wbCode === 'WB-SMOKE' && evLive.copy && evLive.accountCount === 1, JSON.stringify(evLive));
+        await page.eval(`document.querySelector('[data-events-filter="workbuddy"]')?.click()`);
+        await settle(200);
+        const evFiltered = await page.eval(`({
+          wbVisible: !document.querySelector('[data-event-card][data-event-provider="workbuddy"]')?.classList.contains('hidden'),
+          qoderHidden: document.querySelector('[data-event-card][data-event-provider="qoder"]')?.classList.contains('hidden'),
+          doubaoHidden: document.querySelector('[data-event-card][data-event-provider="doubao"]')?.classList.contains('hidden'),
+        })`);
+        check('活动中心平台筛选只保留所选平台卡片', evFiltered.wbVisible && evFiltered.qoderHidden && evFiltered.doubaoHidden, JSON.stringify(evFiltered));
 
         // 哈希深链：直接改 hash、刷新保持与浏览器后退
         await page.eval(`location.hash = '#/keys'`);
@@ -764,6 +819,16 @@ async function main() {
         const mobileWb = await pageDiag();
         const mobileWbPage = await page.eval(`({ page: Boolean(document.querySelector('[data-workbuddy-page]')), rows: document.querySelectorAll('[data-workbuddy-account]').length, hasIntl: (document.querySelector('#content')?.innerText || '').includes('WorkBuddy 国际版') })`);
         check('移动端 WorkBuddy 签到页渲染账号表格且无横向溢出', mobileWb.tab === 'checkin' && mobileWb.scrollW <= mobileWb.clientW + 2 && mobileWbPage.page && mobileWbPage.rows === 1 && mobileWbPage.hasIntl, `${mobileWb.scrollW} > ${mobileWb.clientW} ${JSON.stringify(mobileWbPage)}`);
+        await page.eval(`document.querySelector('#nav [data-tab="events"]')?.click()`);
+        await waitForTab('events');
+        await settle(1300);
+        const mobileEvents = await pageDiag();
+        const mobileEventsPage = await page.eval(`({
+          cards: document.querySelectorAll('[data-event-card]').length,
+          wbRows: document.querySelectorAll('[data-event-card][data-event-provider="workbuddy"] [data-event-account]').length,
+          wbCode: document.querySelector('[data-event-card][data-event-provider="workbuddy"] .event-code')?.textContent?.trim() || '',
+        })`);
+        check('移动端活动中心卡片渲染且无横向溢出', mobileEvents.tab === 'events' && mobileEvents.scrollW <= mobileEvents.clientW + 2 && mobileEventsPage.cards === 3 && mobileEventsPage.wbRows === 1 && mobileEventsPage.wbCode === 'WB-SMOKE', `${mobileEvents.scrollW} > ${mobileEvents.clientW} ${JSON.stringify(mobileEventsPage)}`);
 
         check('渲染过程中无控制台错误或未捕获异常', page.errors.length === 0, page.errors.slice(0, 5).join(' | '));
       }

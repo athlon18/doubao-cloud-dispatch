@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-01
+
+### 新增
+- **通用活动中心（活动契约 schema v1）**：新增 `src/checkin/events/contract.mjs`（活动/账号/指标/规则/链接/动作强校验，拒绝重复活动与非法枚举）与 `format.mjs`（千分位整数、长期有效时间戳归一化）；签到提供方新增可选 `createEvents` 扩展，hub 自动挂载 `service.events`，并通过 `events({ refresh })` 聚合、60 秒短缓存、单个提供方失败降级、`eventAction(payload)` 统一分发动作并失效缓存；核心路由/前端不写平台分支，后续新增平台只需补充活动适配器。
+- **豆包「小豆邀请」限时活动**：新增 `src/cloud/account-invite.mjs`（小豆邀请接口客户端，默认 `get_only:true` 只读查询；业务码 `710010101` 归一为待生成；仅在确认 `generate` 动作时调用 `get_only:false`）与 `events/providers/doubao.mjs`；活动规则展示新用户 7,200 小豆、每成功邀请 1 人 2,400 小豆、最多 3 次机会；停用账号不读取活动数据，未生成邀请码的账号行提供带二次确认的“生成邀请码”按钮。
+- **Qoder / WorkBuddy 邀请活动适配**：`events/providers/qoder.mjs` 复用现有 PAT/设备令牌解析器读取每账号邀请码、累计邀请/成功邀请/奖励积分（远期时间戳归一为长期有效，邮箱型账号展示名脱敏）；`events/providers/workbuddy.mjs` 读取邀请码/有效期、邀请人数、有效邀请、累计积分、每邀奖励与奖励上限（401/403 时按既有刷新逻辑续期并回写账号库）；两者均只读展示。
+- **管理后台「活动中心」页签（`#/events`）**：新增 `pages/events.js`、`components/events/event-card.js`、`styles/events.css`；顶部 4 统计卡（进行中活动/已连接账号/可用邀请码/最近刷新）、平台筛选 chips、刷新全部、活动卡片（徽标/指标/奖励条/规则折叠/来源时间）与通用账号表格（账号/邀请码/状态/活动进度/操作），支持邀请码一键复制、外部链接新窗口、账号级动作确认与提交后自动刷新；移动端 ≤760px 表格折叠为逐账号卡片。
+- **管理接口**：`GET /api/admin/checkin/events`（`?refresh=1`）、`POST /api/admin/checkin/events/refresh`、`POST /api/admin/checkin/events/action`。
+
+### 测试与文档
+- 新增 `test/cloud-checkin-events.test.mjs`（6 项）：契约校验/拒绝、格式化、小豆响应归一化与待生成动作、Qoder/WorkBuddy 解析器、hub 聚合/缓存/动作/降级、前端无平台分支静态检查。
+- `scripts/admin-ui-smoke.mjs` 增加活动中心逐页渲染、三平台卡片/统计卡、刷新后 WorkBuddy 邀请码与复制按钮、平台筛选、移动端无横向溢出检查（96/96），并 mock 三方活动接口避免依赖外网。
+- 新增 [docs/checkin-events.md](docs/checkin-events.md)；更新 `README.md`、`docs/checkin-providers.md`、`docs/admin-api.md`、`docs/admin-ui-architecture.md`。
+- 门禁：`npm test` 444/444、`npm run build:admin`、`npm run check:legacy`、`npm run smoke:admin` 96/96、`npm run secret:scan` 全通过。
+
+### 版本
+- **版本**：`0.19.3` → `0.20.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.19.3] - 2027-01-01
 
 ### 修复

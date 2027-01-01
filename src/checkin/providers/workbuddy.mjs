@@ -6,6 +6,7 @@ import {
 } from '../../workbuddy/constants.mjs';
 import { handleWorkBuddyAdmin } from './workbuddy-admin.mjs';
 import { runWorkBuddyCli } from './workbuddy-cli.mjs';
+import { createWorkBuddyEvents } from '../events/providers/workbuddy.mjs';
 
 export const workbuddyCheckinProvider = {
   id: 'workbuddy',
@@ -28,6 +29,7 @@ export const workbuddyCheckinProvider = {
       ...(sleepImpl !== undefined ? { sleepImpl } : {}),
     });
   },
+  createEvents: (runtime = {}) => createWorkBuddyEvents({ service: runtime.service, fetchImpl: runtime.fetchImpl, logger: runtime.logger, now: runtime.now }),
   admin: { handle: (args) => handleWorkBuddyAdmin({ workbuddy: args.service, ...args }) },
   cli: { run: (args) => runWorkBuddyCli(args) },
 };

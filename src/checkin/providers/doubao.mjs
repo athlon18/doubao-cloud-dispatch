@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { localDayKey } from '../scheduler.mjs';
 import { buildCheckinStatusView, formatCheckinLocalDateTime } from '../status-view.mjs';
+import { createDoubaoEvents } from '../events/providers/doubao.mjs';
 
 export const DOUBAO_CHECKIN_SCHEDULE = Object.freeze({
   timezone: 'Asia/Shanghai',
@@ -359,6 +360,7 @@ export const doubaoCheckinProvider = {
       now: ctx.now || Date.now,
     });
   },
+  createEvents: (runtime = {}) => createDoubaoEvents({ store: runtime.store, fetchImpl: runtime.fetchImpl, logger: runtime.logger, now: runtime.now }),
   admin: { handle: (args) => handleDoubaoAdmin(args) },
   cli: { run: (args) => runDoubaoCli(args) },
 };
