@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+## [0.22.5] - 2027-01-02
+
+### 修复
+- **概览页版本提示卡在「最新 v0.21.6 · 后台检查更新中… / 待检查」**：当运行版本高于 GitHub 公开 Release 时，`release-version.mjs` 原本每次请求都会因 `aheadOfCache` 触发后台刷新并返回 `refreshing: true`，导致前端反复轮询且永远显示待检查。现增加 `aheadRefreshMs`（默认 5 分钟）限制公开版复核频率：刚校验过的缓存直接返回 `up_to_date + ahead: true + refreshing: false`，超过间隔才做一次后台复核，复核后即使公开版仍较低也不会继续刷新。
+- **前端版本状态展示**：`release.js` 将 `ahead` 状态优先于 `refreshing` 渲染为「已是最新（公开版 vX，当前更高）」、徽标「已是最新」，不再把当前高于公开版的版本误标成待检查。
+
+### 测试与验证
+- 更新 `test/cloud-release-version.test.mjs`：刚校验过的缓存不重复请求；超过 `aheadRefreshMs` 才后台复查；新增「当前版本持续高于公开 Release 时不会无限停在后台刷新」回归用例。
+- 管理后台真实渲染冒烟预置低版本公开缓存，校验概览版本提示与徽标显示「已是最新（公开版 v0.1.0，当前更高）/ 已是最新」。
+
+### 版本
+- **版本**：`0.22.4` → `0.22.5`（`package.json` / `package-lock.json` / `compose.yaml` / `README.md` 同步）。
+
 ## [0.22.4] - 2027-01-02
 
 ### 修复

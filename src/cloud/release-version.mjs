@@ -90,6 +90,7 @@ export function createReleaseVersionChecker({
   cacheFile = '',
   fetchImpl = globalThis.fetch,
   ttlMs = 60 * 60 * 1000,
+  aheadRefreshMs = 5 * 60 * 1000,
   failureTtlMs = 5 * 60 * 1000,
   timeoutMs = 5000,
   now = () => Date.now(),
@@ -239,10 +240,15 @@ export function createReleaseVersionChecker({
     const cached = loadSnapshot();
     const aheadOfCache = Boolean(cached && compareVersions(currentVersion, cached.latestVersion) === 1);
     const failureCooling = Boolean(lastFailure && (now() - lastFailure.at) < failureTtlMs);
+    // 当前版本高于公开 Release 时，公开版可能只是发布滞后；允许限期后台复核一次，
+    // 但同一份新缓存复核后短时间内不再重复触发，避免页面一直停在“后台检查更新中… / 待检查”。
+    const checkedMs = Date.parse(String(cached?.checkedAt || ''));
+    const aheadRecentlyChecked = Number.isFinite(checkedMs) && (now() - checkedMs) < Math.max(0, Number(aheadRefreshMs) || 0);
+    const aheadNeedsRefresh = aheadOfCache && !aheadRecentlyChecked;
     // 有缓存且非显式 force 时走 stale-while-revalidate：立即返回缓存，过期或当前版本高于缓存时后台刷新，
     // 不再让概览页每次加载都同步等 GitHub API（境外访问经常 1~3 秒，超时还会拖到 5 秒）。
     if (cached && !force) {
-      const needRefresh = !isFresh(cached) || aheadOfCache;
+      const needRefresh = !isFresh(cached) || aheadNeedsRefresh;
       let refreshing = Boolean(inflight);
       if (needRefresh && !failureCooling) {
         startRefresh();
