@@ -126,8 +126,14 @@ test('release-version：最新 Release 检查、缓存复用与旧缓存降级',
   assert.equal(ahead.ahead, true);
   assert.equal(ahead.updateAvailable, false);
 
-  // 缓存内版本低于当前运行版本时立即返回旧缓存并后台刷新，不阻塞页面；刷新完成后下次请求拿到新版本。
+  // 刚校验过的缓存即使低于当前运行版本也不重复打 GitHub；超过复核间隔后才后台复查，
+  // 复查完成后下次请求拿到新的公开版本。
   next = async () => { calls += 1; return releaseResponse('v0.8.0'); };
+  const recentAhead = await checker.check('0.8.0');
+  assert.equal(calls, 4);
+  assert.equal(recentAhead.refreshing, undefined);
+  assert.equal(recentAhead.ahead, true);
+  clock += 6 * 60_000;
   const pendingHeal = await checker.check('0.8.0');
   assert.equal(calls, 5);
   assert.equal(pendingHeal.refreshing, true);
@@ -143,6 +149,42 @@ test('release-version：最新 Release 检查、缓存复用与旧缓存降级',
   const settled = await checker.check('0.8.0');
   assert.equal(calls, 5);
   assert.equal(settled.ahead, false);
+});
+
+test('release-version：当前版本持续高于公开 Release 时不会无限停在后台刷新', async () => {
+  let clock = Date.parse('2027-01-02T08:00:00Z');
+  let calls = 0;
+  const checker = createReleaseVersionChecker({
+    cacheFile: '',
+    aheadRefreshMs: 60_000,
+    ttlMs: 60 * 60_000,
+    now: () => clock,
+    fetchImpl: async () => { calls += 1; return releaseResponse('v0.21.6'); },
+  });
+  const first = await checker.check('0.22.4');
+  assert.equal(calls, 1);
+  assert.equal(first.status, 'up_to_date');
+  assert.equal(first.ahead, true);
+  assert.equal(first.updateAvailable, false);
+  assert.equal(first.refreshing, undefined);
+
+  const cached = await checker.check('0.22.4');
+  assert.equal(calls, 1);
+  assert.equal(cached.ahead, true);
+  assert.equal(cached.refreshing, undefined);
+
+  clock += 61_000;
+  const rechecking = await checker.check('0.22.4');
+  assert.equal(calls, 2);
+  assert.equal(rechecking.ahead, true);
+  assert.equal(rechecking.refreshing, true);
+  await checker.waitForRefresh();
+
+  const settled = await checker.check('0.22.4');
+  assert.equal(calls, 2);
+  assert.equal(settled.ahead, true);
+  assert.equal(settled.status, 'up_to_date');
+  assert.equal(settled.refreshing, undefined);
 });
 
 test('release-version：无缓存且接口失败返回 unknown，不伪造最新版本', async () => {

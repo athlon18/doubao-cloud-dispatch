@@ -11,6 +11,9 @@ import { api } from './api.js';
       if (rv?.error) return { cls: 'err', latestText: '最新版本获取失败', detail: rv.error, alert: '' };
       return { cls: '', latestText: '最新版本检查中…', detail: '', alert: '' };
     }
+    if (rv?.ahead === true) {
+      return { cls: 'ok', latestText: `已是最新（公开版 v${latest}，当前更高）`, detail: rv.error || '', alert: '' };
+    }
     if (rv?.refreshing) {
       return { cls: '', latestText: `最新 v${latest} · 后台检查更新中…`, detail: '', alert: '' };
     }
@@ -21,9 +24,8 @@ import { api } from './api.js';
         alert: `网关有新版本：当前 v${esc(cur)} → 最新 v${esc(latest)}，尚未升级。${link}`,
       };
     }
-    const ahead = rv.ahead === true;
     return {
-      cls: 'ok', latestText: `最新 v${latest} · 已是最新${ahead ? '（当前高于公开版）' : ''}`,
+      cls: 'ok', latestText: `最新 v${latest} · 已是最新`,
       detail: rv.error || '', alert: '',
     };
   }

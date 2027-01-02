@@ -158,6 +158,12 @@ async function main() {
 
   const store = createAdminStore({ configDir: dataDir });
   store.setAdminToken(TOKEN);
+  // 预置一个「公开 Release 低于当前运行版本」的新鲜缓存，验证概览不会卡在待检查且正确显示当前高于公开版。
+  fs.writeFileSync(path.join(dataDir, 'release-version-cache.json'), JSON.stringify({
+    repo: 'athlon18/doubao-cloud-dispatch', tagName: 'v0.1.0', latestVersion: '0.1.0', releaseName: 'v0.1.0',
+    releaseUrl: 'https://github.com/athlon18/doubao-cloud-dispatch/releases/tag/v0.1.0',
+    publishedAt: '2026-01-01T00:00:00Z', checkedAt: new Date().toISOString(),
+  }));
   const logger = { log() {}, info() {}, warn() {}, error() {} };
   // WorkBuddy 外部接口在冒烟里用进程内 mock，避免依赖外网与真实账号；登录二维码/轮询/签到流程仍走真实前后端代码。
   let smokeWbChecked = false;
@@ -314,6 +320,14 @@ async function main() {
 
         const initial = await pageDiag();
         check('概览页渲染完成且有主题属性', initial.tab === 'overview' && Boolean(initial.theme), JSON.stringify(initial));
+        await settle(500);
+        const releaseUi = await page.eval(`({
+          hint: document.querySelector('#versionHint')?.textContent || '',
+          badge: document.querySelector('#versionBadge')?.textContent || '',
+          side: document.querySelector('#sideReleaseVersion')?.textContent || '',
+        })`);
+        check('概览版本：当前高于公开版时显示已是最新而非待检查', releaseUi.hint.includes('当前 v') && releaseUi.hint.includes('已是最新（公开版 v0.1.0，当前更高）')
+          && releaseUi.badge === '已是最新' && releaseUi.side.includes('已是最新（公开版 v0.1.0，当前更高）'), JSON.stringify(releaseUi));
 
         const tabs = [
           ['overview', '概览'],
