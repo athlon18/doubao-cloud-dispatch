@@ -60,6 +60,13 @@ function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
+function gatewayParkedState(account) {
+  if (account?.enabled === false) return 'disabled';
+  const routes = Array.isArray(account?.routes) ? account.routes : [];
+  if (routes.length > 0 && routes.every((r) => !r || r.enabled === false)) return 'parked';
+  return '';
+}
+
 function summarizeAccount(account, snapshot) {
   const snap = asObject(snapshot) || {};
   const value = asObject(snap.value) || {};
@@ -84,6 +91,7 @@ function summarizeAccount(account, snapshot) {
   const surface = String(account.surface || account.identity?.surface || '');
   const nextAttempt = String(auto?.nextAttemptAt || value.checkinNextAttemptAt || '');
   const credentials = [profile, surface].filter(Boolean).join(' · ');
+  const gatewayOff = gatewayParkedState(account);
   return {
     id,
     name: label,
@@ -95,11 +103,13 @@ function summarizeAccount(account, snapshot) {
     source: 'doubao_pool',
     source_name: '豆包账号池',
     credential: credentials || '池内账号',
-    // 豆包账号池的 enabled 只控制网关通道派发；签到走纯 HTTP 脱机签名，停用账号仍照常签到。
+    // 豆包账号池的 enabled 与线路 enabled 只控制网关通道派发；签到走纯 HTTP 脱机签名，
+    // 停用账号或全部线路停用的挂起账号仍照常签到。
     enabled: true,
     disabled: false,
-    gateway_enabled: account.enabled !== false,
-    gateway_disabled: account.enabled === false,
+    gateway_enabled: !gatewayOff,
+    gateway_disabled: Boolean(gatewayOff),
+    gateway_parked: gatewayOff === 'parked',
     primary: account.primary === true,
     profile,
     surface,
@@ -125,7 +135,9 @@ function summarizeAccount(account, snapshot) {
       nickname && nickname !== label ? { label: '昵称', value: nickname } : null,
       profile ? { label: '档案', value: profile } : null,
       surface ? { label: '端', value: surface } : null,
-      account.enabled === false ? { label: '网关通道', value: '已停用（仅停止转发，后台签到照常）' } : null,
+      gatewayOff === 'disabled'
+        ? { label: '网关通道', value: '已停用（仅停止转发，后台签到照常）' }
+        : (gatewayOff === 'parked' ? { label: '网关通道', value: '已挂起（不接网关流量，后台签到照常）' } : null),
       nextAttempt ? { label: '下次检查', value: nextAttempt } : null,
     ].filter(Boolean),
     activity: null,

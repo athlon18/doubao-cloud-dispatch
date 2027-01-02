@@ -118,6 +118,22 @@ test('签到刷新：线路冷却/通道停用不影响纯 HTTP 脱机签到，�
   assert.equal(Date.parse(v.checkinNextAttemptAt), nextChinaDayStartMs(BASE));
 });
 
+test('签到刷新：账号挂起（全部线路停用）仍照常查询并领取', async () => {
+  const h = makeCache();
+  const account = { id: 'acc_parked', enabled: true, routes: [{ profile: 'mac', enabled: false }, { profile: 'android', enabled: false }] };
+  h.setCooling(true);
+  const out = await h.cache.syncCheckin(account, { nowMs: BASE });
+  assert.equal(out.ok, true);
+  assert.equal(out.state, 'signed');
+  assert.equal(out.pending, false);
+  assert.equal(h.calls.checkin, 2);
+  assert.equal(h.calls.claim, 1);
+  assert.equal(h.calls.quota, 1);
+  const v = h.cache.peek('acc_parked');
+  assert.equal(v.checkin.checkedInToday, true);
+  assert.equal(v.checkinPending, false);
+});
+
 test('自动签到：无签到活动/登录失效记结论并退避，不重复请求', async () => {
   const noTask = makeCache();
   noTask.setCheckinResult({ ok: false, noTask: true, error: '该账号当前没有「每日签到」活动' });

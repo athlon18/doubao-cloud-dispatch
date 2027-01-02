@@ -124,7 +124,7 @@ test('admin 后台：账号池真实分流展示 + 线路冷却状态（balanced
   }
 });
 
-test('admin 后台：账号线路可启停且保留停用线路展示，不覆盖身份与 Cookie', async () => {
+test('admin 后台：账号线路可停用最后一条并挂起，保留停用线路展示且不覆盖身份与 Cookie', async () => {
   const dir = tempDir();
   const store = createAdminStore({ configDir: dir, env: { ...process.env, HOME: dir } });
   const account = store.addAccount({ label: '双线号', cookie: 'sessionid=secret-line; a=1', profile: 'mac' });
@@ -161,18 +161,29 @@ test('admin 后台：账号线路可启停且保留停用线路展示，不覆�
     assert.deepEqual(row.routes.map((r) => [r.profile, r.enabled]), [['ios', false], ['mac', true]]);
     assert.equal(listed.routeSummary.totalRoutes, 1);
 
-    // 至少保留一条启用线路：停用最后的 mac 线路应被拒绝。
+    // 停用最后一条线路后账号仍留在池里，但网关派发不再选中它（挂起不接流量）。
     const last = await api(`/api/admin/accounts/${account.id}`, {
       method: 'PATCH', body: JSON.stringify({ routeEnabled: { profile: 'mac', enabled: false } }),
     });
-    assert.equal(last.status, 400);
-    assert.match((await last.json()).error.message, /至少保留一条启用线路/);
+    assert.equal(last.status, 200);
+    const parkedBody = await last.json();
+    assert.deepEqual(parkedBody.account.routes.map((r) => [r.profile, r.enabled]), [['ios', false], ['mac', false]]);
+    assert.equal(store.getEnabledAccounts().some((a) => a.id === account.id), false);
+    const parkedListed = await (await api('/api/admin/accounts')).json();
+    assert.equal(parkedListed.routeSummary.totalRoutes, 0);
+    const parkedRow = parkedListed.routing.accounts.find((x) => x.id === account.id);
+    assert.equal(parkedRow.routable, false);
+    assert.equal(parkedRow.inDailyPool, false);
 
     // 重新启用 ios，且原 Cookie / 离线配置没有被脱敏对象覆盖。
     const reenabled = await api(`/api/admin/accounts/${account.id}`, {
       method: 'PATCH', body: JSON.stringify({ routeEnabled: { profile: 'ios', enabled: true } }),
     });
     assert.equal(reenabled.status, 200);
+    const reenabledMac = await api(`/api/admin/accounts/${account.id}`, {
+      method: 'PATCH', body: JSON.stringify({ routeEnabled: { profile: 'mac', enabled: true } }),
+    });
+    assert.equal(reenabledMac.status, 200);
     const raw = store.getAccount(account.id);
     assert.equal(raw.cookieHeader.includes('secret-line'), true);
     assert.equal(raw.routes.find((r) => r.profile === 'ios').enabled, true);

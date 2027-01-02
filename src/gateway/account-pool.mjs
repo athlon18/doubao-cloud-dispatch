@@ -84,7 +84,8 @@ export function describeAccountRouting(store, cfg = {}, { now = Date.now() } = {
   const listed = store && typeof store.listAccounts === 'function' ? store.listAccounts() : [];
   const enabled = store && typeof store.getEnabledAccounts === 'function'
     ? store.getEnabledAccounts()
-    : listed.filter((a) => a.enabled !== false);
+    : listed.filter((a) => a.enabled !== false && resolveAccountRoutes(a).length > 0);
+  const routableIds = new Set(enabled.map((a) => a.id));
   const snapshots = (() => {
     try { return typeof store.getAllAccountQuotaSnapshots === 'function' ? store.getAllAccountQuotaSnapshots() : {}; } catch { return {}; }
   })();
@@ -108,8 +109,9 @@ export function describeAccountRouting(store, cfg = {}, { now = Date.now() } = {
   const weightSum = [...weights.values()].reduce((sum, w) => sum + w, 0);
   const accounts = listed.map((a) => {
     const role = a.primary ? 'primary' : 'backup';
-    // 有备用账号时主账号只作兜底，不进日常池；停用账号也不参与派发。
-    const inDailyPool = a.enabled !== false && !(primaryReserve && role === 'primary');
+    // 有备用账号时主账号只作兜底，不进日常池；停用账号或全部线路停用的挂起账号也不参与派发。
+    const routable = routableIds.has(a.id);
+    const inDailyPool = routable && !(primaryReserve && role === 'primary');
     let weight = null;
     let share = null;
     if (isBalanced) {
@@ -125,6 +127,7 @@ export function describeAccountRouting(store, cfg = {}, { now = Date.now() } = {
     return {
       id: a.id,
       role,
+      routable,
       inDailyPool,
       weight,
       share,

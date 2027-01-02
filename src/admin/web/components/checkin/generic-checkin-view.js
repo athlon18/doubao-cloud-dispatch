@@ -131,7 +131,7 @@ export function renderProviderAccountRows(accounts = [], prefix = 'checkin', cap
     if (capabilities.delete) actions.push(`<button class="btn sm danger" type="button" data-${prefix}-action="delete" data-name="${esc(a.name)}">删除</button>`);
     const colspan = 7;
     return `<tr class="${a.disabled ? `checkin-row-off ${prefix}-row-off` : ''}" data-${prefix}-account="${esc(a.name)}">
-      <td data-label="账号"><div class="checkin-acc-name"><b>${esc(a.name)}</b>${a.disabled ? '<span class="badge">停用</span>' : ''}${a.gateway_disabled ? '<span class="badge warn" title="仅停止网关通道转发，后台仍按调度自动签到">网关停用 · 签到照常</span>' : ''}</div>${detail}</td>
+      <td data-label="账号"><div class="checkin-acc-name"><b>${esc(a.name)}</b>${a.disabled ? '<span class="badge">停用</span>' : ''}${a.gateway_parked ? '<span class="badge warn" title="账号已挂起、不接网关流量，后台仍按调度自动签到">网关挂起 · 签到照常</span>' : (a.gateway_disabled ? '<span class="badge warn" title="仅停止网关通道转发，后台仍按调度自动签到">网关停用 · 签到照常</span>' : '')}</div>${detail}</td>
       <td class="nowrap" data-label="区域"><span class="checkin-region">${esc(a.region_name || a.region || '-')}</span></td>
       <td data-label="凭证"><span class="badge">${esc(a.source_name || a.channel || '凭证')}</span><div class="checkin-detail mono">${esc(a.credential || '-')}</div></td>
       <td class="nowrap" data-label="今日状态">${today}</td>

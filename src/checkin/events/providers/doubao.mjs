@@ -70,19 +70,22 @@ function baseMetrics(invite) {
   return items;
 }
 
+function isGatewayParked(account) {
+  if (account?.enabled === false) return true;
+  const routes = Array.isArray(account?.routes) ? account.routes : [];
+  return routes.length > 0 && routes.every((route) => !route || route.enabled === false);
+}
+
+function withGatewayMetric(account, metrics) {
+  return isGatewayParked(account)
+    ? [...metrics, { label: '网关通道', value: '不接流量（活动照常）' }]
+    : metrics;
+}
+
 function buildAccountView(account, result) {
   const id = String(account?.id || '');
   const name = accountLabel(account);
   const meta = accountMeta(account);
-  if (account?.enabled === false) {
-    return {
-      id, name, label: '已停用', meta, status: 'disabled', status_label: '已停用', status_tone: '',
-      code: '', code_label: '邀请码', code_expires_at: '', link: null,
-      metrics: [{ label: '当前邀请码', value: '已停用，不读取活动数据' }],
-      note: '启用账号后可查看小豆邀请码与奖励进度',
-      disabled: true, actions: [],
-    };
-  }
   if (result?.ok && result.invite) {
     const invite = result.invite;
     const exhausted = Number.isFinite(invite.remain) && invite.remain <= 0;
@@ -95,7 +98,7 @@ function buildAccountView(account, result) {
       status_tone: exhausted ? 'warn' : 'ok',
       code: invite.code, code_label: '邀请码', code_expires_at: invite.expire_at || '',
       link: invite.share_url ? { label: '打开分享页', url: invite.share_url } : null,
-      metrics: baseMetrics(invite),
+      metrics: withGatewayMetric(account, baseMetrics(invite)),
       note: invite.share_text || invite.share_subtitle
         || (exhausted && invite.code_available ? '官方接口仍保留该账号的历史邀请码，但邀请名额已用完' : ''),
       disabled: false, actions: [],
@@ -114,7 +117,7 @@ function buildAccountView(account, result) {
       status_label: exhausted ? '名额已用完' : '已参与活动',
       status_tone: 'warn',
       code: '', code_label: '邀请码', code_expires_at: '', link: null,
-      metrics: baseMetrics(invite),
+      metrics: withGatewayMetric(account, baseMetrics(invite)),
       note: exhausted
         ? `官方接口返回邀请名额已用完（${invite.result_code || 'INVITE_CODE_EXHAUSTED'}）；该账号${invited !== null ? `已邀请 ${invited} 人，` : ''}当前无可邀请名额`
         : (invite.result_code === 'RISK_REJECTED'
@@ -133,11 +136,11 @@ function buildAccountView(account, result) {
       status_label: notEligible ? '暂无资格' : '暂无邀请码',
       status_tone: 'warn',
       code: '', code_label: '邀请码', code_expires_at: '', link: null,
-      metrics: [
+      metrics: withGatewayMetric(account, [
         { label: '当前邀请码', value: notEligible ? '未开通活动' : '未生成' },
         { label: '每邀奖励', value: '2,400 小豆' },
         { label: '奖励机会', value: '最多 3 次' },
-      ],
+      ]),
       note: result.message || (notEligible ? '该账号暂无小豆邀请活动资格，可填写邀请码完成兑换' : '当前账号暂无有效邀请码'),
       disabled: false,
       actions: notEligible ? [buildRedeemAction()] : [buildRedeemAction(), buildGenerateAction()],
@@ -146,7 +149,7 @@ function buildAccountView(account, result) {
   return {
     id, name, label: '读取失败', meta, status: 'error', status_label: '读取失败', status_tone: 'danger',
     code: '', code_label: '邀请码', code_expires_at: '', link: null,
-    metrics: [{ label: '活动状态', value: '邀请数据读取失败' }],
+    metrics: withGatewayMetric(account, [{ label: '活动状态', value: '邀请数据读取失败' }]),
     note: result?.message || '小豆邀请接口读取失败，请稍后刷新重试',
     disabled: false, actions: [],
   };
@@ -163,7 +166,7 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
       const summaries = bound.store?.listAccounts?.() || [];
       const fullAccounts = summaries.map((summary) => bound.store?.getAccount?.(summary.id) || summary);
       const rows = await Promise.all(fullAccounts.map(async (account) => {
-        if (account?.enabled === false) return buildAccountView(account, null);
+        // 账号停用或线路停用只停网关派发，不停止小豆活动查询/动作；这里照常读取官方接口。
         try {
           const res = await fetchXiaodouInvite(account, { fetchImpl, getOnly: true });
           return buildAccountView(account, {
@@ -219,7 +222,6 @@ export function createDoubaoEvents({ store = null, fetchImpl = globalThis.fetch,
       const target = String(accountId || '').trim();
       const account = bound.store?.resolveAccountRef?.(target) || bound.store?.getAccount?.(target);
       if (!account) throw Object.assign(new Error(`未找到豆包账号：${target}`), { statusCode: 404 });
-      if (account.enabled === false) throw Object.assign(new Error(`账号已停用，无法${normalizedActionId === 'redeem' ? '兑换邀请码' : '生成邀请码'}`), { statusCode: 400 });
       if (normalizedActionId === 'redeem') {
         const redeemInput = input !== undefined ? input : code;
         try {

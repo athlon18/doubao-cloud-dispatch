@@ -146,9 +146,11 @@ function replaceInviteHeader(headers, name, value) {
   headers[name] = String(value);
 }
 
-function loadAndroidInviteBundle(account, env = process.env) {
+export function loadAndroidInviteBundle(account, env = process.env) {
+  // 线路 enabled 只控制网关是否派发流量；小豆活动签名属于后台能力，
+  // 线路停用后仍沿用该账号已保存的 Android 离线包，避免退回纯 HTTP 身份被风控拒绝。
   const routes = Array.isArray(account?.routes) ? account.routes : [];
-  const route = routes.find((item) => item && item.profile === 'android' && item.enabled !== false && item.offlineFile)
+  const route = routes.find((item) => item && item.profile === 'android' && item.offlineFile)
     || ((account?.profile === 'android' || account?.identity?.profile === 'android') && account?.offlineFile
       ? { profile: 'android', offlineFile: account.offlineFile } : null);
   if (!route?.offlineFile) return null;

@@ -4,6 +4,33 @@
 
 ## [Unreleased]
 
+## [0.22.5] - 2027-01-02
+
+### 修复
+- **概览页版本提示卡在「最新 v0.21.6 · 后台检查更新中… / 待检查」**：当运行版本高于 GitHub 公开 Release 时，`release-version.mjs` 原本每次请求都会因 `aheadOfCache` 触发后台刷新并返回 `refreshing: true`，导致前端反复轮询且永远显示待检查。现增加 `aheadRefreshMs`（默认 5 分钟）限制公开版复核频率：刚校验过的缓存直接返回 `up_to_date + ahead: true + refreshing: false`，超过间隔才做一次后台复核，复核后即使公开版仍较低也不会继续刷新。
+- **前端版本状态展示**：`release.js` 将 `ahead` 状态优先于 `refreshing` 渲染为「已是最新（公开版 vX，当前更高）」、徽标「已是最新」，不再把当前高于公开版的版本误标成待检查。
+
+### 测试与验证
+- 更新 `test/cloud-release-version.test.mjs`：刚校验过的缓存不重复请求；超过 `aheadRefreshMs` 才后台复查；新增「当前版本持续高于公开 Release 时不会无限停在后台刷新」回归用例。
+- 管理后台真实渲染冒烟预置低版本公开缓存，校验概览版本提示与徽标显示「已是最新（公开版 v0.1.0，当前更高）/ 已是最新」。
+
+### 版本
+- **版本**：`0.22.4` → `0.22.5`（`package.json` / `package-lock.json` / `compose.yaml` / `README.md` 同步）。
+
+## [0.22.4] - 2027-01-02
+
+### 修复
+- **账号挂起（全部线路停用）与网关流量解耦**：`PATCH /api/admin/accounts/:id` 的 `routeEnabled` 不再强制至少保留一条启用线路；停在池里的账号可以停用全部线路，此时不再参与网关选号与派发，但 Cookie、身份、离线包和账号本身全部保留，重新启用线路即可恢复接流量；账号池文案明确显示「已挂起 · 不接流量 / 仅后台」。
+- **网关选号与健康状态纠正**：`getEnabledAccounts` / 账号池路由视图同时要求账号启用且至少有一条启用线路；零启用线路的挂起账号单独计入 `parked`，不再被误报为冷却或拖动 `/health`、`/readyz`、概览页进入「全部账号不可用」红色告警；全部账号停用/挂起时返回中性的 `no_traffic_accounts` 状态。
+- **账号停用不再阻断小豆活动与 Android 邀请签名链路**：活动中心小豆邀请对所有账号照常查询并允许生成/兑换，不再因 `account.enabled=false` 提前返回 `disabled` 或拒绝动作，并在账号指标中标注网关是否接流量；`loadAndroidInviteBundle` 忽略线路的 `enabled` 状态，线路停用后仍沿用该账号已保存的 Android 离线包签名，不退回纯 HTTP。
+
+### 测试与验证
+- 更新 `test/cloud-admin-routing-view.test.mjs`：覆盖账号两条线路逐条停用到全停、`routable=false`、`inDailyPool=false`、不被网关选中，以及重新启用恢复原 Cookie/离线配置；更新 `test/cloud-account-health.test.mjs`：挂起账号单独计数、不触发 `allUnavailable`，全部挂起时 `/health` `ok=true` 与 `/readyz` `no_traffic_accounts`。
+- 新增 `test/cloud-checkin-events.test.mjs` 用例：账号停用/线路全停仍查询活动、展示指标并允许生成动作；线路停用仍读取 Android 离线包；新增 `test/cloud-gateway-accounts.test.mjs` 用例：挂起账号被派发跳过、其他账号照常承担流量且显式指定挂起账号被拒绝。
+
+### 版本
+- **版本**：`0.22.3` → `0.22.4`（`package.json` / `package-lock.json` / `compose.yaml` / `README.md` 同步）。
+
 ## [0.22.3] - 2027-01-02
 
 ### 修复

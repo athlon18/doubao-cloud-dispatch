@@ -113,3 +113,22 @@ test('限流冷却台账：按 accountId 隔离读写与清理', () => {
   assert.equal(isProfileBlocked('mac', { file, accountId: 'acc_b' }), null);
   assert.equal(isProfileBlocked('desktop', { file }), null);
 });
+
+test('账号池：所有线路停用的挂起账号不参与派发，其他账号照常承担流量', async () => {
+  const { store, a, b } = makeStore();
+  store.updateAccount(a.id, { routes: [{ profile: 'mac', label: 'Mac 官方通道' }] });
+  store.updateAccount(a.id, { routeEnabled: { profile: 'mac', enabled: false } });
+  assert.equal(store.getEnabledAccounts().some((x) => x.id === a.id), false);
+  const calls = [];
+  const baseChat = async (args) => { calls.push(args); return { text: 'ok', meta: {} }; };
+  const pooled = createAccountPoolChat({ baseChat, store, logger });
+  const res = await pooled({ text: 'hi', model: 'm1' });
+  assert.equal(res.meta.accountId, b.id);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].accountId, b.id);
+  await assert.rejects(
+    () => pooled({ text: 'hi', model: 'm1', accountId: a.id }),
+    /requested account is not available/,
+  );
+  assert.equal(calls.length, 1);
+});
