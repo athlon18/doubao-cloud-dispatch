@@ -4,7 +4,7 @@ services:
   gateway:
     build:
       context: .
-    image: ${DCD_IMAGE:-doubao-cloud-dispatch:0.21.7}
+    image: ${DCD_IMAGE:-doubao-cloud-dispatch:0.22.3}
     restart: unless-stopped
     env_file:
       - path: ${DCD_ENV_FILE:-./.env.gateway}
@@ -21,6 +21,7 @@ services:
     volumes:
       - ${DCD_DATA_DIR:-./data}:/data
       - dcd-cache:/cache
+      - ${DCD_ANDROID_PRIVATE_DIR:-./android-private}:/android-private:ro
     read_only: true
     tmpfs:
       - /tmp:size=64m,noexec,nosuid

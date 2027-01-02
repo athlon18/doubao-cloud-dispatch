@@ -147,7 +147,7 @@ export function selectAndroidEeEntry(bundle, { nowMs = Date.now() } = {}) {
   }
   const entries = Array.isArray(android.eeInfo) ? android.eeInfo.filter((e) => e && typeof e === 'object') : [];
   if (!entries.length) {
-    throw new AndroidOfflineError('android.eeInfo 为空：需要真机 ee.info 导出的条目数组', { code: 'MOBILE_OFFLINE_ANDROID_MATERIAL_MISSING' });
+    throw new AndroidOfflineError('android.eeInfo 为空：需要账号登录态握手生成或刷新 ee.info 条目', { code: 'MOBILE_OFFLINE_ANDROID_MATERIAL_MISSING' });
   }
   let hmacKey; let aesKey;
   try {
@@ -158,20 +158,37 @@ export function selectAndroidEeEntry(bundle, { nowMs = Date.now() } = {}) {
   }
   const uid = String(bundle?.identity?.uid ?? '').trim();
   const headerTicket = headerValue(bundle?.headers || {}, 'x-tt-e-t');
-  let entry = null;
-  if (uid) {
-    entry = entries.find((e) => String(e.id || '') === `${uid}+chat_complet`)
-      || entries.find((e) => String(e.id || '').startsWith(`${uid}+chat_comp`));
-  }
-  if (!entry && headerTicket) entry = entries.find((e) => String(e.ticket || '') === headerTicket);
-  if (!entry) entry = entries.find((e) => Number(e.type) === 1 && /chat_complet/i.test(String(e.id || '')));
-  if (!entry) entry = entries.find((e) => Number(e.type) === 2);
-  if (!entry || !entry.key || !entry.ticket) {
+  const nowSec = Math.floor(nowMs / 1000);
+  const isExpired = (e) => {
+    const expire = Number(e.expire);
+    return Number.isFinite(expire) && expire > 0 && expire < nowSec - 30;
+  };
+  const usable = entries.filter((e) => e.key && e.ticket);
+  let expiredCandidate = null;
+  const pick = (pred) => {
+    const hit = usable.find(pred);
+    if (!hit) return null;
+    if (isExpired(hit)) {
+      if (!expiredCandidate) expiredCandidate = hit;
+      return null;
+    }
+    return hit;
+  };
+  // 优先用短票 chat_complet 条目；短票过期后自动回落到仍未过期的长票 type2 条目，避免 3h 后直接失败。
+  const entry = (uid && pick((e) => String(e.id || '') === `${uid}+chat_complet`))
+    || (uid && pick((e) => String(e.id || '').startsWith(`${uid}+chat_comp`)))
+    || (headerTicket && pick((e) => String(e.ticket || '') === headerTicket))
+    || pick((e) => Number(e.type) === 1 && /chat_complet/i.test(String(e.id || '')))
+    || pick((e) => Number(e.type) === 2);
+  if (!entry) {
+    if (entries.some((e) => e.key && e.ticket) && !usable.length) {
+      throw new AndroidOfflineError('android.eeInfo 条目缺少 key/ticket', { code: 'MOBILE_OFFLINE_ANDROID_EE_ENTRY_MISSING' });
+    }
+    if (expiredCandidate) {
+      const expire = Number(expiredCandidate.expire);
+      throw new AndroidOfflineError(`android ee.info 条目已过期（expire=${expire}）`, { code: 'MOBILE_OFFLINE_ANDROID_EE_EXPIRED' });
+    }
     throw new AndroidOfflineError('android.eeInfo 中找不到 chat_complet 条目或 key/ticket 不完整', { code: 'MOBILE_OFFLINE_ANDROID_EE_ENTRY_MISSING' });
-  }
-  const expire = Number(entry.expire);
-  if (Number.isFinite(expire) && expire > 0 && expire < Math.floor(nowMs / 1000) - 30) {
-    throw new AndroidOfflineError(`android ee.info 条目已过期（expire=${expire}）`, { code: 'MOBILE_OFFLINE_ANDROID_EE_EXPIRED' });
   }
   let sessionKey;
   try {

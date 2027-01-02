@@ -1,7 +1,7 @@
 // 活动中心页面：聚合展示各平台限时活动/邀请活动，按活动契约渲染，不包含平台专属分支。
 // 交互只做通用能力：刷新全部、筛选平台、搜索账号/邀请码、导出 CSV、复制邀请码、按平台声明的动作触发服务端操作。
 import { $, $$, esc, icon, copyText, toast, state } from '../core/shared.js';
-import { confirmAction } from '../core/dialog.js';
+import { confirmAction, promptAction } from '../core/dialog.js';
 import { api } from '../core/api.js';
 import { Alert, EmptyState } from '../components/ui/index.js';
 import { renderEventCard, formatEventTime } from '../components/events/event-card.js';
@@ -150,6 +150,23 @@ function bindEventsPage(host, data, filterRef, searchRef, load) {
   $$('[data-event-op="account-action"]', host).forEach((btn) => {
     btn.addEventListener('click', async () => {
       if (btn.disabled) return;
+      let inputValue;
+      if (btn.dataset.actionInput === '1') {
+        const value = await promptAction({
+          title: btn.dataset.actionLabel || '填写内容',
+          label: btn.dataset.inputLabel || '输入内容',
+          placeholder: btn.dataset.inputPlaceholder || '',
+          message: btn.dataset.inputMessage || '',
+          confirmText: '确认提交',
+          maxLength: Number(btn.dataset.inputMaxLength) || 120,
+        });
+        if (value === null) return;
+        inputValue = String(value).trim();
+        if (!inputValue) {
+          toast('请输入内容后再提交');
+          return;
+        }
+      }
       const confirmText = btn.dataset.confirm || '';
       if (confirmText) {
         const ok = await confirmAction({ title: '确认执行活动动作', message: confirmText, confirmText: '确认执行' });
@@ -166,6 +183,7 @@ function bindEventsPage(host, data, filterRef, searchRef, load) {
             event_id: btn.dataset.eventId,
             action_id: btn.dataset.actionId,
             account_id: btn.dataset.accountId,
+            ...(inputValue !== undefined ? { input: inputValue } : {}),
           },
         });
         toast(result?.message || '操作已提交，正在刷新活动数据');

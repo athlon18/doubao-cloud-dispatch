@@ -112,6 +112,16 @@ test('活动中心 CLI：动作必须 --yes，并原样分发到 hub.eventAction
   assert.deepEqual(seen, [{ provider: 'doubao', event_id: 'xiaodou-invite', action_id: 'generate', account_id: 'a1' }]);
   assert.match(out.join('\n'), /邀请码已生成/);
 
+  const withInput = await runEventsCli({
+    hub,
+    flags: { yes: true, account: 'd1', input: 'AB12CD' },
+    positional: ['action', 'doubao', 'xiaodou-invite', 'redeem'],
+    ArgError,
+    stdout: () => {},
+  });
+  assert.equal(withInput, 0);
+  assert.deepEqual(seen.at(-1), { provider: 'doubao', event_id: 'xiaodou-invite', action_id: 'redeem', account_id: 'd1', input: 'AB12CD' });
+
   await assert.rejects(
     () => runEventsCli({ hub, flags: {}, positional: ['action', 'doubao'], ArgError, stdout: () => {} }),
     /requires <provider> <event-id> <action-id>/,

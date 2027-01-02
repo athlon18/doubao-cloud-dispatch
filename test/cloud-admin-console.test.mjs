@@ -462,7 +462,7 @@ test('后台管理 UI：窄屏响应式、CSP 自包含与配置预览展开', (
   assert.match(html, /id="qrLogo"[^>]*>豆包 · 飞书</);
   assert.match(html, /id="cfgCliToggle"/);
   assert.match(html, /\.cfg-preview\.expanded\{max-height:none\}/);
-  assert.match(html, /offlineConfigured \? ' <span class="badge">脱机包<\/span>'/);
+  assert.match(html, /offlineConfigured \? ' <span class="badge">离线会话<\/span>'/);
   assert.match(vm, /toLocaleString\('zh-CN', \{ hour12: false \}\)/);
 });
 

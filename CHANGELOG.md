@@ -4,6 +4,66 @@
 
 ## [Unreleased]
 
+## [0.22.3] - 2027-01-02
+
+### 修复
+- **活动中心「小豆邀请」改走真实小豆独立 App 接口**：依据小豆独立 App `com.larus.doubaom` 15.9.0 反编译与实测，`invite_code/create/` 与 `redeem/` 使用 `aid=1068172`、`app_name=nova_ai`、`version_code=15090040`、`version_name=15.9.0`、`X-SS-DP: 1068172` 与 `com.larus.doubaom/15090040 ...` UA；`src/cloud/account-invite.mjs` 对配置了 Android 线路的账号自动从 `mobile-android-*.json` 重建 query、对齐动态签名 manifest 的 `bootstrap.deviceId/installId`，通过 keyhub `app_id=1068172` 握手生成短/长票 `ee.info`，再经 `prepareAndroidOfflineRequest` 走 Android 动态签名并解密/解压响应；无可用签名材料时回退纯 HTTP 小豆身份请求。
+- **`src/cloud/android-keyhub.mjs` 支持按接口覆盖 `app_id` 与 UA**：`buildKeyhubHandshakeRequest` / `generateAndroidKeyhubEeInfo` 新增 `appId` 与 `userAgent` 可选参数，默认仍为主 App `482431`，不改变既有 Android 线路生成行为。
+- **风控拒绝与名额用完语义纠正**：`normalizeXiaodouInviteResponse` 区分 `INVITATION_DISABLED` 与 `RISK_REJECTED`；`fetchXiaodouInvite` 返回 `risk_rejected` / `invite_code_exhausted` 原因；活动适配器移除“邀请码仅保存在官方 App 本地缓存”的错误文案，名额用完但接口仍返回历史邀请码时保留展示并说明。
+- **容器部署私有材料挂载说明**：`docs/container.md` 明确 `DCD_ANDROID_PRIVATE_DIR` 属于 compose 插值变量，需放在项目根 `.env` 或导出，不能只写在 `env_file` `.env.gateway`；`.gitignore` / `.dockerignore` 增加 `android-private` 防泄漏。
+
+### 测试与验证
+- 更新 `test/cloud-checkin-events.test.mjs`：小豆独立 App query 参数、`RISK_REJECTED` 原因、名额用完保留历史码与去除本地缓存文案回归；`test/cloud-android-route-session.test.mjs` 新增 keyhub `app_id=1068172`/UA 覆盖单测。
+- 本地实测 `fetchXiaodouInvite` 经签名链路可对真实账号返回服务端 `RISK_REJECTED`/剩余次数（与直接探测一致）；生产容器需挂载真实 `/data/dcd-android-private` 后完成真机账号邀请码验收。
+
+### 版本
+- **版本**：`0.22.2` → `0.22.3`（`package.json` / `package-lock.json` / `compose.yaml` / `README.md` 同步）。
+
+## [0.22.2] - 2027-01-02
+
+### 修复
+- **活动中心「小豆邀请」外链 404**：移除写死的 `https://activity.doubao.com/`（根路径实测返回 404），改为官方产品页 `https://www.doubao.com/xiaodou/`，按钮文案改为「了解小豆」；账号接口返回 `share_url` 时仍优先展示该账号自己的分享页入口。
+- **补齐小豆邀请有效期展示**：通过官方 `invite_code/info/` 接口校验多个有效邀请码，`expire_at` 统一为 `1830182399`（北京时间 `2027-12-30 23:59:59`）；活动卡片 `window_text` 与规则区展示该有效期，并注明 `create` 接口本身不返回结束时间。
+
+### 测试与验证
+- 更新 `test/cloud-checkin-events.test.mjs`：断言活动卡片展示有效期、规则含邀请码有效期，外链指向官方产品页。
+
+### 版本
+- **版本**：`0.22.1` → `0.22.2`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
+## [0.22.1] - 2027-01-02
+
+### 新增
+- **活动中心「小豆邀请」支持填写/兑换邀请码**：活动契约 `actions[]` 新增可选 `input` 元数据 `{ label, placeholder?, message?, maxLength? }`；前端账号级动作遇到 `input` 先弹统一输入框并把它作为 `input` 字段提交，CLI `dcd checkin events action ... --input <value>` 透传同名字段。
+- **豆包小豆邀请兑换能力**：`src/cloud/account-invite.mjs` 新增 `normalizeXiaodouInviteCodeInput`（兼容纯 6 位码、`M-` 前缀、`invite-share` 分享链接、带「邀请码：」的整段文案）与 `redeemXiaodouInvite`（`POST /alice/ug/campaign/onboarding/invite_code/redeem/`，body `{ code }`，按 `success/resultCode/rewardOfferVisible/msg` 归一化）。未参与账号（业务码 `625002011`）此前没有可执行动作，现在提供「填写邀请码」按钮；`710010101` 账号同时保留填写与生成动作；兑换成功后自动刷新活动列表。
+- **实测**：用未参与账号与随机无效码请求生产 redeem 接口，服务端返回业务提示「邀测名额已满，暂无法使用邀请码」，确认路径、请求体与错误提示链路生效（未消耗真实邀请码）。
+
+### 测试与验证
+- 更新/新增 `test/cloud-checkin-events.test.mjs`：`actions[].input` 契约校验、输入归一化、redeem 成功/业务失败/空输入与请求体断言、前端 `promptAction`/`data-action-input` 静态检查。
+- 更新 `test/cloud-checkin-events-cli.test.mjs`：`--input` 透传到 `hub.eventAction`。
+
+### 版本
+- **版本**：`0.22.0` → `0.22.1`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
+## [0.22.0] - 2027-01-02
+
+### 新增
+- **Android 移动端线路一键生成（不再需要「真机离线包」）**：新增 `src/cloud/android-keyhub.mjs`、`src/cloud/android-route-session.mjs` 与 `store.generateAndroidRouteFromAccount`、`POST /api/admin/accounts/:id/routes/android`。账号当前登录 Cookie 的 `sessionid` 作为 `x-Tt-Token`；每条线路独立生成 `deviceId/iid` 并按新身份重建 Android query；由网关向 `keyhub.zijieapi.com/handshake` 发纯协议握手（临时 P-256 密钥 + ECDSA-SHA256 请求签名，不携带 Cookie），ECDH + HKDF-SHA256（两段 16 字节 ASCII info）分别派生短票（`uid+chat_complet`，type1，3h）与长票（`6a15c5844fffc436`，type2，72h）会话密钥并按 App 格式封装进 `ee.info`，套用 config 目录共享模板 `mobile-android.json`（KDF + 原生动态签名侧车配置）生成该账号独立的 `mobile-android-<后缀>.json`（0600），无需离线包、不覆盖共享模板、接口不泄漏 Cookie/票据/密钥。
+- **Android `ee.info` 自动刷新**：生成线路标记 `android.autoRefresh: true`；`dispatchMobileOffline('android', ...)` 在加载会话包前检查 `ee.info` 最长有效期，临近过期（默认 12h 内）或已过期时向 keyhub 重新握手并原子写回 0600 会话包（只更新票据，不改线路 `expiresAt`、Cookie 或其他线路）；刷新失败但旧长票仍有效时继续派发。`selectAndroidEeEntry` 短票过期后自动回落到未过期的长票 type2 条目，避免 3 小时后直接失败。
+- **部署接入**：`Dockerfile` 增加最小 `python3` 以运行现有动态签名侧车 CLI；`compose.yaml` 增加只读私有材料挂载 `${DCD_ANDROID_PRIVATE_DIR:-./android-private}:/android-private:ro`；动态 manifest 的 Golem 路径改为相对 manifest 目录，便于宿主机与容器共用同一份私有材料。
+
+### 修复
+- **管理后台「+ 添加线路」Android 项启用**：Android 从「未接入/暂不可用」改为「一键生成」，与 iOS 一样仅需账号登录 Cookie；弹窗与账号池通道说明同步更新（生成时向 keyhub 握手、调用原生侧车、票据自动刷新）；账号卡片线路徽标统一改为「离线会话」，新增线路说明补充 Android。
+- **修复添加线路弹窗误报缺少登录态**：账号列表摘要实际字段为 `hasSession`，弹窗原先读取 `hasCookie` 导致始终显示「账号当前未检测到登录 Cookie」；现兼容两者并正确启用/禁用生成按钮。
+
+### 测试与验证
+- 新增 `test/cloud-android-route-session.test.mjs`：mock keyhub 校验握手字段顺序/无 Cookie/ECDSA 签名、ECDH+HKDF 双票密钥与 `ee.info` key 解包、模板+账号 Cookie 生成独立 bundle（X-Tt-Token=sessionid、身份/query 重建、autoRefresh）、admin store 生成/复用/脱敏/模板不覆盖/排序、模板缺失 409、`maybeAutoRefreshAndroidBundleFile` 自动刷新与保留 `expiresAt`。
+- 更新 `test/cloud-android-offline.test.mjs`：覆盖短票过期回落长票 type2 与全部过期报错。
+- 实测：Linux 生产环境用纯协议 keyhub 握手生成 `ee.info`，配账号 Cookie/sessionid 直发真实 `/chat/completion` 返回 HTTP 200、`finishReason=succeed:completion`、回复 `OK`；主账号及备用账号均验证通过（含新设备身份重建 query）。
+
+### 版本
+- **版本**：`0.21.7` → `0.22.0`（`package.json` / `package-lock.json` / `compose.yaml` 同步）。
+
 ## [0.21.7] - 2027-01-01
 
 ### 修复

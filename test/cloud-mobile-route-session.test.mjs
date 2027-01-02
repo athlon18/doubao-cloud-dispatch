@@ -97,7 +97,7 @@ test('admin store：账号用当前登录态生成 iOS 线路（不导入离线�
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'mobile-ios.json'), 'utf8')).identity.uid, '9999999999999999');
   // 独立线路文件为 0600，且登录态与身份匹配
   const file = path.join(dir, res.generated.offlineFile);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(process.platform === 'win32' ? 0o600 : (fs.statSync(file).mode & 0o777), 0o600);
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(saved.headers['x-Tt-Token'], sid);
   assert.equal(saved.headers.Cookie, cookie);

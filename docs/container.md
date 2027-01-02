@@ -32,7 +32,7 @@ curl -sS http://127.0.0.1:18787/healthz
 curl -sS http://127.0.0.1:18787/readyz
 ```
 
-默认映射 `0.0.0.0:18787 -> 容器 18787`，数据目录为 `./data`，缓存为命名卷 `dcd-cache`。可通过 `.env` 调整 `DCD_DATA_DIR`、`DCD_HOST_PORT`、`DCD_BIND_IP`、`DCD_ENV_FILE` 和 `DCD_IMAGE`。
+默认映射 `0.0.0.0:18787 -> 容器 18787`，数据目录为 `./data`，缓存为命名卷 `dcd-cache`。可通过 `.env` 调整 `DCD_DATA_DIR`、`DCD_HOST_PORT`、`DCD_BIND_IP`、`DCD_ENV_FILE`、`DCD_IMAGE` 和 `DCD_ANDROID_PRIVATE_DIR`（Android 动态签名私有材料目录；`.env.gateway` 只作为容器环境变量文件，不参与 compose 卷路径插值）。
 
 `migrate-config.mjs` 会把 `accounts.json` 中指向旧配置目录的 `offlineFile` 改写为相对 `DCD_CONFIG_DIR` 的文件名（例如 `mobile-ios-2ec16ff390.json`），并把副本文件权限统一为 `0600`。默认 dry-run，确认后再加 `--apply`；目标非空时需要 `--force`。
 
@@ -45,6 +45,7 @@ curl -sS http://127.0.0.1:18787/readyz
 | `HOST` / `PORT` | `0.0.0.0` / `18787` | 容器内监听配置（`compose.yaml` 设置；`config.json` 中配置优先） |
 | `DOUBAO_GATEWAY_API_KEY_FILE` | 空 | 旧版网关密钥文件路径，容器内放在 `/data` 下 |
 | `DCD_DEVICE_ID` 等 | 空 | 仅云派单需要的设备上下文；网关聊天不依赖 |
+| `DCD_ANDROID_PRIVATE_DIR` | `./android-private` | Android 动态签名 manifest/二进制等私有材料目录（**compose 变量，写入项目根 `.env` 或执行时导出**，不要只写在 `env_file` `.env.gateway` 里）；默认只读挂载到容器 `/android-private` |
 
 `/data` 与 `/cache` 均为持久化卷；容器根文件系统在 `compose.yaml` 中设为只读，`/tmp` 使用 tmpfs。
 

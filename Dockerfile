@@ -13,6 +13,10 @@ ENV NODE_ENV=production \
     DCD_CONFIG_DIR=/data \
     DCD_CACHE_DIR=/cache \
     TZ=Asia/Shanghai
+# Android 动态签名侧车 scripts/android-dynamic-signer-cli.py 仅用 Python 标准库；镜像内装最小 python3。
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 \
+ && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 dcd \
  && useradd --system --uid 10001 --gid dcd --home-dir /home/dcd --create-home --shell /usr/sbin/nologin dcd \
  && mkdir -p /app /data /cache /opt/dcd-cache \

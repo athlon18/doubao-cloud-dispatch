@@ -33,7 +33,8 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 ```
 
 - `profile`：`ios` 或 `android`。
-- 默认会话包位置：`~/.config/doubao-cloud-dispatch/mobile-ios.json`、`mobile-android.json`，可用 `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` 或 `DCD_MOBILE_OFFLINE_PROFILE` 覆盖。多账号池不要依赖全局环境变量：每个账号在 `accounts.json` 的 `routes[].offlineFile` 指向自己的会话包（如 `mobile-ios-<accountSuffix>.json`），由线路解析器按账号加载。
+- 默认会话包位置：`~/.config/doubao-cloud-dispatch/mobile-ios.json`、`mobile-android.json`，可用 `DCD_IOS_OFFLINE_PROFILE` / `DCD_ANDROID_OFFLINE_PROFILE` 或 `DCD_MOBILE_OFFLINE_PROFILE` 覆盖。多账号池不要依赖全局环境变量：每个账号在 `accounts.json` 的 `routes[].offlineFile` 指向自己的会话包（如 `mobile-ios-<accountSuffix>.json`、`mobile-android-<accountSuffix>.json`），由线路解析器按账号加载。
+- `config/mobile-android.json`（兼容旧路径 `mobile-android.json`）是共享模板：只保留 KDF 密钥、协议头模板、Android 身份模板（空 uid/deviceId/iid）与原生签名侧车配置，不含 Cookie/`ee.info`/票据；每条账号 Android 线路由 `POST /api/admin/accounts/:id/routes/android`（或管理后台「+ 添加线路」）用账号 Cookie 的 `sessionid` + keyhub 实时握手生成独立会话包 `mobile-android-<suffix>.json`（0600）。
 - Android 动态签名 manifest 可由会话包 `android.signer.args` 传入，或设 `DCD_ANDROID_DYNAMIC_MANIFEST`。
 - `buildMobileOfflineRequestPreview` 只做本地构造与签名（Android 会调用侧车），不发网络请求；返回值可能含敏感头，禁止直接打印。
 - 结构化错误以 `MOBILE_OFFLINE_*` 前缀返回；缺材料、签名失败或 manifest 不匹配时**失败关闭**，不会悄悄退回旧快照路径。
@@ -42,21 +43,23 @@ const result = await dispatchMobileOffline('ios', { text: '只回复 OK' });
 
 | 材料 | 归属 | 入库？ | 典型位置 |
 | --- | --- | --- | --- |
-| `mobile-ios.json` / `mobile-android.json` | 登录态、Cookie、会话头、会话包字段 | 否 | `~/.config/doubao-cloud-dispatch/`，`0600` |
+| `mobile-ios.json` / `mobile-android.json` | iOS 共享会话包 / Android 共享模板（KDF、协议头模板、签名侧车配置，不含 Cookie 与票据） | 否 | `~/.config/doubao-cloud-dispatch/`，`0600` |
 | `mobile-ios-<accountSuffix>.json` | 备用账号独立 iOS 登录态、Cookie、会话头、会话包字段；禁止复用主账号包 | 否 | `~/.config/doubao-cloud-dispatch/`，`0600`，由 `accounts.json` 的 `routes[].offlineFile` 绑定 |
+| `mobile-android-<accountSuffix>.json` | 账号独立 Android 会话包：账号 Cookie/`x-Tt-Token`、随机 `deviceId`/`iid` 重建的 query、keyhub 握手生成的短票 + 长票 `ee.info` 与 `android.autoRefresh` 标记 | 否 | `~/.config/doubao-cloud-dispatch/`，`0600`，由 `accounts.json` 的 `routes[].offlineFile` 绑定 |
 | iOS `pbTemplateB64` | Grace PB 模板（209–463 B，含 f12/f13/f14/f17） | 否 | 会话包内，`0600` |
 | iOS `ticketGuard.hmacKeyB64` / `tsSignRee` | REE ticket guard 动态材料 | 否 | 会话包内，`0600` |
-| Android `android.eeInfo` / `android.kdf` | `ee.info` 条目与 16B manager 密钥 | 否 | 会话包内，`0600` |
+| Android `android.eeInfo` / `android.kdf` | keyhub 握手生成的 `ee.info` 条目与 16B manager 密钥 | 否 | 账号独立 `mobile-android-<suffix>.json` 内，`0600` |
 | Android 动态 manifest | 版本锚点与 bootstrap 路径 | 否 | 私有目录，`0600` |
 | `libmetasec_ml.so` / dex / `msb_profile.json` / `msb_init_config.json` | 目标版本原生材料 | 否 | 私有目录，`0600` |
 | Golem 可执行文件 / Unicorn 动态库 | 签名执行环境 | 否（仓库不打包第三方二进制） | 部署机私有目录 |
 
 公共仓库里的 `scripts/android-dynamic-manifest.example.json` 只使用 `REPLACE_WITH_*`、`private/...` 与 `0x0` 占位符；真实 manifest 由部署方在本机生成。
 
-### 2.2 多账号池：每账号独立 iOS 会话包
+### 2.2 多账号池：每账号独立移动端会话包
 
-- 一个账号可以有多条线路（`routes`），当前生产配置为 **iOS 离线通道优先 → Mac 官方通道兜底**；每条线路由 `src/cloud/account-routes.mjs` 展开并独立冷却（`accountId:profile`）。
+- 一个账号可以有多条线路（`routes`），按声明顺序尝试（当前生产账号配置为 iOS 移动端通道 → Android 移动端通道 → Mac 官方通道，iOS 可单独停用）；每条线路由 `src/cloud/account-routes.mjs` 展开并独立冷却（`accountId:profile`）。
 - 每个账号的 iOS 线路必须有自己独立的 `mobile-ios-<suffix>.json`：`identity.uid`、`device_id` / `iid`、Cookie 与 `x-Tt-Token` 必须属于同一个账号。**禁止把主账号的 `mobile-ios.json` 复制给备用账号，或只替换 Cookie 却沿用主账号的 `x-Tt-Token`。**
+- 每个账号的 Android 线路也必须有自己独立的 `mobile-android-<suffix>.json`：生成器读取账号 Cookie 的 `sessionid` 作为 `x-Tt-Token`，为线路随机生成新的 `deviceId`/`iid` 并按新身份重建 query，再向 `keyhub.zijieapi.com/handshake` 发纯协议握手（不携带 Cookie）生成短票（`uid+chat_complet`，type1，3h）与长票（`6a15c5844fffc436`，type2，72h），调用部署机上的原生动态签名侧车；短票过期自动回落长票，`android.autoRefresh` 线路在临近过期（12h 内）或过期时由 `dispatchMobileOffline` 先重新握手并原子写回 0600 文件。禁止把共享模板 `mobile-android.json` 当作账号会话包使用。
 - `x-Tt-Token` 必须与当前账号 Cookie 的登录态匹配；文档、日志和后台不输出真实值。
 - 多账号环境下，`DCD_IOS_OFFLINE_PROFILE` 只适合单账号脚本；生产账号池以 `accounts.json` 的 `routes[].offlineFile` 为准。
 - iOS 离线响应解析兼容顶层 `content.content_block`，并在事件 `text` 为空时回退到 `brief`（`sse.mjs` / `mobile-offline.mjs` / `cloud.mjs` / `account-pool.mjs`）。
@@ -87,10 +90,11 @@ mobile-offline.mjs::buildMobileOfflineRequestForUrl
 ### 3.2 Android：私有 manifest + 全动态原生侧车
 
 ```
-mobile-android.json (0600)
-  ├─ eeInfo / kdf → 选择 chat_complet 条目并派生 32B 会话密钥
-  └─ signer: { command, args, cwd, timeoutMs }
-        │
+mobile-android-<suffix>.json (0600，由账号 Cookie + keyhub 握手生成)
+  ├─ headers / identity / query → 账号 Cookie 与独立 deviceId/iid
+  ├─ eeInfo（短票 chat_complet type1 + 长票 type2） / kdf → 选择条目并派生 32B 会话密钥
+  └─ signer: { command, args, cwd, timeoutMs }（来自共享模板 mobile-android.json）
+        │  autoRefresh 线路临近过期时先向 keyhub 重新握手并原子写回 eeInfo
         ▼
 mobile-offline.mjs::buildMobileOfflineRequestForUrl
   ├─ 构造 query/body/header，ChaCha20 加密 body，刷新 _rticket / trace / content-length
