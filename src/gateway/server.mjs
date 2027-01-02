@@ -396,7 +396,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const availability = adminStore ? summarizeAccountAvailability(adminStore) : null;
         const usable = availability ? availability.usable : 0;
         const ready = availability ? usable > 0 : true;
-        const status = !availability ? 'ok' : (usable > 0 ? 'ok' : (availability.total === 0 ? 'no_accounts' : 'all_accounts_unavailable'));
+        const status = !availability ? 'ok' : (usable > 0 ? 'ok' : (availability.total === 0 ? 'no_accounts' : (availability.enabled === 0 ? 'no_traffic_accounts' : 'all_accounts_unavailable')));
         return sendJson(res, ready ? 200 : 503, {
           ok: ready,
           service: 'doubao-cloud-gateway',
@@ -418,9 +418,10 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
         const pendingManual = availability ? availability.manualVerification : 0;
         const coolingDown = availability ? availability.coolingDown : 0;
         const allUnavailable = Boolean(availability && availability.allUnavailable);
+        const trafficAccounts = availability ? availability.enabled : 0;
         return sendJson(res, 200, {
-          ok: availability ? availableAccounts > 0 : true,
-          status: availability ? (availableAccounts > 0 ? 'ok' : (accountsTotal === 0 ? 'no_accounts' : 'all_accounts_unavailable')) : 'ok',
+          ok: availability ? (availableAccounts > 0 || trafficAccounts === 0) : true,
+          status: availability ? (availableAccounts > 0 ? 'ok' : (accountsTotal === 0 ? 'no_accounts' : (trafficAccounts === 0 ? 'no_traffic_accounts' : 'all_accounts_unavailable'))) : 'ok',
           service: 'doubao-cloud-gateway', version: gatewayVersion(), model: liveCfg.defaultModel || null, catalog: 'local-snapshot',
           protocols: SUPPORTED_PROTOCOLS.filter((p) => {
             if (p === 'openai-responses') return liveCfg.enableResponses !== false;
@@ -433,6 +434,7 @@ export function createGatewayServer({ cfg = gatewayConfig(), logger = console, c
           admin: Boolean(adminStore),
           accounts: accountsTotal,
           accountsEnabled: availability ? availability.enabled : 0,
+          parkedAccounts: availability ? availability.parked : 0,
           availableAccounts,
           usableAccounts: availableAccounts,
           manualVerificationAccounts: pendingManual,

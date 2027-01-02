@@ -8,21 +8,28 @@ import { api, esc, icon, fmtDuration, state, paintReleaseVersion, refreshRelease
     const pool = ov.accountSummary || {};
     const rs = ov.routeSummary || {};
     const usable = Number(pool.usable ?? ov.counts.enabledAccounts) || 0;
+    const trafficAccounts = Number(pool.enabled ?? ov.counts.enabledAccounts ?? 0) || 0;
+    const parkedAccounts = Number(pool.parked ?? 0) || 0;
+    const disabledAccounts = Number(pool.disabled ?? 0) || 0;
     const cooling = Number(pool.coolingDown ?? ov.counts.activeCooldowns ?? 0) || 0;
     const manual = Number(pool.manualVerification ?? 0) || 0;
     const usableRoutes = Number(rs.usableRoutes ?? 0);
     const totalRoutes = Number(rs.totalRoutes ?? 0);
     const blockedRoutes = Number(rs.blockedRoutes ?? 0);
+    const totalAccounts = Number(pool.total ?? ov.counts.accounts ?? 0) || 0;
+    const allParked = trafficAccounts === 0 && totalAccounts > 0;
     const poolAlert = pool.allUnavailable
-      ? '<div class="alert danger" style="margin-bottom:14px">账号池当前全部不可用：' + esc(pool.total || ov.counts.accounts) + ' 个账号没有可用通道，请立即检查「账号池」与「风控中心」。</div>'
-      : ((cooling || manual || blockedRoutes) ? '<div class="alert warn" style="margin-bottom:14px">账号池有异常：可用 ' + esc(usable) + ' / ' + esc(pool.total || ov.counts.accounts) + '，冷却 ' + esc(cooling) + '，验证挂起 ' + esc(manual) + '，线路冷却 ' + esc(blockedRoutes) + '。</div>' : '');
+      ? '<div class="alert danger" style="margin-bottom:14px">账号池当前全部不可用：' + esc(totalAccounts) + ' 个账号没有可用通道，请立即检查「账号池」与「风控中心」。</div>'
+      : (allParked
+        ? '<div class="alert" style="margin-bottom:14px">当前没有账号承担网关流量：已停用 ' + esc(disabledAccounts) + ' 个，已挂起 ' + esc(parkedAccounts) + ' 个；后台签到与活动不受影响。</div>'
+        : ((cooling || manual || blockedRoutes) ? '<div class="alert warn" style="margin-bottom:14px">账号池有异常：可用 ' + esc(usable) + ' / ' + esc(totalAccounts) + '，冷却 ' + esc(cooling) + '，验证挂起 ' + esc(manual) + '，线路冷却 ' + esc(blockedRoutes) + '。</div>' : ''));
     c.innerHTML = `
       <div id="releaseAlert"></div>
       ${poolAlert}
       <div class="grid stats">
         <div class="card stat-card">
           <div class="stat-top"><span class="label">豆包账号</span><span class="stat-icon green">${icon('accounts')}</span></div>
-          <div><div class="value ok">${ov.counts.enabledAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${ov.counts.accounts}</span></div><div class="hint">启用 ${ov.counts.enabledAccounts} / ${ov.counts.accounts} · 可用 ${usable} · 冷却 ${cooling} · 验证 ${manual} · 可用线路 ${usableRoutes}/${totalRoutes}</div></div>
+          <div><div class="value ok">${trafficAccounts}<span class="muted" style="font-size:14px;font-weight:500"> / ${totalAccounts}</span></div><div class="hint">承担流量 ${trafficAccounts} · 挂起 ${parkedAccounts} · 停用 ${disabledAccounts} · 可用 ${usable} · 冷却 ${cooling} · 验证 ${manual} · 可用线路 ${usableRoutes}/${totalRoutes}</div></div>
         </div>
         <div class="card stat-card">
           <div class="stat-top"><span class="label">网关 API 密钥</span><span class="stat-icon">${icon('keys')}</span></div>

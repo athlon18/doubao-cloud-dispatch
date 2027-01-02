@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { normalizeEventView, validateEventList } from '../src/checkin/events/contract.mjs';
 import { formatInt, normalizeLongTermExpiry } from '../src/checkin/events/format.mjs';
-import { normalizeXiaodouInviteCodeInput, normalizeXiaodouInviteResponse, redeemXiaodouInvite, xiaodouInviteQuery } from '../src/cloud/account-invite.mjs';
+import { loadAndroidInviteBundle, normalizeXiaodouInviteCodeInput, normalizeXiaodouInviteResponse, redeemXiaodouInvite, xiaodouInviteQuery } from '../src/cloud/account-invite.mjs';
 import { createDoubaoEvents, XIAODOU_EVENT_ID } from '../src/checkin/events/providers/doubao.mjs';
 import { parseQoderInvitationCode, parseQoderInvitationRewards, QODER_EVENT_ID } from '../src/checkin/events/providers/qoder.mjs';
 import { parseWorkBuddyInviteCode, parseWorkBuddyInviteProgress, WORKBUDDY_EVENT_ID } from '../src/checkin/events/providers/workbuddy.mjs';
@@ -159,7 +159,14 @@ test('豆包小豆邀请：小豆独立 App 身份参数、占位码归一化与
 
   const store = {
     listAccounts: () => [{ id: 'a1', label: '账号一' }, { id: 'a2', label: '账号二' }, { id: 'a3', label: '停用号', enabled: false }, { id: 'a4', label: '完成号' }],
-    getAccount: (id) => ({ id, label: id === 'a1' ? '账号一' : (id === 'a3' ? '停用号' : (id === 'a4' ? '完成号' : '账号二')), cookieHeader: 'cookie=1', identity: { deviceId: 'd1' }, enabled: id !== 'a3' }),
+    getAccount: (id) => ({
+      id,
+      label: id === 'a1' ? '账号一' : (id === 'a3' ? '停用号' : (id === 'a4' ? '完成号' : '账号二')),
+      cookieHeader: 'sessionid=' + id,
+      identity: { deviceId: 'd1' },
+      enabled: id !== 'a3',
+      routes: id === 'a3' ? [{ profile: 'mac', enabled: false }] : undefined,
+    }),
   };
   let calls = 0;
   const events = createDoubaoEvents({
@@ -167,10 +174,12 @@ test('豆包小豆邀请：小豆独立 App 身份参数、占位码归一化与
     fetchImpl: async (_url, init) => {
       calls += 1;
       const body = JSON.parse(init.body || '{}');
+      const id = (/sessionid=([^;]+)/.exec(String(init.headers?.Cookie || '')) || [])[1] || '';
       if (body.get_only === true) {
-        if (calls === 1) return { ok: true, status: 200, text: async () => JSON.stringify({ code: 625002011, msg: '邀请码功能暂不可用' }) };
-        if (calls === 3) return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } }) };
-        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 0, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 7200 } } }) };
+        if (id === 'a1') return { ok: true, status: 200, text: async () => JSON.stringify({ code: 625002011, msg: '邀请码功能暂不可用' }) };
+        if (id === 'a2') return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 0, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 7200 } } }) };
+        if (id === 'a3') return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'OFF123', resultCode: 'OK', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } }) };
+        return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: '------', resultCode: 'INVITATION_DISABLED', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } }) };
       }
       return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'NEWCODE', rewardSummary: { pointsPerInvite: 2400 } } }) };
     },
@@ -193,11 +202,54 @@ test('豆包小豆邀请：小豆独立 App 身份参数、占位码归一化与
   assert.equal(view.accounts[1].code, '');
   assert.equal(view.accounts[1].actions.length, 0);
   assert.match(view.accounts[1].note, /已邀请 3 人/);
-  assert.equal(view.accounts[2].status, 'disabled');
+  assert.equal(view.accounts[2].status, 'active');
+  assert.equal(view.accounts[2].code, 'OFF123');
+  assert.match(view.accounts[2].metrics.map((m) => `${m.label}=${m.value}`).join(','), /网关通道=不接流量（活动照常）/);
   assert.equal(view.accounts[3].status, 'restricted');
   assert.match(view.accounts[3].metrics.map((m) => `${m.label}=${m.value}`).join(','), /剩余次数=3\/3/);
-  assert.equal(calls, 3);
+  assert.equal(calls, 4);
   await assert.rejects(() => events.action({ event_id: 'x', action_id: 'generate', account_id: 'a1' }), /未知豆包活动/);
+});
+
+test('豆包小豆邀请：账号停用或线路全停仍可读取活动并执行生成动作', async () => {
+  const account = {
+    id: 'a1', label: '停用号', cookieHeader: 'sessionid=a1', identity: { deviceId: 'd1' },
+    enabled: false, routes: [{ profile: 'mac', enabled: false }],
+  };
+  let calls = 0;
+  const events = createDoubaoEvents({
+    store: {
+      listAccounts: () => [{ id: 'a1', label: '停用号', enabled: false }],
+      getAccount: () => account,
+      resolveAccountRef: () => account,
+    },
+    fetchImpl: async (_url, init) => {
+      calls += 1;
+      const body = JSON.parse(init.body || '{}');
+      if (body.get_only === true) return { ok: true, status: 200, text: async () => JSON.stringify({ code: 710010101, msg: '暂无可生成邀请码' }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ code: 0, data: { code: 'NEWCODE', resultCode: 'OK', maxUses: 3, remain: 3, rewardSummary: { pointsPerInvite: 2400, totalGrantedPoints: 0 } } }) };
+    },
+  });
+  const view = validateEventList(await events.list())[0];
+  assert.equal(view.accounts[0].status, 'no_code');
+  assert.ok(view.accounts[0].actions.some((a) => a.id === 'generate'));
+  assert.match(view.accounts[0].metrics.map((m) => `${m.label}=${m.value}`).join(','), /网关通道=不接流量（活动照常）/);
+  const action = await events.action({ event_id: XIAODOU_EVENT_ID, action_id: 'generate', account_id: 'a1' });
+  assert.equal(action.ok, true);
+  assert.equal(calls, 2);
+});
+
+test('小豆邀请 Android 签名包：线路停用后仍沿用该账号离线包，不退回纯 HTTP', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'mobile-android.json'), JSON.stringify({
+    version: 1, profile: 'android', identity: { uid: '123456' },
+  }), { mode: 0o600 });
+  const bundle = loadAndroidInviteBundle({
+    id: 'a1', enabled: true, profile: 'mac',
+    routes: [{ profile: 'android', enabled: false, offlineFile: 'mobile-android.json' }],
+  }, { DCD_CONFIG_DIR: dir });
+  assert.equal(bundle?.profile, 'android');
+  assert.equal(bundle?.identity?.uid, '123456');
 });
 
 test('豆包小豆邀请：风控拒绝给出真实原因，名额用完仍保留接口返回的历史码', async () => {

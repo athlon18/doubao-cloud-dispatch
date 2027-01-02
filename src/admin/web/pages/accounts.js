@@ -16,14 +16,18 @@ import { bindAccountEvents } from '../components/accounts/account-actions.js';
     return data;
   }
 
+  function trafficActive(a) {
+    return a.enabled !== false && (a.routes || []).some((r) => r.enabled !== false);
+  }
+
   function accountMatchesFilter(a) {
     const q = state.accQuery.trim().toLowerCase();
     if (q) {
       const hay = [a.label, a.id, a.profile].map((x) => String(x || '').toLowerCase()).join(' ');
       if (!hay.includes(q)) return false;
     }
-    if (state.accFilter === 'enabled') return !!a.enabled;
-    if (state.accFilter === 'disabled') return !a.enabled;
+    if (state.accFilter === 'enabled') return trafficActive(a);
+    if (state.accFilter === 'disabled') return !trafficActive(a);
     if (state.accFilter === 'attention') {
       const c = quotaOverviewParts(a);
       const routeBlocked = (a.routes || []).some((r) => r.blocked);
@@ -37,7 +41,7 @@ async function renderAccounts(c) {
   const data = await fetchAccounts(force);
   const ids = new Set(state.accounts.map((a) => a.id));
   state.accSelected = new Set([...state.accSelected].filter((id) => ids.has(id)));
-  const filterDefs = [ ['all', '全部'], ['enabled', '启用'], ['disabled', '停用'], ['attention', '需关注'] ];
+  const filterDefs = [ ['all', '全部'], ['enabled', '承担流量'], ['disabled', '未接流量'], ['attention', '需关注'] ];
   c.innerHTML = `${data.legacyKeyConfigured && !state.accounts.length
     ? Alert({ tone: 'info', className: 'accounts-legacy-alert', text: '当前没有配置账号池条目，网关仍会兼容使用旧版 Cookie 文件；扫码添加账号后会自动切到账号池轮询与故障切换。' })
     : ''}${renderAccountsPanel({ query: state.accQuery, filter: state.accFilter, filterDefs, accounts: state.accounts })}<div id="accountsManualHost"></div>`;
@@ -45,7 +49,7 @@ async function renderAccounts(c) {
   function filteredList() { return state.accounts.filter(accountMatchesFilter); }
   function paint(c) {
     const list = state.accounts;
-    const enabled = list.filter((a) => a.enabled).length;
+    const enabled = list.filter(trafficActive).length;
     const sessionOk = list.filter((a) => a.hasSession).length;
     const cooling = list.filter((a) => a.accountBlock || (a.routes || []).some((r) => r.blocked)).length;
     const partsList = list.map((a) => ({ a, p: quotaOverviewParts(a) }));

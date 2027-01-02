@@ -220,3 +220,23 @@ test('豆包签到提供方适配器：汇总账号池签到快照/脱敏，手�
   const standalone = doubaoCheckinProvider.createService({ configDir: '' });
   await assert.rejects(() => standalone.runNow({}), /豆包签到执行需在网关进程内触发/);
 });
+
+test('豆包签到提供方适配器：全部线路停用的挂起账号标记网关挂起但签到照常', () => {
+  const accounts = [{
+    id: 'acc_parked', label: '挂起号', enabled: true, primary: false, profile: 'mac', surface: 'mac',
+    routes: [{ profile: 'mac', enabled: false }, { profile: 'android', enabled: false }],
+  }];
+  const service = doubaoCheckinProvider.createService({
+    configDir: '', logger: { warn() {} },
+    store: { listAccounts: () => accounts, getAllAccountOverviewSnapshots: () => ({}) },
+    now: () => Date.parse('2027-01-01T01:00:00Z'),
+  });
+  const view = service.statusView();
+  const account = view.accounts[0];
+  assert.equal(account.enabled, true);
+  assert.equal(account.gateway_enabled, false);
+  assert.equal(account.gateway_disabled, true);
+  assert.equal(account.gateway_parked, true);
+  assert.equal(account.status_code, 'pending');
+  assert.ok(account.facts.some((f) => f.label === '网关通道' && /挂起/.test(f.value) && /签到照常/.test(f.value)));
+});
