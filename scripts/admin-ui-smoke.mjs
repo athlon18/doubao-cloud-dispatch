@@ -551,7 +551,7 @@ async function main() {
         const doubaoAddRes = await fetch(`${base}/api/admin/accounts`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', cookie: `dcd_admin=${cookieVal}` },
-          body: JSON.stringify({ label: 'smoke-doubao', cookie: 'sessionid=smoke-session', enabled: true }),
+          body: JSON.stringify({ label: 'smoke-doubao', cookie: 'sessionid=smoke-session', enabled: true, profile: 'mac' }),
         });
         check('活动中心冒烟预置豆包账号', doubaoAddRes.status === 201, `status=${doubaoAddRes.status}`);
 
@@ -698,6 +698,53 @@ async function main() {
         const qrOpen = await page.eval(`Boolean(document.querySelector('#qrDialog')?.open)`);
         check('账号池扫码弹窗可打开', qrOpened && qrOpen);
         await page.eval(`document.querySelector('#qrDialog')?.close()`);
+
+        // 账号池：停用最后一条线路，真实验证「已挂起 · 不接流量 / 仅后台」与签到页网关挂起标识，再恢复接流量。
+        const parkedRouteClick = await page.eval(`(() => {
+          const btn = document.querySelector('.account-card .route-toggle');
+          if (!btn) return { clicked: false };
+          btn.click();
+          return { clicked: true, profile: btn.dataset.profile || '', nextEnabled: btn.dataset.enabled || '' };
+        })()`);
+        await settle(1400);
+        const parkedUi = await page.eval(`(() => {
+          const card = document.querySelector('.account-card');
+          const btn = card?.querySelector('.route-toggle');
+          const summary = document.querySelector('#accSummary')?.innerText || '';
+          return { text: card?.innerText || '', disabled: Boolean(btn?.disabled), nextEnabled: btn?.dataset.enabled || '', label: btn?.textContent?.trim() || '', summary };
+        })()`);
+        check('账号池：停用最后一条线路后显示已挂起、仅后台且仍可恢复', parkedRouteClick.clicked && parkedRouteClick.profile === 'mac'
+          && parkedUi.text.includes('已挂起 · 不接流量') && parkedUi.text.includes('仅后台')
+          && parkedUi.disabled === false && parkedUi.nextEnabled === '1' && parkedUi.label === '启用线路', JSON.stringify({ parkedRouteClick, parkedUi }));
+
+        await page.eval(`document.querySelector('#nav [data-tab="checkin"]').click()`);
+        await waitForTab('checkin');
+        await settle(500);
+        await page.eval(`document.querySelector('[data-checkin-provider="doubao"]').click()`);
+        await settle(900);
+        const doubaoParked = await page.eval(`({
+          text: document.querySelector('[data-doubao-page]')?.innerText || '',
+          row: Boolean(document.querySelector('[data-doubao-account="smoke-doubao"]')),
+        })`);
+        check('签到页：挂起账号仍在列表且标记网关挂起·签到照常', doubaoParked.row && doubaoParked.text.includes('smoke-doubao') && doubaoParked.text.includes('网关挂起 · 签到照常'), JSON.stringify({ row: doubaoParked.row, hasBadge: doubaoParked.text.includes('网关挂起 · 签到照常') }));
+
+        await page.eval(`document.querySelector('#nav [data-tab="accounts"]').click()`);
+        await waitForTab('accounts');
+        await settle(1000);
+        const restoreRouteClick = await page.eval(`(() => {
+          const btn = document.querySelector('.account-card .route-toggle');
+          if (!btn) return { clicked: false };
+          btn.click();
+          return { clicked: true, label: btn.textContent?.trim() || '', nextEnabled: btn.dataset.enabled || '' };
+        })()`);
+        await settle(1400);
+        const restoredUi = await page.eval(`(() => {
+          const card = document.querySelector('.account-card');
+          const btn = card?.querySelector('.route-toggle');
+          return { text: card?.innerText || '', label: btn?.textContent?.trim() || '', nextEnabled: btn?.dataset.enabled || '' };
+        })()`);
+        check('账号池：重新启用线路后恢复已启用并重新承担流量', restoreRouteClick.clicked && restoreRouteClick.label === '启用线路'
+          && restoredUi.text.includes('已启用') && restoredUi.label === '停用线路' && restoredUi.nextEnabled === '0', JSON.stringify({ restoreRouteClick, restoredUi }));
 
         // 统一确认/输入弹窗：直接走真实 API 密钥页的重命名（输入弹窗）与删除（确认弹窗）
         await page.eval(`document.querySelector('#nav [data-tab="keys"]').click()`);

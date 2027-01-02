@@ -376,8 +376,10 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
   }
 
   function sortedEnabledAccounts(accounts = loadAccountsFile()) {
+    // 网关只选择「账号启用且有至少一条启用线路」的账号；所有线路都停用代表挂起在池里、不接流量，
+    // 仍可正常参与签到、活动查询等后台能力，避免被网关选中后因无可用线路把整池请求打挂。
     return accounts
-      .filter((a) => a.enabled && a.cookieHeader)
+      .filter((a) => a.enabled && a.cookieHeader && resolveAccountRoutes(a).length > 0)
       .sort((a, b) => (Number(b.primary) - Number(a.primary)) || (a.priority - b.priority) || String(a.createdAt).localeCompare(String(b.createdAt)));
   }
 
@@ -739,9 +741,8 @@ export function createAdminStore({ configDir, env = process.env } = {}) {
       const idx = list.findIndex((r) => r.profile === targetProfile);
       if (idx < 0) throw Object.assign(new Error(`账号未配置 ${targetProfile} 线路`), { statusCode: 404 });
       list[idx].enabled = wantEnabled;
-      if (!list.some((r) => r.enabled !== false)) {
-        throw Object.assign(new Error('至少保留一条启用线路；如需停止该账号派发，请使用“停用账号”'), { statusCode: 400 });
-      }
+      // 允许把全部线路都停用：该账号继续留在池里但不再承担网关流量（挂起），
+      // 签到、活动查询等后台能力不受影响；getEnabledAccounts() 会自动跳过零启用线路账号。
       entry.routes = normalizeAccountRouteList(list);
     }
     // 为账号添加一条新线路：iOS/Android 必须选择该账号已导入且未过期的离线会话包；不把脱敏结果回传覆盖身份。

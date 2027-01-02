@@ -91,19 +91,23 @@ export function summarizeAccountAvailability(store, { now = Date.now(), file, en
   const rateLimitFile = file || store?.paths?.rateLimit;
   let enabled = 0;
   let disabled = 0;
+  let parked = 0;
   let usable = 0;
   let manualVerification = 0;
   let coolingDown = 0;
   let channelBlocked = 0;
   for (const account of accounts) {
     if (account.enabled === false) { disabled += 1; continue; }
-    enabled += 1;
     let states = { accountBlock: null, routes: [] };
     try { states = accountRouteStates(account, { file: rateLimitFile, now, env }); } catch { /* ignore */ }
     const { accountBlock, routes } = states;
+    // 账号仍留在池里但所有线路都停用 = 主动挂起、不承担网关流量，
+    // 单独计数，不混入冷却/故障，也不触发“全部账号不可用”的红色告警。
+    if (!routes.length) { parked += 1; continue; }
+    enabled += 1;
     if (accountBlock?.requiresManualVerification === true) { manualVerification += 1; continue; }
     if (accountBlock && isActive(accountBlock, now)) { coolingDown += 1; continue; }
-    if (!routes.length || routes.every((r) => r.blocked)) {
+    if (routes.every((r) => r.blocked)) {
       coolingDown += 1;
       if (routes.some((r) => r.block?.scope === 'channel')) channelBlocked += 1;
       continue;
@@ -115,11 +119,12 @@ export function summarizeAccountAvailability(store, { now = Date.now(), file, en
     total,
     enabled,
     disabled,
+    parked,
     usable,
     available: usable,
     manualVerification,
     coolingDown,
     channelBlocked,
-    allUnavailable: total > 0 && usable === 0,
+    allUnavailable: enabled > 0 && usable === 0,
   };
 }

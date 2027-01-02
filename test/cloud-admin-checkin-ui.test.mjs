@@ -123,7 +123,7 @@ test('后台自动签到 UI：停用账号仍显示检查/签到按钮，并标�
   const unknownHtml = renderAccountCard(baseAccount, { index: 0, total: 1, checked: false });
   assert.ok(unknownHtml.includes('data-action="checkin-now"'));
   assert.ok(unknownHtml.includes('检查签到'));
-  assert.ok(unknownHtml.includes('停用仅停止网关路由与请求，后台仍会自动签到'));
+  assert.ok(unknownHtml.includes('停用仅停止网关转发，签到、活动、额度照常'));
   const claimableHtml = renderAccountCard({
     ...baseAccount,
     quotaOverview: { quotaOk: true, totalRemaining: 100, summaries: [], checkin: { ok: true, checkedInToday: false, claimable: true } },

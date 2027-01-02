@@ -66,7 +66,7 @@ export function bindAccountEvents(c, repaint, updateSelectionUI) {
         btn.disabled = true;
         try {
           await api('/accounts/' + encodeURIComponent(id), { method: 'PATCH', body: { routeEnabled: { profile: btn.dataset.profile, enabled: btn.dataset.enabled === '1' } } });
-          toast(btn.dataset.enabled === '1' ? '已启用该线路' : '已停用该线路');
+          toast(btn.dataset.enabled === '1' ? '已启用该线路，恢复参与网关派发' : '已停用该线路；全部线路停用即账号挂起，不接流量');
           await loadTab('accounts');
         } catch (err) { showToastError(err); btn.disabled = false; }
       } else if (action === 'toggle') {

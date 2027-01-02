@@ -48,8 +48,8 @@ export function renderRouteGuide(accounts = []) {
       <div class="route-guide-col">
         <div class="route-guide-title">账号池里的线路（本页）</div>
         <p><b>iOS 移动端通道</b>：用账号当前登录态（扫码或手机验证码登录得到的 Cookie，<span class="mono">sessionid</span> 就是 <span class="mono">x-Tt-Token</span>）套共享 iPad 签名模板生成，不需要真机抓包或人工导包。<b>Android 移动端通道</b>：同样用账号登录态作为 <span class="mono">x-Tt-Token</span>，由网关向 keyhub 实时握手生成该账号 <span class="mono">ee.info</span>（短票 + 长票，临近过期自动刷新）并调用部署机原生动态签名侧车，不需要离线包或抓包。<b>Mac 官方通道</b>：用账号绑定的 Mac 官方客户端身份走桌面 Samantha 协议。</p>
-        <p>线路来自账号自身的 <span class="mono">routes</span> 配置，不是全局开关生成的。卡片里从上到下就是尝试顺序：某条线路冷却/失败会自动尝试该账号下一条线路，再轮到下个账号；每条线路独立冷却，不整号熔断。可在每条线路上直接启用/停用，至少保留一条；也可点「+ 添加线路」用账号当前登录态一键生成 iOS / Android 移动端线路，或补加账号已绑定端的官方通道。</p>
-        <p><b>停用线路或停用账号只停止网关转发</b>：后台自动签到走账号自身 Cookie/身份的纯 HTTP 脱机签名，照常执行，并继续在账号池卡片和「签到中心 → 豆包签到」共享同一份状态；不会因为不走通道就让账号变空或停止签到。</p>
+        <p>线路来自账号自身的 <span class="mono">routes</span> 配置，不是全局开关生成的。卡片里从上到下就是尝试顺序：某条线路冷却/失败会自动尝试该账号下一条线路，再轮到下个账号；每条线路独立冷却，不整号熔断。可在每条线路上直接启用/停用；全部线路都停用等于把账号挂起在池里，不参与网关流量。也可点「+ 添加线路」用账号当前登录态一键生成 iOS / Android 移动端线路，或补加账号已绑定端的官方通道。</p>
+        <p><b>停用线路、全部线路停用挂起或停用账号都只停止网关转发</b>：账号继续留在池里；后台自动签到、小豆活动查询/生成/兑换与额度刷新照常执行。</p>
       </div>
       <div class="route-guide-col">
         <div class="route-guide-title">网关配置「模型与路由」</div>
@@ -65,7 +65,7 @@ export function renderAccountSummary({ list, quotaKnown, quotaTotal, checkedCoun
     <div class="acc-sum-item" title="所有账号最近一次持久化额度快照之和"><div><div class="k">可用额度合计</div><div class="v">${quotaKnown.length ? fmtInt(quotaTotal) : '—'}<small> 积分 · ${quotaKnown.length}/${list.length} 个账号</small></div></div><div class="stat-icon brand">${icon('chart', 'sm')}</div></div>
     <div class="acc-sum-item" title="按签到判断拆分：已签到 / 今日可签（待自动领取）/ 暂不可领 / 待检查 / 异常"><div><div class="k">签到状态</div><div class="v" style="font-size:13px">已签到 ${checkedCount} · 今日可签 ${claimableCount}（待自动领取） · 暂不可领 ${noneCount} · 待检查 ${pendingCount} · 异常 ${errorCount}</div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
     <div class="acc-sum-item"><div><div class="k">全部账号</div><div class="v">${list.length}</div></div><div class="stat-icon brand">${icon('accounts', 'sm')}</div></div>
-    <div class="acc-sum-item"><div><div class="k">启用 / 停用</div><div class="v">${enabled}<small> / ${list.length - enabled}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
+    <div class="acc-sum-item"><div><div class="k">承担流量 / 未接</div><div class="v">${enabled}<small> / ${list.length - enabled}</small></div></div><div class="stat-icon ok">${icon('check', 'sm')}</div></div>
     <div class="acc-sum-item"><div><div class="k">登录态正常</div><div class="v">${sessionOk}<small> / ${list.length}</small></div></div><div class="stat-icon warn">${icon('qr', 'sm')}</div></div>
     <div class="acc-sum-item"><div><div class="k">冷却 / 验证挂起</div><div class="v">${cooling}</div></div><div class="stat-icon danger">${icon('clock', 'sm')}</div></div>`;
 }

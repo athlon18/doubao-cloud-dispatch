@@ -13,7 +13,16 @@ import { confirmAction } from '../core/dialog.js';
     const usableRoutes = Number(rs.usableRoutes ?? 0);
     const totalRoutes = Number(rs.totalRoutes ?? 0);
     const blockedRoutes = Number(rs.blockedRoutes ?? 0);
-    const summaryBanner = `<div class="alert ${Number(sum.usable) > 0 ? 'ok' : 'danger'}" style="margin-bottom:12px">当前可用账号 <b>${esc(String(sum.usable ?? 0))}</b> / 启用 <b>${esc(String(sum.enabled ?? 0))}</b> · 待人工验证 <b>${esc(String(sum.manualVerification ?? 0))}</b> · 限流冷却 <b>${esc(String(sum.coolingDown ?? 0))}</b> · 可用线路 <b>${usableRoutes}/${totalRoutes}</b> · 线路冷却 <b>${blockedRoutes}</b>${Number(sum.allUnavailable) ? ' · 全部账号不可用，请先确认上游状态后再到后台手动恢复' : ''}</div>`;
+    const trafficAccounts = Number(sum.enabled ?? 0);
+    const parkedAccounts = Number(sum.parked ?? 0);
+    const disabledAccounts = Number(sum.disabled ?? 0);
+    const totalAccounts = Number(sum.total ?? 0);
+    const noTraffic = trafficAccounts === 0 && totalAccounts > 0;
+    const summaryTone = Number(sum.usable) > 0 ? 'ok' : (noTraffic ? '' : 'danger');
+    const summaryNotice = Number(sum.allUnavailable)
+      ? ' · 全部账号不可用，请先确认上游状态后再到后台手动恢复'
+      : (noTraffic ? ' · 当前没有账号承担网关流量（已停用/挂起，签到与活动照常）' : '');
+    const summaryBanner = `<div class="alert ${summaryTone}" style="margin-bottom:12px">当前可用账号 <b>${esc(String(sum.usable ?? 0))}</b> / 承担流量 <b>${esc(String(trafficAccounts))}</b> · 挂起 <b>${esc(String(parkedAccounts))}</b> · 停用 <b>${esc(String(disabledAccounts))}</b> · 待人工验证 <b>${esc(String(sum.manualVerification ?? 0))}</b> · 限流冷却 <b>${esc(String(sum.coolingDown ?? 0))}</b> · 可用线路 <b>${usableRoutes}/${totalRoutes}</b> · 线路冷却 <b>${blockedRoutes}</b>${summaryNotice}</div>`;
     const statRows = stats.length ? stats.map(([id, s]) => `<tr><td>${esc(nameById[id] || id)}<div class="muted small mono">${esc(id)}</div></td><td>${s.requests}</td><td style="color:var(--ok)">${s.successes}</td><td style="color:${s.failures ? 'var(--danger)' : 'inherit'}">${s.failures}</td><td>${esc(fmtDuration(s.lastDurationMs))}</td><td class="small">${esc(fmtTime(s.lastUsedAt))}</td><td class="small">${esc(s.lastError || '—')}</td></tr>`).join('') : '<tr><td colspan="7"><div class="empty">暂无账号调用统计</div></td></tr>';
     const cdRows = (data.cooldowns || []).length ? data.cooldowns.map((x) => {
       const manual = isManualCooldown(x);

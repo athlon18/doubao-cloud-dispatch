@@ -18,7 +18,7 @@ export function renderAccountsToolbar({ query = '', filter = 'all', filterDefs =
 export function renderAccountsPanel({ query = '', filter = 'all', filterDefs = [], accounts = [] } = {}) {
   return Card({
     title: '豆包账号池',
-    desc: '多账号池实时分流：备用账号按实时额度加权、主账号仅兜底；同账号可挂多条通道线路，冷却只作用于失败的「账号+通道线路」，自动切该账号其它通道或下个账号，不再整号/整池冷却；后台按调度自动签到（停用账号也会签）。动态策略与事件在「风控中心」。',
+    desc: '多账号池实时分流：备用账号按实时额度加权、主账号仅兜底；同账号可挂多条通道线路，冷却只作用于失败的「账号+通道线路」，自动切该账号其它通道或下个账号，不再整号/整池冷却；后台按调度自动签到、读取小豆活动；停用账号或全部线路停用的挂起账号只停止网关转发，签到与活动照常。动态策略与事件在「风控中心」。',
     className: 'accounts-panel',
     actions: `<button class="btn sm" type="button" id="accReloadBtn">${icon('refresh', 'sm')}刷新</button>
       <button class="btn primary sm" type="button" id="qrAddBtn">${icon('qr', 'sm')}扫码登录</button>`,
